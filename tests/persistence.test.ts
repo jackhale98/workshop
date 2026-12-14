@@ -29,3 +29,23 @@ describe('persistence contract', () => {
     await expect(importFile(new Blob(['{"hello":1}']))).rejects.toThrow();
   });
 });
+
+describe('upgrading saves from the bracket opening', () => {
+  it('a v2 save without a lathe gets the seized Southfield and the hinge-pin job', async () => {
+    const { upgradeToLatheOpening } = await import('../src/game/state');
+    const g: any = newGame('legacy');
+    g.version = 2;
+    g.lathe = { owned: false, seized: true, sim: null, nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null };
+    g.jobs = [{ id: 'key-bracket1', key: 'bracket1', kind: 'bracket', status: 'delivered' }];
+    g.listings = [{ id: 'lst-lathe', kind: 'lathe' }];
+    g.brackets = []; g.jigs = []; g.sample = null;
+    g.stock.push({ id: 'stk-flat', materialId: 'steel-1018', shape: 'flat', dia: 0, length: 400, label: 'flat' });
+    const env = migrate({ saveVersion: 2, contentVersions: { core: 1 }, savedAt: '', game: g });
+    expect(env.game.lathe.owned && env.game.lathe.seized && !!env.game.lathe.sim).toBe(true);
+    expect(env.game.jobs.some((j) => j.key === 'hingepin')).toBe(true);
+    expect(env.game.jobs.some((j: any) => j.kind === 'bracket')).toBe(false);
+    expect(env.game.listings.length).toBe(0);
+    expect(env.game.stock.some((s) => s.shape === 'flat')).toBe(false);
+    void upgradeToLatheOpening;
+  });
+});

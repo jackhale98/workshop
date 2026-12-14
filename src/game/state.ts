@@ -87,6 +87,26 @@ export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
   return g;
 }
 
+/**
+ * Saves from the bench-bracket opening (save v1/v2) predate the inherited lathe. Bring them into the
+ * current opening: the seized Southfield is in the shop, bracket work is gone, the hinge pin is offered.
+ */
+export function upgradeToLatheOpening(g: any): GameState {
+  g.jobs = (g.jobs ?? []).filter((j: any) => j.kind !== 'bracket');
+  g.listings = (g.listings ?? []).filter((l: any) => l.kind !== 'lathe');
+  if (!g.lathe?.owned || !g.lathe?.sim) {
+    g.lathe = { owned: true, seized: true, sim: initLathe(g.seed ?? 'upgrade'), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null };
+    log(g, 'The old Southfield lathe was in the corner all along — seized, but yours.');
+  }
+  if (!g.jobs.some((j: any) => j.key === 'hingepin')) g.jobs.unshift(keyJob('hingepin', g.day ?? 1));
+  if (!g.stock.some((s: any) => s.materialId === 'steel-1018' && s.shape === 'round')) {
+    g.stock.push({ id: 'stk-steel-2', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 150, label: 'Mild steel bar Ø1 in × 150' });
+  }
+  g.stock = g.stock.filter((s: any) => s.shape !== 'flat');
+  delete g.brackets; delete g.jigs; delete g.sample;
+  return g as GameState;
+}
+
 /* ---------------- helpers ---------------- */
 
 export function log(g: GameState, text: string) {
