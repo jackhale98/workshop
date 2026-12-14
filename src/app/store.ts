@@ -62,6 +62,7 @@ export function toast(text: string, kind: 'info' | 'warn' | 'bad' | 'good' = 'in
   setUI({ toast: { text, kind, id: seq++ } });
 }
 export function caption(text: string, kind = 'info') {
+  if (root.ui.captions[0]?.text === text) return; // same sound still going: don't stack it
   const caps = [{ text, id: seq++, kind }, ...root.ui.captions].slice(0, 6);
   setUI({ captions: caps });
 }

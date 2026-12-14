@@ -30,6 +30,14 @@ let engagedAcc = false;
 let wasEngaged = false;
 let wasChatter = false;
 let wasRub = false;
+const lastCap: Record<string, number> = {};
+/** Onset captions at most every 4 s per kind, so a flickering condition doesn't churn the screen. */
+function onset(kind: string, text: string, level: string) {
+  const now = performance.now();
+  if (now - (lastCap[kind] ?? -1e9) < 4000) return;
+  lastCap[kind] = now;
+  caption(text, level);
+}
 
 const SUB = 1 / 120;
 /** The hand and the wheel's own inertia spread a drag over time (τ ≈ 70 ms) instead of jumping. */
@@ -93,6 +101,8 @@ function frame(now: number) {
     if (r.touch) { caption('♪ tick — the tool just marks the work. Zero the dial here if this is your reference.', 'info'); if (!root.ui.muted) audio.tick(); }
     if (r.knockedOff) { hands.powerFeed = 'off'; caption('♪ clack — the feed knocked off against the stop', 'info'); }
     if (r.stall) { hands.powerFeed = 'off'; audio.motorOff(); }
+    // a blocked move ends the hand motion: drop what's left of the drag instead of re-trying it
+    if (r.blocked || r.stall) { pending.carriage = pending.cross = pending.top = pending.quill = 0; }
     rep = r;
   }
   if (!rep) return;
@@ -100,9 +110,9 @@ function frame(now: number) {
   rep.engaged = agg.engaged;
 
   // captions on onsets (redundant cues for every sound, GAME_DESIGN §24)
-  if (rep.engaged && !wasEngaged) caption(`♪ cutting — ${rep.chip} chips`, 'info');
-  if (rep.chatter && !wasChatter) caption(`♪ chatter (~${Math.round(rep.chatterHz)} Hz) — less depth, less stickout, or snug the gib`, 'warn');
-  if (rep.rub && !wasRub) caption('♪ squeal — the tool is rubbing, not cutting. Feed positively.', 'warn');
+  if (rep.engaged && !wasEngaged) onset('cut', `♪ cutting — ${rep.chip} chips`, 'info');
+  if (rep.chatter && !wasChatter) onset('chatter', `♪ chatter (~${Math.round(rep.chatterHz)} Hz) — less depth, less stickout, or snug the gib`, 'warn');
+  if (rep.rub && !wasRub) onset('rub', '♪ squeal — the tool is rubbing, not cutting. Feed positively.', 'warn');
   wasEngaged = rep.engaged; wasChatter = rep.chatter; wasRub = rep.rub;
 
   if (!root.ui.muted) audio.live(rep, sim.spindleOn);

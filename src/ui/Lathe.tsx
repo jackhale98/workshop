@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { act, lathe, setUI, spindle, toast, useGame, useUI } from '../app/store';
+import { act, getRoot, lathe, setUI, spindle, toast, useGame, useUI } from '../app/store';
 import * as G from '../game/state';
 import { diaByDial, feedMm, maxOD, tool, toolX, toolZ, xDialGrads, zReadout } from '../sim/lathe';
 import { cuttingSpeed, spindleRpm, LUBE, type LubeMode } from '../sim/physics';
@@ -79,7 +79,7 @@ export function LatheStation() {
           <LiveStrip />
           <div className="captions" aria-live="polite">
             {ui.captions.length === 0 && <div className="muted">Sound captions appear here.</div>}
-            {ui.captions.slice(0, 3).map((c) => <div key={c.id} className={c.kind}>{c.text}</div>)}
+            {ui.captions.slice(0, 2).map((c) => <div key={c.id} className={c.kind} title={c.text}>{c.text}</div>)}
           </div>
         </div>
       </div>
@@ -264,7 +264,7 @@ function MeasureTab() {
       <div className="row">
         <div className="seg">{(['od', 'id', 'length', 'runout'] as const).map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'od' ? 'Outside Ø' : k === 'id' ? 'Bore Ø' : k === 'length' ? (part ? 'Length' : 'Stickout') : 'Runout'}</button>)}</div>
       </div>
-      {kind !== 'length' && <div className="row"><span className="label">at s =</span><input type="number" step="0.5" value={ui.measureS} onChange={(e) => setUI({ measureS: +e.target.value })} style={{ width: 90 }} /><span className="small muted">mm from the end face (or tap the profile)</span></div>}
+      {kind !== 'length' && wp && <MeasureDial s={ui.measureS} max={wp.zEnd} />}
       <div className="row">
         <button className="btn primary" disabled={!wp} onClick={() => {
           const r = act((d) => G.measureOnLathe(d, inst, target, part ? d.parts.find((x) => x.id === part.id) : undefined));
@@ -285,6 +285,30 @@ function MeasureTab() {
         <h3 className="label">Error breakdown — why is it this size?</h3>
         <Breakdown wp={wp} s={ui.measureS} />
       </>}
+    </div>
+  );
+}
+
+/**
+ * Slide the instrument along the work with a dial instead of typing a position:
+ * one turn = 20 mm (fine 5:1 below it). The marker on the profile follows.
+ */
+function MeasureDial({ s, max }: { s: number; max: number }) {
+  const [fine, setFine] = useState(false);
+  const mmPerDeg = (fine ? 4 : 20) / 360;
+  const move = (d: number) => {
+    const cur = getRoot().ui.measureS;
+    const next = Math.min(max, Math.max(0, cur + d * mmPerDeg));
+    setUI({ measureS: Math.round(next * 20) / 20 });
+  };
+  return (
+    <div className="row" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>
+      <Wheel label="Instrument position" angle={-s * 18} onTurn={(d) => move(-d)} size={112}
+        reading={`${s.toFixed(2)} mm`} hint="from the end face" />
+      <div className="stack" style={{ minWidth: 0 }}>
+        <p className="small" style={{ margin: 0 }}>Turn the dial to slide the {`instrument`} along the work — clockwise moves it towards the end face. The orange line on the profile shows where it sits. You can also tap the profile.</p>
+        <button className={`btn sm ${fine ? 'on' : ''}`} onClick={() => setFine((f) => !f)}>Fine 5:1</button>
+      </div>
     </div>
   );
 }
@@ -377,11 +401,12 @@ function LiveStrip() {
   const load = r ? Math.min(1.6, r.powerW / r.powerAvail) : 0;
   return (
     <div className="livestrip" aria-live="off">
-      <div><span className="label">Feed</span><b className="mono">{r && r.engaged ? r.f.toFixed(3) : '—'}</b><span className="small">mm/rev</span></div>
-      <div><span className="label">Depth</span><b className="mono">{r && r.engaged ? r.ap.toFixed(2) : '—'}</b><span className="small">mm</span></div>
+      <div className="num"><span className="label">Feed</span><b className="mono">{r && r.engaged ? r.f.toFixed(3) : '—'}</b></div>
+      <div className="num"><span className="label">Depth</span><b className="mono">{r && r.engaged ? r.ap.toFixed(2) : '—'}</b></div>
       <div className="grow"><span className="label">Spindle load {sim.spindleOn ? `· ${Math.round(r?.rpmActual ?? sim.rpm)} rpm` : '· stopped'}</span>
         <div className="meter"><div style={{ width: `${(load / 1.6) * 100}%`, background: load > 1 ? 'var(--red)' : load > 0.7 ? 'var(--amber)' : 'var(--blue)' }} /><i style={{ left: `${100 / 1.6}%` }} /></div></div>
-      <div title="chip colour"><span className="label">Chips</span><span className="chip" style={{ background: r && r.engaged ? r.chipHex : 'transparent' }} />{r?.chatter ? <span className="tag bad">chatter</span> : r?.rub ? <span className="tag warn">rubbing</span> : null}</div>
+      <div title="chip colour" className="chips"><span className="label">Chips</span><span className="chip" style={{ background: r && r.engaged ? r.chipHex : 'transparent' }} /></div>
+      <div className="state"><span className={`tag ${r?.chatter ? 'bad' : r?.rub ? 'warn' : 'idle'}`}>{r?.chatter ? 'chatter' : r?.rub ? 'rubbing' : r?.engaged ? 'cutting' : 'idle'}</span></div>
     </div>
   );
 }

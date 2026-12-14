@@ -185,3 +185,25 @@ details[open] > summary::before { content: '▾ '; }
   .station .livestrip .small { display: none; }
   .station .controls > .body { padding: 8px; }
 }
+
+/* ---- layout stability: live values never change the size of anything (no jumping while cutting) ---- */
+.captions { height: 44px; min-height: 0 !important; max-height: none !important; overflow: hidden; padding: 4px 8px !important; }
+.captions div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
+.captions div + div { display: block !important; opacity: .55; font-weight: 400; }
+.livestrip { flex-wrap: nowrap !important; height: 50px; overflow: hidden; }
+.livestrip .num { width: 64px; flex: none; min-width: 0 !important; }
+.livestrip .num b { display: block; width: 100%; }
+.livestrip .chips { width: 44px; flex: none; min-width: 0 !important; }
+.livestrip .state { width: 72px; flex: none; align-items: flex-end; justify-content: center; }
+.livestrip .grow .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.tag.idle { color: var(--ink-3); }
+.wheelcap { height: 58px; width: 100%; overflow: hidden; }
+.wheelcap > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compact-readout { white-space: nowrap; overflow: hidden; }
+.compact-readout span { font-variant-numeric: tabular-nums; }
+/* never let a nowrap line widen the page */
+.station { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 980px) { .station { grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr); } }
+.station > *, .station .viewport, .station .controls { min-width: 0; }
+.station .viewport { overflow: hidden; }
+html, body { overflow-x: hidden; }

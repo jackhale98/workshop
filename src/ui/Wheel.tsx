@@ -53,7 +53,7 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
       <div className="wheelcap">
         <div className="label">{label}</div>
         {reading && <div className="mono">{reading}</div>}
-        {hint && <div className="small muted">{hint}</div>}
+        <div className="small muted">{hint ?? '\u00a0'}</div>
       </div>
     </div>
   );
