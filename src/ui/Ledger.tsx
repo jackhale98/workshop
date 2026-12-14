@@ -15,14 +15,11 @@ export function Ledger() {
       <div className="panel">
         <header><h2>Tooling ledger</h2><span className="grow" /><span className="small muted">the shop’s pride (D7)</span></header>
         <div className="body">
-          {g.jigs.length === 0 && !g.carriageStop.made && <p className="muted small">No shop-made tooling yet. Every jig, stop and fixture you make is recorded here with the time it gives back.</p>}
-          {(g.jigs.length > 0 || g.carriageStop.made) && (
+          {!g.carriageStop.made && <p className="muted small">No shop-made tooling yet. Every stop, mandrel and fixture you make is recorded here with the time it gives back.</p>}
+          {g.carriageStop.made && (
             <table className="paper">
               <thead><tr><th>Item</th><th>Made</th><th>Uses</th><th>Time saved</th><th>Value returned</th></tr></thead>
               <tbody>
-                {g.jigs.map((j) => (
-                  <tr key={j.id}><td>{j.name}<div className="small muted">spacing frozen in: every bracket inherits it</div></td><td className="num">day {j.madeDay}</td><td className="num">{j.uses}</td><td className="num">{j.minutesSaved.toFixed(0)} min</td><td className="num">{((j.minutesSaved / 60) * RATE).toFixed(0)} ¤</td></tr>
-                ))}
                 {g.carriageStop.made && <tr><td>Carriage stop<div className="small muted">feed disengages within ±0.01 mm instead of ±0.08</div></td><td className="num">—</td><td className="num">{g.carriageStop.uses}</td><td className="num">{g.carriageStop.minutesSaved.toFixed(0)} min</td><td className="num">{((g.carriageStop.minutesSaved / 60) * RATE).toFixed(0)} ¤</td></tr>}
               </tbody>
             </table>

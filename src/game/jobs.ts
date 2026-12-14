@@ -4,8 +4,6 @@
 import { next, pick, uniform, type RngState } from '../core/rng';
 import { zoneStats, type Workpiece } from '../sim/workpiece';
 import { material } from '../content/materials';
-import type { Bracket } from './bench';
-import { bracketFit } from './bench';
 
 export type CustomerId = 'neighbour' | 'bikeshop' | 'restorer' | 'makerspace';
 export type Priority = 'speed' | 'cost' | 'finish' | 'precision';
@@ -26,7 +24,7 @@ export interface Job {
   customer: CustomerId;
   title: string;
   brief: string;
-  kind: 'bracket' | 'lathe';
+  kind: 'lathe';
   qty: number;
   materialId: string;
   features: Feature[];
@@ -87,19 +85,6 @@ export function inspectLathePart(part: Workpiece, job: Job): PartReport {
   return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst };
 }
 
-export function inspectBracket(b: Bracket): PartReport {
-  const fit = bracketFit(b);
-  return {
-    partId: b.id,
-    ok: fit.fits,
-    worstRatio: fit.fits ? 0.5 : 2,
-    checks: [
-      { label: 'Fits gate bolts', spec: '2 × 5/16 in bolts', actual: fit.note, ok: fit.fits },
-      { label: 'Sits flat', spec: 'deburred', actual: b.burr ? 'burrs' : 'clean', ok: !b.burr, marginal: b.burr },
-    ],
-  };
-}
-
 /** ECONOMY.md §5.2 delivery outcomes. */
 export function settle(job: Job, reports: PartReport[], day: number, priorities: Priority[]): DeliveryResult {
   const notes: string[] = [];
@@ -132,14 +117,14 @@ const jid = (p: string, rng: RngState) => `${p}-${Math.floor(next(rng) * 2 ** 32
 export function keyJob(key: string, day: number): Job {
   const base = { offeredDay: day, status: 'offered' as const, key, id: `key-${key}` };
   switch (key) {
-    case 'bracket1':
-      return { ...base, customer: 'neighbour', title: 'Snapped gate-latch bracket', kind: 'bracket', qty: 1, materialId: 'steel-1018', features: [], units: 'imperial',
-        brief: 'The latch bracket on my top gate snapped clean in two. Can you make me another? It goes over two 5/16 bolts — I’ve brought the pieces.',
-        pay: 25, refHours: 0.5, deadlineDay: day + 2 };
-    case 'bracket5':
-      return { ...base, customer: 'neighbour', title: 'Five more latch brackets', kind: 'bracket', qty: 5, materialId: 'steel-1018', features: [], units: 'imperial',
-        brief: 'That bracket is perfect. The other four gates and the hen house all have the same rotten ones — could you make five more, the same?',
-        pay: 100, refHours: 1.5, deadlineDay: day + 3 };
+    case 'hingepin':
+      return { ...base, customer: 'neighbour', title: 'Gate hinge pin', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'imperial',
+        brief: 'The pin in my top gate’s hinge has rusted half through and the gate drags on the ground. Could you turn me a new one? The hinge eyes are 5/8 inch — it has to slide in without flopping about. I’ve left the old one on your bench.',
+        features: [
+          { kind: 'od', label: 'Pin Ø', s0: 2, s1: 47, nominal: 15.875, plus: 0.0, minus: 0.15 },
+          { kind: 'length', label: 'Length', nominal: 50.0, plus: 0.5, minus: 0.5 },
+        ],
+        pay: 25, refHours: 0.75, deadlineDay: day + 2 };
     case 'spacers':
       return { ...base, customer: 'bikeshop', title: 'Hub spacers ×4', kind: 'lathe', qty: 4, materialId: 'al-6061', units: 'metric',
         brief: 'Four axle spacers for a hub conversion. Aluminium is fine. Drawing attached.',

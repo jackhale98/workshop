@@ -10,7 +10,7 @@ import type { Workpiece } from '../sim/workpiece';
 import { envelope, exportBlob, idbGet, idbPut, importFile, migrate, requestPersistence } from '../persistence/save';
 import { audio } from '../audio/cutting';
 
-export type Screen = 'shop' | 'bench' | 'lathe' | 'jobs' | 'market' | 'binder' | 'ledger' | 'log';
+export type Screen = 'shop' | 'lathe' | 'jobs' | 'market' | 'binder' | 'ledger' | 'log';
 
 export interface CutAnim { before: Workpiece; after: Workpiece; zFrom: number; zTo: number; t0: number; dur: number; op: string }
 

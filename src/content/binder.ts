@@ -8,7 +8,7 @@ import { BinderEntrySchema, type BinderEntry } from './schemas';
 const entries: BinderEntry[] = [
   {
     id: 'welcome', title: 'To whoever has the shop now',
-    body: 'The bench, the drill press and the grinder are yours, and so is everything in the drawers. The binder is how I kept track of what the machines taught me. Most of it I learned by getting it wrong first. Measure before you cut, measure after you cut, and write down what surprised you.',
+    body: 'The Southfield in the corner, the bench and the grinder are yours, and so is everything in the drawers. The lathe hasn’t run in a while — expect to free it before it’ll turn. The binder is how I kept track of what the machines taught me. Most of it I learned by getting it wrong first. Measure before you cut, measure after you cut, and write down what surprised you.',
     margin: 'Mrs. Okafor next door will have a job for you before the kettle boils.', sources: [],
   },
   {
@@ -29,7 +29,7 @@ const entries: BinderEntry[] = [
   {
     id: 'jigs', title: 'Jigs: pay once, use forever',
     body: 'When you have to put the same holes in the same place more than twice, make a jig. Mark out and drill one plate as carefully as you can, then clamp it over every blank and drill through it. Every part then has the jig’s accuracy — including its mistakes, so make it well. Write down every time you use it; you’ll be surprised how many hours it gives back.',
-    margin: 'Five brackets? That’s a jig job. A bit of flat bar, your best layout, and the rest go quickly and identical.', sources: [],
+    sources: [],
   },
   {
     id: 'seized', title: 'Freeing a seized lathe',

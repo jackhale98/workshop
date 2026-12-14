@@ -3,15 +3,11 @@ import type { GameState } from '../game/state';
 import { CUSTOMERS } from '../game/jobs';
 
 function objective(g: GameState): string {
-  const j1 = g.jobs.find((j) => j.key === 'bracket1');
-  const j5 = g.jobs.find((j) => j.key === 'bracket5');
-  if (j1?.status === 'offered') return 'Mrs. Okafor is waiting. Open Jobs and look at her broken bracket.';
-  if (j1?.status === 'active') return 'Go to the Bench: measure the broken pieces, then make a new bracket.';
-  if (j5?.status === 'offered') return 'She wants five more. Check the margin note in the binder before you start.';
-  if (j5?.status === 'active') return g.jigs.length ? 'Make the five brackets through your jig, then deliver.' : 'Five identical brackets: make a drill jig first (Bench).';
-  if (!g.lathe.owned) return g.listings.length ? 'There’s a seized lathe in the classifieds (Market).' : 'Keep an eye on the classifieds.';
-  if (g.lathe.seized) return 'The Southfield is seized. Go to the Lathe → Restore and free it.';
-  if (!g.flags.nutNote) return 'Take a test cut on the steel offcut, measure it, and check the cross-slide for lost motion.';
+  const pin = g.jobs.find((j) => j.key === 'hingepin');
+  if (pin?.status === 'offered') return 'Mrs. Okafor needs a new gate hinge pin. Open Jobs and look at her drawing.';
+  if (g.lathe.seized) return 'The Southfield is seized. Lathe → Restore → free it, then you can turn her pin.';
+  if (pin?.status === 'active') return 'Turn the pin: Ø5/8 in (15.88 mm, +0 / −0.15), 50 mm long. Chuck the steel bar, touch off, wind in, take passes, measure, part off.';
+  if (!g.flags.nutNote) return 'Take a cut and measure it, then check the cross-slide for lost motion (Restore).';
   if (!g.lathe.nutInstalled) return 'Make a new cross-slide nut from the bronze slug: Ø3/4 in body, 1 in long, bore 10.3–10.6 mm, tap it, install it.';
   return 'Take on work, improve the machine, and fill the tooling ledger.';
 }
@@ -29,7 +25,7 @@ export function Shop() {
 
       <div className="panel diorama">
         <header><h2>The shop</h2><span className="grow" /><span className="small muted">tap a station</span></header>
-        <Diorama lathe={lathe} jigs={g.jigs.length} stop={g.carriageStop.made} nut={g.lathe.nutInstalled} />
+        <Diorama lathe={lathe} stop={g.carriageStop.made} nut={g.lathe.nutInstalled} />
       </div>
 
       <div className="grid2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
@@ -78,7 +74,7 @@ function Hot({ x, y, w, h, label, onClick, children }: { x: number; y: number; w
 }
 
 /** Line-art elevation of the shop wall (precise stylisation, D22). Grows as machines are acquired. */
-function Diorama({ lathe, jigs, stop, nut }: { lathe: 'empty' | 'seized' | 'running'; jigs: number; stop: boolean; nut: boolean }) {
+function Diorama({ lathe, stop, nut }: { lathe: 'empty' | 'seized' | 'running'; stop: boolean; nut: boolean }) {
   const ink = '#1b1d21', s = { fill: 'none', stroke: ink, strokeWidth: 1.6 } as const;
   return (
     <svg viewBox="0 0 900 330" role="img" aria-label="Workshop diorama">
@@ -91,7 +87,7 @@ function Diorama({ lathe, jigs, stop, nut }: { lathe: 'empty' | 'seized' | 'runn
         <rect x="40" y="50" width="16" height="40" {...s} fill="#1f4e79" fillOpacity=".15" /><rect x="58" y="54" width="12" height="36" {...s} /><rect x="72" y="46" width="22" height="44" {...s} fill="#1f4e79" fillOpacity=".35" />
       </Hot>
       {/* bench with vise, drill press and grinder */}
-      <Hot x={20} y={120} w={330} h={180} label="Bench · drill press" onClick={() => setUI({ screen: 'bench' })}>
+      <Hot x={20} y={120} w={330} h={180} label="Bench · grinder" onClick={() => setUI({ screen: 'lathe', latheTab: 'restore' })}>
         <rect x="30" y="200" width="310" height="14" {...s} />
         <line x1="45" y1="214" x2="45" y2="290" {...s} /><line x1="325" y1="214" x2="325" y2="290" {...s} />
         <rect x="45" y="182" width="40" height="18" {...s} /><rect x="50" y="170" width="30" height="12" {...s} />
@@ -101,7 +97,6 @@ function Diorama({ lathe, jigs, stop, nut }: { lathe: 'empty' | 'seized' | 'runn
         <rect x="185" y="168" width="22" height="6" {...s} />
         {/* grinder */}
         <circle cx="270" cy="182" r="14" {...s} /><circle cx="306" cy="182" r="14" {...s} /><rect x="276" y="176" width="24" height="16" {...s} />
-        {jigs > 0 && <rect x="100" y="192" width="34" height="8" fill="#1f4e79" fillOpacity=".5" stroke={ink} />}
       </Hot>
       {/* offcut rack */}
       <g>

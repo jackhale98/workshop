@@ -8,24 +8,6 @@ const tolText = (f: { plus: number; minus: number }) =>
 /** Engineering drawing generated from the job's features (D9 / M3-15 lite), customer's units shown alongside. */
 export function Drawing({ job }: { job: Job }) {
   const ink = '#1b1d21';
-  if (job.kind === 'bracket') {
-    return (
-      <svg viewBox="0 0 520 230" style={{ width: '100%', background: '#fffdf8', border: '1px solid #1b1d21' }} role="img" aria-label="Sketch of the gate-latch bracket">
-        <text x="12" y="20" fontSize="12" fontWeight="700" letterSpacing="1">SKETCH — FROM BROKEN SAMPLE</text>
-        <rect x="80" y="70" width="320" height="64" fill="none" stroke={ink} strokeWidth="2" />
-        <circle cx="160" cy="102" r="13" fill="none" stroke={ink} strokeWidth="1.6" />
-        <circle cx="320" cy="102" r="13" fill="none" stroke={ink} strokeWidth="1.6" />
-        <line x1="160" y1="60" x2="160" y2="150" stroke={ink} strokeDasharray="10 3 2 3" />
-        <line x1="320" y1="60" x2="320" y2="150" stroke={ink} strokeDasharray="10 3 2 3" />
-        <line x1="160" y1="170" x2="320" y2="170" stroke={ink} markerStart="url(#a)" markerEnd="url(#a)" />
-        <text x="240" y="186" textAnchor="middle" fontSize="13" fontFamily="var(--mono)">MATCH SAMPLE</text>
-        <text x="240" y="60" textAnchor="middle" fontSize="12">2 × CLEARANCE HOLES FOR 5/16 BOLTS</text>
-        <text x="410" y="106" fontSize="12">25 × 5 FLAT</text>
-        <text x="12" y="218" fontSize="11" fill="#4a4d52">Judged by fit: both holes must drop over the gate bolts and the bracket must sit flat.</text>
-        <defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,2 L10,5 L0,8 z" fill={ink} /></marker></defs>
-      </svg>
-    );
-  }
   const od = job.features.find((f) => f.kind === 'od') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
   const id = job.features.find((f) => f.kind === 'id') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
   const len = job.features.find((f) => f.kind === 'length') as Extract<Feature, { kind: 'length' }> | undefined;

@@ -4,7 +4,6 @@ import * as G from '../game/state';
 import { Shop } from './Shop';
 import { Jobs, JobModal, DeliverModal, ReportModal } from './Jobs';
 import { Market } from './Market';
-import { Bench } from './Bench';
 import { LatheStation } from './Lathe';
 import { Binder } from './Binder';
 import { Ledger } from './Ledger';
@@ -13,7 +12,6 @@ import { BINDER } from '../content/binder';
 const NAV: { id: Screen; label: string }[] = [
   { id: 'shop', label: 'Shop' },
   { id: 'jobs', label: 'Jobs' },
-  { id: 'bench', label: 'Bench' },
   { id: 'lathe', label: 'Lathe' },
   { id: 'market', label: 'Market' },
   { id: 'binder', label: 'Binder' },
@@ -39,7 +37,6 @@ export function App() {
     switch (ui.screen) {
       case 'shop': return <Shop />;
       case 'jobs': return <Jobs />;
-      case 'bench': return <Bench />;
       case 'lathe': return <LatheStation />;
       case 'market': return <Market />;
       case 'binder': return <Binder />;

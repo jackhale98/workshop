@@ -3,7 +3,6 @@ import { act, setUI, toast, useGame } from '../app/store';
 import * as G from '../game/state';
 import { CUSTOMERS, type Job } from '../game/jobs';
 import { Drawing } from './Drawing';
-import { bracketFit } from '../game/bench';
 
 export function Jobs() {
   const g = useGame();
@@ -61,11 +60,11 @@ export function JobModal({ jobId }: { jobId: string }) {
       <div className="row">
         {j.status === 'offered' && <>
           <button className="btn primary" onClick={() => { act((d) => G.acceptJob(d, j.id)); setUI({ modal: null }); toast('Job accepted.', 'good'); }}>Accept</button>
-          {j.key !== 'bracket1' && <button className="btn" onClick={() => { act((d) => G.declineJob(d, j.id)); setUI({ modal: null }); }}>Decline</button>}
+          {j.key !== 'hingepin' && <button className="btn" onClick={() => { act((d) => G.declineJob(d, j.id)); setUI({ modal: null }); }}>Decline</button>}
         </>}
         {j.status === 'active' && <>
           <button className="btn primary" onClick={() => setUI({ modal: { kind: 'deliver', jobId: j.id } })}>Deliver…</button>
-          <button className="btn" onClick={() => setUI({ modal: null, screen: j.kind === 'bracket' ? 'bench' : 'lathe' })}>Go to {j.kind === 'bracket' ? 'bench' : 'lathe'}</button>
+          <button className="btn" onClick={() => setUI({ modal: null, screen: 'lathe' })}>Go to the lathe</button>
         </>}
         {j.result && <button className="btn" onClick={() => setUI({ modal: { kind: 'report', jobId: j.id } })}>Last inspection report</button>}
       </div>
@@ -84,14 +83,12 @@ export function DeliverModal({ jobId }: { jobId: string }) {
   const g = useGame();
   const j = g.jobs.find((x) => x.id === jobId)!;
   const [sel, setSel] = useState<string[]>([]);
-  const items = j.kind === 'bracket'
-    ? g.brackets.map((b) => ({ id: b.id, label: `Bracket ${b.viaJig ? '(jig)' : ''}`, hint: bracketFit(b).quality === 'good' ? '' : '' }))
-    : g.parts.filter((p) => p.materialId === j.materialId).map((p) => ({ id: p.id, label: p.label, hint: '' }));
+  const items = g.parts.filter((p) => p.materialId === j.materialId).map((p) => ({ id: p.id, label: p.label }));
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= j.qty ? s : [...s, id]));
   return (
     <div className="stack">
       <p>Choose {j.qty} item{j.qty > 1 ? 's' : ''} to deliver for <b>{j.title}</b>. The customer inspects them against the drawing — or by fit.</p>
-      {items.length === 0 && <p className="warn">You have nothing suitable in {j.kind === 'bracket' ? 'the bracket tray' : `${j.materialId} in the parts tray`}.</p>}
+      {items.length === 0 && <p className="warn">You have nothing suitable in {`${j.materialId} in the parts tray`}.</p>}
       {items.map((it) => (
         <label key={it.id} className="list-item" style={{ cursor: 'pointer' }}>
           <input type="checkbox" checked={sel.includes(it.id)} onChange={() => toggle(it.id)} style={{ width: 22, height: 22 }} />

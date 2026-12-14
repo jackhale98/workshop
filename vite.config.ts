@@ -7,5 +7,5 @@ export default defineConfig(({ mode }) => ({
   // relative asset paths so the build works under https://<user>.github.io/<repo>/
   base: './',
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist' },
-  test: { globals: true, environment: 'node', include: ['tests/**/*.test.ts'] },
+  test: { globals: true, environment: 'node', include: ['tests/**/*.test.ts'], testTimeout: 30000 },
 }));

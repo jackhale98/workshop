@@ -16,12 +16,12 @@ describe('persistence contract', () => {
     const env = migrate(envelope(g));
     expect(env.saveVersion).toBe(SAVE_VERSION);
   });
-  it('v1 saves migrate to v2 (lathe gains live/tailstock/stop state)', () => {
+  it('v1 saves migrate forward (lathe gains live/tailstock/stop state)', () => {
     const g: any = newGame('old');
     g.version = 1;
     g.lathe.sim = { x: {}, wear: {} };
     const env = migrate({ saveVersion: 1, contentVersions: { core: 1 }, savedAt: '', game: g });
-    expect(env.saveVersion).toBe(2);
+    expect(env.saveVersion).toBe(SAVE_VERSION);
     expect((env.game.lathe.sim as any).tail).toEqual({ drill: null, tip: 200 });
     expect((env.game.lathe.sim as any).stopZ).toBeNull();
   });

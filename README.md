@@ -22,9 +22,9 @@ npm run build:single   # dist-single/index.html — one self-contained file
 
 ## What you can play
 
-1. **Day 1:** Mrs. Okafor's snapped gate-latch bracket. You measure the fragments with a rule or calipers, mark out, punch, pick a drill, deburr, and it's judged by whether it fits her gate bolts.
-2. She orders five more. The binder hints at a **drill jig**: make one and the rest go quickly and identically. That's the first tooling-ledger entry.
-3. A **seized Southfield 9-inch** appears in the classifieds. Buy it and free it, then take a test cut by hand. The error breakdown and the lost-motion check reveal the worn cross-slide nut.
+1. **Day 1:** you've taken over a small shop. The previous owner's **Southfield 9-inch lathe** is in the corner, seized. Free it (Lathe → Restore).
+2. Mrs. Okafor's first job is a **gate hinge pin**: Ø5/8 in (+0/−0.15 mm), 50 mm long, from 1 in mild steel. Turn it by hand on the wheels: touch off, zero the dial, take passes, measure (spindle stopped), and part off. Her inspection report checks it against the drawing.
+3. Measure your work and check the cross-slide for lost motion. The worn nut becomes your first restoration project.
 4. **Restoration R1:** turn, drill, part off and tap a bronze nut on the same worn lathe, then install it. Its fit sets the new backlash. **R2:** adjust the gib (chatter drops). Make a **carriage stop**.
 5. Customer work from the bike shop (aluminium spacers), the restorer (a ±0.01 mm bronze bushing, which needs a micrometer by the rule of ten) and the makerspace (a slender pin, where deflection bites), plus template jobs.
 

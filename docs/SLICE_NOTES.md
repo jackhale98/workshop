@@ -13,6 +13,10 @@ Owner direction (2026-12-14): the main interaction is manual machining, not pres
 - Tests: `tests/manual.test.ts` (10 cases, including T-ERR-01 on hand-made surfaces and "finish depends on your hand feed").
 - New balancing constants: handwheel ratios (carriage 12 mm/rev, cross 0.100 in/rev, quill 0.100 in/rev), drill grab above 0.35 mm/rev, spindle-inertia time constant 0.15 s.
 
+## 0b. Opening changed: the first job is a lathe part
+
+Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield is inherited and seized in the shop from minute one. The opening is: free it (R0) → Mrs. Okafor's gate hinge pin (Ø5/8 in +0/−0.15, 50 ± 0.5 mm, 1018), turned by hand and parted off → her inspection report → measure and do the lost-motion check → the cross-slide nut becomes the first restoration. The bench bracket, the drill jig and the lathe purchase are removed (`game/bench.ts` and the Bench screen deleted). The carriage stop is now the first tooling-ledger item. Saves migrate v2 → v3. Open question: does the drill-jig "clever moment" (D7) come back later as a lathe-side fixture job?
+
 ## 1. What was built
 
 A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHITECTURE.md with a pure, tested simulation core, and the D18 opening played end to end, through restoration R1 (cross-slide nut).

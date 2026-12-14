@@ -25,6 +25,11 @@ const migrations: Record<number, (g: any) => any> = {
     }
     return g;
   },
+  // v2 → v3: the opening moved from bench brackets to the inherited lathe; bench state removed
+  2: (g) => {
+    delete g.brackets; delete g.jigs; delete g.sample;
+    return g;
+  },
 };
 
 export function migrate(env: SaveEnvelope): SaveEnvelope {

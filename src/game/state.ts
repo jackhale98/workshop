@@ -11,10 +11,9 @@ import { instrumentBias, measure, type MeasureTarget, type Reading } from '../si
 import { evaluateNut, type NutFit } from '../sim/fit';
 import { maxOD } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
-import { makeBracket, makeJig, measureSample, type Bracket, type BracketPlan, type Jig, type LayoutTool } from './bench';
-import { CUSTOMERS, inspectBracket, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
+import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -39,7 +38,6 @@ export interface GameState {
   cash: number;
   stock: StockItem[];
   parts: PartItem[];
-  brackets: Bracket[];
   tools: string[];
   instruments: string[];
   hasTap: boolean;
@@ -50,13 +48,11 @@ export interface GameState {
   };
   jobs: Job[];
   rel: Record<CustomerId, number>;
-  jigs: Jig[];
   carriageStop: { made: boolean; uses: number; minutesSaved: number };
   flags: Record<string, number | boolean | string>;
   binderSeen: string[];
   notes: Note[];
   listings: Listing[];
-  sample: { tool: LayoutTool; spacing: number; text: string } | null;
   readings: Reading[];
   log: { day: number; minute: number; text: string }[];
   capability: { bestTol: number; delivered: number; latheParts: number };
@@ -68,25 +64,26 @@ export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
   const g: GameState = {
     version: SAVE_VERSION, seed, day: 1, minute: 0, cash: 250,
     stock: [
-      { id: 'stk-flat', materialId: 'steel-1018', shape: 'flat', dia: 0, length: 600, label: 'Mild steel flat bar 25 × 5 mm' },
-      { id: 'stk-bronze-slug', materialId: 'bronze-932', shape: 'round', dia: 25.4, length: 60, label: 'Bronze slug Ø1 in × 60 (offcut)' },
       { id: 'stk-steel-scrap', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 110, label: 'Mild steel offcut Ø1 in × 110' },
+      { id: 'stk-steel-2', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 150, label: 'Mild steel bar Ø1 in × 150' },
+      { id: 'stk-bronze-slug', materialId: 'bronze-932', shape: 'round', dia: 25.4, length: 60, label: 'Bronze slug Ø1 in × 60 (offcut)' },
     ],
-    parts: [], brackets: [],
+    parts: [],
     tools: ['hss-rh', 'parting', 'hss-boring'],
     instruments: ['rule', 'calipers'],
     hasTap: false, hasOil: true,
-    lathe: { owned: false, seized: true, sim: null, nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
+    lathe: { owned: true, seized: true, sim: initLathe(seed), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
     jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0 },
-    jigs: [], carriageStop: { made: false, uses: 0, minutesSaved: 0 },
-    flags: {}, binderSeen: [], notes: [], listings: [], sample: null, readings: [], log: [],
+    carriageStop: { made: false, uses: 0, minutesSaved: 0 },
+    flags: {}, binderSeen: [], notes: [], listings: [], readings: [], log: [],
     capability: { bestTol: 0.2, delivered: 0, latheParts: 0 },
     rng: makeRng(seed),
     stats: { scrap: 0, jobsDone: 0, earned: 0 },
   };
   note(g, 'The previous owner', 'Welcome note in the binder. Read it when you have a minute.', 'welcome');
-  g.jobs.push(keyJob('bracket1', 1));
-  log(g, 'Took over the workshop. Mrs. Okafor is at the door with a broken bracket.');
+  note(g, 'Binder p.30', 'The Southfield hasn’t run since I left. Old lathes seize from dried oil and rust, not from anything broken. Clean the ways and screws, oil everything, and work it free a little at a time.', 'seized');
+  g.jobs.push(keyJob('hingepin', 1));
+  log(g, 'Took over the workshop. The old Southfield lathe in the corner is seized, and Mrs. Okafor is at the door with a rusted hinge pin.');
   return g;
 }
 
@@ -171,16 +168,6 @@ export const SHOP_ITEMS = [
 function storyCheck(g: GameState) {
   const f = g.flags;
   const done = (key: string) => g.jobs.some((j) => j.key === key && j.status === 'delivered');
-  if (done('bracket1') && !f.offer5) {
-    f.offer5 = true;
-    g.jobs.push(keyJob('bracket5', g.day));
-    note(g, 'Margin note, binder p.12', 'Five brackets? That’s a jig job. A bit of flat bar, your best layout, and the rest go quickly and identical.', 'jigs');
-  }
-  if (f.offer5 && !f.lathelisted && (g.jobs.some((j) => j.key === 'bracket5' && j.status !== 'offered'))) {
-    f.lathelisted = true;
-    g.listings.push({ id: 'lst-lathe', title: 'Old Southfield 9-inch lathe — seized, as is', price: 300, kind: 'lathe', condition: 'Seized. Stood in a barn for years. Three-jaw chuck, some tooling. Buyer collects.', day: g.day });
-    note(g, 'Classifieds', 'New listing: “Old Southfield 9-inch lathe — seized, as is. 300.”');
-  }
   if (f.lathefreed && f.firstCut && f.measured && !f.nutNote) {
     f.nutNote = true;
     note(g, 'Margin note, binder p.31', 'Cross-slide nut on this one is shot. Make a new one: bronze, 3/4 in body, tapped 1/2-10 Acme. You’ll have to make it on the same lathe.', 'backlash');
@@ -203,7 +190,7 @@ export function acceptJob(g: GameState, id: string) {
   storyCheck(g);
 }
 export function declineJob(g: GameState, id: string) {
-  const j = g.jobs.find((x) => x.id === id); if (!j || j.key === 'bracket1') return;
+  const j = g.jobs.find((x) => x.id === id); if (!j || j.key === 'hingepin') return;
   j.status = 'declined';
 }
 
@@ -211,14 +198,8 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
   const j = g.jobs.find((x) => x.id === id);
   if (!j || j.status !== 'active') return 'That job isn’t active.';
   if (itemIds.length < j.qty) return `They need ${j.qty}.`;
-  let reports: PartReport[];
-  if (j.kind === 'bracket') {
-    const bs = itemIds.map((i) => g.brackets.find((b) => b.id === i)!).filter(Boolean);
-    reports = bs.map(inspectBracket);
-  } else {
-    const ps = itemIds.map((i) => g.parts.find((p) => p.id === i)!).filter(Boolean);
-    reports = ps.map((p) => inspectLathePart(p.wp, j));
-  }
+  const ps = itemIds.map((i) => g.parts.find((p) => p.id === i)!).filter(Boolean);
+  const reports: PartReport[] = ps.map((p) => inspectLathePart(p.wp, j));
   const res = settle(j, reports, g.day, CUSTOMERS[j.customer].priorities);
   j.result = res;
   spend(g, 15);
@@ -232,8 +213,7 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
   g.stats.earned += res.paid;
   g.stats.jobsDone += 1;
   g.rel[j.customer] = Math.max(-100, Math.min(100, g.rel[j.customer] + res.relDelta));
-  if (j.kind === 'bracket') g.brackets = g.brackets.filter((b) => !itemIds.includes(b.id));
-  else {
+  {
     g.parts = g.parts.filter((p) => !itemIds.includes(p.id));
     g.capability.latheParts += itemIds.length;
     if (res.reports.every((r) => r.ok)) {
@@ -286,62 +266,15 @@ export function buyListing(g: GameState, id: string): string | null {
   return null;
 }
 
-/* ---------------- bench ---------------- */
-
-export function doMeasureSample(g: GameState, tool: LayoutTool) {
-  const r = rngFor(g, 'sample');
-  const m = measureSample(tool, r);
-  g.sample = { tool, spacing: m.spacing, text: m.text };
-  spend(g, m.minutes);
-  flagBinder(g, 'measuring');
-}
-
-export function doMakeBracket(g: GameState, plan: BracketPlan): { steps: string[] } | string {
-  const flat = g.stock.find((s) => s.shape === 'flat');
-  if (!flat || flat.length < 82) return 'Out of flat bar.';
-  flat.length -= 82;
-  const jig = plan.jigId ? g.jigs.find((j) => j.id === plan.jigId) ?? null : null;
-  const r = rngFor(g, 'bracket');
-  const id = `brk-${g.day}-${g.minute}-${g.brackets.length}`;
-  const { bracket, minutes, steps } = makeBracket(plan, jig, r, id);
-  if (jig) {
-    jig.uses += 1;
-    const saved = (plan.layout === 'rule' ? 9 : 13) + (plan.punch ? 1 : 0) - 0.5;
-    jig.minutesSaved += saved;
-  }
-  g.brackets.push(bracket);
-  spend(g, minutes);
-  log(g, `Made a bracket${jig ? ' with the jig' : ''} (${minutes.toFixed(0)} min).`);
-  flagBinder(g, 'layout');
-  return { steps };
-}
-
-export function doMakeJig(g: GameState, plan: BracketPlan): string | null {
-  const flat = g.stock.find((s) => s.shape === 'flat');
-  if (!flat || flat.length < 100) return 'Out of flat bar.';
-  flat.length -= 100;
-  const r = rngFor(g, 'jig');
-  const { jig, minutes } = makeJig(plan, r, `jig-${g.day}-${g.minute}`, g.day);
-  g.jigs.push(jig);
-  spend(g, minutes);
-  log(g, `Made a drill jig (${minutes.toFixed(0)} min). First entry in the tooling ledger.`);
-  return null;
-}
-
-export function scrapBracket(g: GameState, id: string) {
-  g.brackets = g.brackets.filter((b) => b.id !== id);
-  g.stats.scrap += 1;
-}
-
 /* ---------------- lathe ---------------- */
 
 export function freeLathe(g: GameState) {
   if (!g.lathe.owned || !g.lathe.seized) return;
   g.lathe.seized = false;
   g.flags.lathefreed = true;
-  spend(g, 150);
+  spend(g, 90);
   log(g, 'Cleaned and oiled the ways, screws and oil cups; worked the carriage free. It runs!');
-  note(g, 'Binder p.30', 'Now take a test cut on a piece of scrap. Touch off, take a couple of passes, measure. Then turn the cross-slide handle back and forth and watch the slide.', 'dials');
+  note(g, 'Binder p.31', 'Chuck a bit of steel, touch the tool to it with the spindle running, zero the dial and wind in. The dial reads radius: one division takes two thousandths off the diameter. Measure before the last pass.', 'dials');
 }
 
 export function adjustGib(g: GameState) {
