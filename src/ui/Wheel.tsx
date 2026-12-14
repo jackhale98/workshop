@@ -1,0 +1,60 @@
+import { useRef } from 'react';
+
+/**
+ * A continuous handwheel (D21). Grab anywhere on it and crank: every degree you turn goes straight
+ * into the live loop, through the simulated leadscrew. Clockwise = the wheel's positive direction.
+ * Mouse wheel and keys also turn it. `grads` draws a dial collar with that many divisions.
+ */
+export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hint, accent }: {
+  label: string; angle: number; onTurn: (deg: number) => void; size?: number; grads?: number;
+  reading?: string; hint?: string; accent?: boolean;
+}) {
+  const ref = useRef<SVGSVGElement>(null);
+  const last = useRef<number | null>(null);
+  const angleOf = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
+  };
+  const R = 56;
+  return (
+    <div className="wheelbox" style={{ width: size + 8 }}>
+      <svg ref={ref} className="wheel" viewBox="-62 -62 124 124" width={size} height={size}
+        onPointerDown={(e) => { (e.currentTarget as Element).setPointerCapture(e.pointerId); last.current = angleOf(e); e.preventDefault(); }}
+        onPointerMove={(e) => {
+          if (last.current == null) return;
+          const a = angleOf(e);
+          let d = a - last.current;
+          if (d > 180) d -= 360; if (d < -180) d += 360;
+          last.current = a;
+          if (d !== 0) onTurn(d);
+        }}
+        onPointerUp={() => { last.current = null; }}
+        onPointerCancel={() => { last.current = null; }}
+        onWheel={(e) => { onTurn(e.deltaY > 0 ? 12 : -12); }}
+        role="slider" aria-label={label} aria-valuetext={reading} tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { onTurn(e.shiftKey ? 3.6 : 18); e.preventDefault(); }
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { onTurn(e.shiftKey ? -3.6 : -18); e.preventDefault(); }
+        }}>
+        <circle r={R + 4} fill={accent ? '#dfe7ee' : '#fffdf8'} stroke="#1b1d21" strokeWidth="2" />
+        <g transform={`rotate(${angle})`}>
+          {grads > 0 && Array.from({ length: grads }, (_, i) => (
+            <line key={i} x1="0" y1={-R - 2} x2="0" y2={i % 10 === 0 ? -R + 8 : i % 5 === 0 ? -R + 5 : -R + 2} stroke="#1b1d21" strokeWidth={i % 10 === 0 ? 1.3 : 0.6} transform={`rotate(${(i * 360) / grads})`} />
+          ))}
+          {grads > 0 && Array.from({ length: 10 }, (_, i) => (
+            <text key={i} x="0" y={-R + 18} fontSize="8" textAnchor="middle" transform={`rotate(${i * 36})`} fontFamily="var(--mono)">{i * 10}</text>
+          ))}
+          {grads === 0 && [0, 120, 240].map((a) => <line key={a} x1="0" y1="0" x2="0" y2={-R + 4} stroke="#1b1d21" strokeWidth="5" transform={`rotate(${a})`} />)}
+          <circle r="16" fill="#d6d1c4" stroke="#1b1d21" />
+          <circle cx="0" cy={-R + 26} r="7" fill="#1b1d21" />
+        </g>
+        <path d="M-4,-62 L4,-62 L0,-55 Z" fill="#b3261e" />
+      </svg>
+      <div className="wheelcap">
+        <div className="label">{label}</div>
+        {reading && <div className="mono">{reading}</div>}
+        {hint && <div className="small muted">{hint}</div>}
+      </div>
+    </div>
+  );
+}

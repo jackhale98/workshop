@@ -1,0 +1,201 @@
+/**
+ * game/jobs — customers, key jobs, template jobs, inspection reports and pay (GAME_DESIGN §14; ECONOMY §5).
+ */
+import { next, pick, uniform, type RngState } from '../core/rng';
+import { zoneStats, type Workpiece } from '../sim/workpiece';
+import { material } from '../content/materials';
+import type { Bracket } from './bench';
+import { bracketFit } from './bench';
+
+export type CustomerId = 'neighbour' | 'bikeshop' | 'restorer' | 'makerspace';
+export type Priority = 'speed' | 'cost' | 'finish' | 'precision';
+
+export const CUSTOMERS: Record<CustomerId, { name: string; who: string; priorities: Priority[] }> = {
+  neighbour: { name: 'Mrs. Okafor (smallholding)', who: 'The neighbour', priorities: ['speed', 'cost'] },
+  bikeshop: { name: 'Spoke & Chain bikes', who: 'The bike shop', priorities: ['cost', 'precision'] },
+  restorer: { name: 'H. Lindqvist Restorations', who: 'The motorcycle restorer', priorities: ['precision', 'finish'] },
+  makerspace: { name: 'Millbrook Makerspace', who: 'The makerspace', priorities: ['speed'] },
+};
+
+export type Feature =
+  | { kind: 'od' | 'id'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number; raMax?: number }
+  | { kind: 'length'; label: string; nominal: number; plus: number; minus: number };
+
+export interface Job {
+  id: string;
+  customer: CustomerId;
+  title: string;
+  brief: string;
+  kind: 'bracket' | 'lathe';
+  qty: number;
+  materialId: string;
+  features: Feature[];
+  units: 'metric' | 'imperial';
+  pay: number;
+  refHours: number;
+  offeredDay: number;
+  deadlineDay: number;
+  status: 'offered' | 'active' | 'delivered' | 'declined';
+  key?: string;
+  result?: DeliveryResult;
+}
+
+export interface FeatureCheck { label: string; spec: string; actual: string; ok: boolean; marginal?: boolean }
+export interface PartReport { partId: string; checks: FeatureCheck[]; ok: boolean; worstRatio: number }
+export interface DeliveryResult {
+  day: number; reports: PartReport[]; outcome: string; payPct: number; paid: number; relDelta: number; notes: string[];
+}
+
+const fmt = (v: number, d = 3) => v.toFixed(d);
+
+/** Customer inspection: CMM-quality truth (SIMULATION.md §10.3). */
+export function inspectLathePart(part: Workpiece, job: Job): PartReport {
+  const checks: FeatureCheck[] = [];
+  let worst = 0;
+  for (const f of job.features) {
+    if (f.kind === 'length') {
+      const L = part.zEnd;
+      const dev = L - f.nominal;
+      const tol = dev >= 0 ? f.plus : f.minus;
+      const ok = dev <= f.plus + 1e-9 && -dev <= f.minus + 1e-9;
+      worst = Math.max(worst, Math.abs(dev) / Math.max(tol, 1e-6));
+      checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} +${f.plus}/−${f.minus}`, actual: fmt(L, 3), ok });
+      continue;
+    }
+    const z = zoneStats(part, f.s0, f.s1, f.kind);
+    if (!z || (f.kind === 'id' && z.min <= 0)) {
+      checks.push({ label: f.label, spec: `Ø${fmt(f.nominal, 2)}`, actual: 'missing', ok: false });
+      worst = Math.max(worst, 99);
+      continue;
+    }
+    const hi = z.max - f.nominal, lo = z.min - f.nominal;
+    const ok = hi <= f.plus + 1e-9 && -lo <= f.minus + 1e-9;
+    const ratio = Math.max(hi > 0 ? hi / Math.max(f.plus, 1e-6) : 0, lo < 0 ? -lo / Math.max(f.minus, 1e-6) : 0);
+    worst = Math.max(worst, ratio);
+    checks.push({
+      label: f.label,
+      spec: `Ø${fmt(f.nominal, 3)} +${f.plus}/−${f.minus}`,
+      actual: z.max - z.min > 0.004 ? `Ø${fmt(z.min)}…${fmt(z.max)} (taper ${fmt(z.max - z.min)})` : `Ø${fmt(z.mean)}`,
+      ok,
+    });
+    if (f.raMax != null) {
+      const rok = z.raMax <= f.raMax;
+      checks.push({ label: `${f.label} finish`, spec: `Ra ≤ ${f.raMax} µm`, actual: `Ra ${z.raMax.toFixed(2)} µm`, ok: rok });
+      if (!rok) worst = Math.max(worst, 1.2);
+    }
+  }
+  return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst };
+}
+
+export function inspectBracket(b: Bracket): PartReport {
+  const fit = bracketFit(b);
+  return {
+    partId: b.id,
+    ok: fit.fits,
+    worstRatio: fit.fits ? 0.5 : 2,
+    checks: [
+      { label: 'Fits gate bolts', spec: '2 × 5/16 in bolts', actual: fit.note, ok: fit.fits },
+      { label: 'Sits flat', spec: 'deburred', actual: b.burr ? 'burrs' : 'clean', ok: !b.burr, marginal: b.burr },
+    ],
+  };
+}
+
+/** ECONOMY.md §5.2 delivery outcomes. */
+export function settle(job: Job, reports: PartReport[], day: number, priorities: Priority[]): DeliveryResult {
+  const notes: string[] = [];
+  const allOk = reports.every((r) => r.ok);
+  const fitsButMarginal = reports.every((r) => r.checks.filter((c) => !c.ok).every((c) => c.marginal));
+  const lateDays = Math.max(0, day - job.deadlineDay);
+  let payPct = 1, rel = 4, outcome = 'In spec, on time';
+  if (!allOk && fitsButMarginal) { payPct = 0.85; rel = 1; outcome = 'Accepted with remarks'; }
+  else if (!allOk) {
+    const nearly = reports.every((r) => r.worstRatio < 2);
+    if (nearly) { payPct = 0.6; rel = -3; outcome = 'Out of spec — accepted at reduced pay'; }
+    else { payPct = 0; rel = -6; outcome = 'Rejected — rework and redeliver before the deadline'; }
+  } else if (priorities.includes('precision') && reports.every((r) => r.worstRatio < 0.5)) {
+    payPct = 1.15; rel = 7; outcome = 'In spec — comfortably inside tolerance (bonus)';
+  } else if (priorities.includes('finish') && reports.every((r) => r.checks.every((c) => c.ok))) {
+    payPct = 1.1; rel = 6; outcome = 'In spec — customer pleased with the finish (bonus)';
+  }
+  if (lateDays > 0 && payPct > 0) {
+    payPct = Math.max(0.5, payPct - 0.1 * lateDays);
+    rel -= 2 * lateDays;
+    notes.push(`${lateDays} day(s) late.`);
+  }
+  return { day, reports, outcome, payPct, paid: Math.round(job.pay * payPct), relDelta: rel, notes };
+}
+
+/* ---------------- authored key jobs ---------------- */
+
+const jid = (p: string, rng: RngState) => `${p}-${Math.floor(next(rng) * 2 ** 32).toString(36)}`;
+
+export function keyJob(key: string, day: number): Job {
+  const base = { offeredDay: day, status: 'offered' as const, key, id: `key-${key}` };
+  switch (key) {
+    case 'bracket1':
+      return { ...base, customer: 'neighbour', title: 'Snapped gate-latch bracket', kind: 'bracket', qty: 1, materialId: 'steel-1018', features: [], units: 'imperial',
+        brief: 'The latch bracket on my top gate snapped clean in two. Can you make me another? It goes over two 5/16 bolts — I’ve brought the pieces.',
+        pay: 25, refHours: 0.5, deadlineDay: day + 2 };
+    case 'bracket5':
+      return { ...base, customer: 'neighbour', title: 'Five more latch brackets', kind: 'bracket', qty: 5, materialId: 'steel-1018', features: [], units: 'imperial',
+        brief: 'That bracket is perfect. The other four gates and the hen house all have the same rotten ones — could you make five more, the same?',
+        pay: 100, refHours: 1.5, deadlineDay: day + 3 };
+    case 'spacers':
+      return { ...base, customer: 'bikeshop', title: 'Hub spacers ×4', kind: 'lathe', qty: 4, materialId: 'al-6061', units: 'metric',
+        brief: 'Four axle spacers for a hub conversion. Aluminium is fine. Drawing attached.',
+        features: [
+          { kind: 'od', label: 'Outside Ø', s0: 1, s1: 11, nominal: 19.0, plus: 0.05, minus: 0.05 },
+          { kind: 'id', label: 'Bore Ø', s0: 1, s1: 11, nominal: 10.4, plus: 0.12, minus: 0.0 },
+          { kind: 'length', label: 'Length', nominal: 12.0, plus: 0.1, minus: 0.1 },
+        ],
+        pay: 70, refHours: 2.0, deadlineDay: day + 4 };
+    case 'bushing':
+      return { ...base, customer: 'restorer', title: 'Kickstart bushing (precision)', kind: 'lathe', qty: 1, materialId: 'bronze-932', units: 'imperial',
+        brief: 'A bronze bushing for a 1950s kickstart. The OD is a press fit — it has to be right. I’ll check it with my own micrometer.',
+        features: [
+          { kind: 'od', label: 'Outside Ø', s0: 1.5, s1: 18.5, nominal: 22.0, plus: 0.01, minus: 0.01, raMax: 1.6 },
+          { kind: 'id', label: 'Bore Ø', s0: 1.5, s1: 18.5, nominal: 12.7, plus: 0.08, minus: 0.0 },
+          { kind: 'length', label: 'Length', nominal: 20.0, plus: 0.1, minus: 0.1 },
+        ],
+        pay: 95, refHours: 2.0, deadlineDay: day + 5 };
+    case 'pin':
+      return { ...base, customer: 'makerspace', title: 'Hinge pin for the laser-cutter lid', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'Our laser-cutter lid hinge pin sheared. Needs to be 12 mm, 45 long. Not fussy, but it has to slide into the hinge.',
+        features: [
+          { kind: 'od', label: 'Pin Ø', s0: 2, s1: 43, nominal: 12.0, plus: 0.0, minus: 0.06 },
+          { kind: 'length', label: 'Length', nominal: 45.0, plus: 0.3, minus: 0.3 },
+        ],
+        pay: 40, refHours: 1.0, deadlineDay: day + 3 };
+  }
+  throw new Error(`unknown key job ${key}`);
+}
+
+/* ---------------- template jobs (D4; ECONOMY §5.3 safety net) ---------------- */
+
+const SHOP_RATE = 20; // ¤ per shop hour [BAL]
+
+export function templateJob(rng: RngState, day: number, capabilityTol: number): Job {
+  const kind = pick(rng, ['spacer', 'bushing', 'pin'] as const);
+  const cust: CustomerId = kind === 'pin' ? 'makerspace' : pick(rng, ['bikeshop', 'neighbour', 'makerspace'] as const);
+  const mat = pick(rng, kind === 'bushing' ? ['brass-360', 'bronze-932'] : ['al-6061', 'steel-1018', 'steel-12l14']);
+  const tol = Math.max(capabilityTol, 0.02) * (next(rng) < 0.25 ? 0.6 : 1); // occasional stretch job
+  const qty = kind === 'pin' ? 1 : pick(rng, [1, 2, 3]);
+  const od = Math.round(uniform(rng, 12, 23) * 2) / 2;
+  const len = Math.round(uniform(rng, 8, kind === 'pin' ? 40 : 20));
+  const features: Feature[] = [{ kind: 'od', label: 'Outside Ø', s0: 1, s1: len - 1, nominal: od, plus: +tol.toFixed(2), minus: +tol.toFixed(2) }];
+  if (kind !== 'pin') {
+    const bore = Math.round(Math.min(od - 5, uniform(rng, 10, 14)) * 10) / 10;
+    features.push({ kind: 'id', label: 'Bore Ø', s0: 1, s1: len - 1, nominal: bore, plus: 0.15, minus: 0 });
+  }
+  features.push({ kind: 'length', label: 'Length', nominal: len, plus: 0.15, minus: 0.15 });
+  const refHours = 0.6 + 0.4 * qty + (tol < 0.04 ? 0.5 : 0);
+  const matCost = 6 * material(mat).priceIndexPerKg * 0.1 * qty;
+  const difficulty = tol < 0.03 ? 1.4 : tol < 0.06 ? 1.15 : 1;
+  const pay = Math.round((refHours * SHOP_RATE + matCost * 1.3) * difficulty);
+  const title = kind === 'pin' ? `Pin Ø${od} × ${len}` : kind === 'spacer' ? `Spacer${qty > 1 ? `s ×${qty}` : ''} Ø${od}` : `Bushing${qty > 1 ? `s ×${qty}` : ''} Ø${od}`;
+  return {
+    id: jid('tpl', rng), customer: cust, title, kind: 'lathe', qty, materialId: mat, features, units: 'metric',
+    brief: `Template job — ${material(mat).name}. Drawing attached.`,
+    pay, refHours, offeredDay: day, deadlineDay: day + 3 + qty, status: 'offered',
+  };
+}

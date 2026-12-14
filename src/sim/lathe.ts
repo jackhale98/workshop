@@ -1,0 +1,801 @@
+/**
+ * sim/lathe — the lathe engine: commands in, state + events + time out (TECHNICAL_ARCHITECTURE §5.2).
+ * Pure: `apply` never mutates its input state. Deterministic given the state's RNG.
+ */
+import { material } from '../content/materials';
+import { SOUTHFIELD_9, TOOLS } from '../content/equipment';
+import type { Material, Tool } from '../content/schemas';
+import { makeRng, normal, split, uniform, type RngState } from '../core/rng';
+import { clamp, MM_PER_INCH } from '../core/units';
+import { type ErrSource, zeroContrib } from './errors';
+import { idealPos, makeSlide, moveBy, takeUpFraction, turnDial, zeroDial, type SlideState } from './mechanism';
+import {
+  chatterLimit, chipColour, chipThickness, cookTemperatureRise, cuttingPower, cuttingSpeed, forces,
+  LUBE, raTheoretical, secondMoment, SOFTEN_C, specificCuttingForce, taylorLife, type LubeMode,
+} from './physics';
+import {
+  cloneWp, drillHole, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
+  massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, type Workpiece,
+} from './workpiece';
+
+export interface LatheCond {
+  backlashX: number;      // mm
+  gib: number;            // 0..1
+  misalign: number;       // rad
+  chuckTir: number;       // mm
+  spindleK: number;       // N/mm
+}
+
+export interface LatheState {
+  version: 1;
+  cond: LatheCond;
+  x: SlideState;
+  top: SlideState;
+  carriage: number;       // true carriage z, mm
+  carriageIdeal: number;  // dial/readout-implied carriage z
+  zZero: number;          // readout zero (ideal tool-tip z)
+  rpm: number;
+  feedIdx: number;
+  lube: LubeMode;
+  toolId: string;
+  wear: Record<string, number>;
+  wp: Workpiece | null;
+  pass: number;
+  setup: number;
+  touchRefZ: number;
+  rng: RngState;
+  carriageStop: boolean;
+  /** carriage position the shop-made stop is clamped at (true z of the carriage), or null */
+  stopZ: number | null;
+  /** tailstock drill chuck: drill fitted and the z of its tip */
+  tail: { drill: { dia: number; label: string; oversize: number } | null; tip: number };
+  /** live manual-operation memory (lagged depth of cut, dwell timer, flags) */
+  live: { lastAp: number; chatter: boolean; dwell: number; engaged: boolean; lastWarnT: number; pAvg: number };
+  spindleOn: boolean;
+  t: number;
+  dialRefDia: number | null; // assist: the diameter the player says the X zero corresponds to
+}
+
+export type MachineCommand =
+  | { kind: 'chuck'; wp?: Workpiece; stock?: { id: string; materialId: string; dia: number; length: number; boreDia?: number }; stickout: number }
+  | { kind: 'unchuck' }
+  | { kind: 'dial'; axis: 'x' | 'top'; grads: number }
+  | { kind: 'zero'; axis: 'x' | 'z'; refDia?: number | null }
+  | { kind: 'jogZ'; delta: number }
+  | { kind: 'feedZ'; to: number }
+  | { kind: 'face' }
+  | { kind: 'drill'; dia: number; depth: number; label: string }
+  | { kind: 'partOff'; partId: string }
+  | { kind: 'spindle'; rpm: number; on: boolean }
+  | { kind: 'feed'; idx: number }
+  | { kind: 'lube'; mode: LubeMode }
+  | { kind: 'tool'; toolId: string }
+  | { kind: 'touchOff'; axis: 'x' | 'z' }
+  | { kind: 'wait'; seconds: number }
+  | { kind: 'regrind'; toolId: string };
+
+export interface CutSummary {
+  pass: number;
+  op: 'turn' | 'bore' | 'face' | 'part' | 'drill' | 'plunge';
+  length: number;
+  apMax: number;
+  vc: number;
+  rpm: number;
+  f: number;
+  powerW: number;
+  powerAvail: number;
+  ra: number;
+  tCut: number;
+  chip: string;
+  chipHex: string;
+  chatter: boolean;
+  chatterHz: number;
+  bue: boolean;
+  rub: boolean;
+  stall: boolean;
+  soften: boolean;
+  workHardened: boolean;
+  wearDelta: number;
+  timeS: number;
+  removed: number;
+  deflMax: number;
+  blim: number;
+}
+
+export type SimEvent =
+  | { type: 'cut'; summary: CutSummary }
+  | { type: 'touch'; axis: 'x' | 'z'; penetration: number }
+  | { type: 'crash'; message: string }
+  | { type: 'info'; message: string }
+  | { type: 'warn'; message: string }
+  | { type: 'parted'; piece: Workpiece };
+
+export interface StepResult { state: LatheState; events: SimEvent[]; timeCost: number }
+
+/** Fixed tool-tip offsets relative to the slides (each tool sits differently in the post). */
+const TOOL_OFFSET: Record<string, { x: number; z: number }> = {
+  'hss-rh': { x: 0, z: 0 },
+  'carbide-rh': { x: 0.62, z: -0.9 },
+  'hss-boring': { x: -14.3, z: 2.1 },
+  parting: { x: 1.37, z: 3.4 },
+};
+export const toolOffset = (id: string) => TOOL_OFFSET[id] ?? { x: 0, z: 0 };
+
+export const ZETA = 0.08;          // [BAL][VERIFY] effective damping incl. process damping at hobby speeds
+export const ETA_WORK = 0.15;      // [VERIFY] share of cutting heat into the workpiece
+export const H_MIN = 0.02;         // [BAL] minimum uncut chip thickness before rubbing, mm
+export const WEAR_RADIAL = 0.03;   // [BAL] edge recession at W = 1, mm
+export const BUE_RADIAL = 0.02;    // [BAL] edge growth from built-up edge, mm
+const HAND_FEED = 0.1;      // mm/rev, carriage handwheel feed (irregular)
+export const E_HSS = 210000;       // N/mm²
+
+export const toolTipKStiffness = (gib: number) => 6000 + 34000 * clamp(gib, 0, 1); // N/mm [BAL]
+
+export function feedMm(st: LatheState) {
+  return SOUTHFIELD_9.feedsIn[st.feedIdx] * MM_PER_INCH;
+}
+
+export function initLathe(seed: string, cond?: Partial<LatheCond>): LatheState {
+  const c = SOUTHFIELD_9.components;
+  const condFull: LatheCond = {
+    backlashX: c.crossNutBacklashMm, gib: c.gibCondition, misalign: c.headstockMisalignRad,
+    chuckTir: c.chuckTirMm, spindleK: c.spindleStiffness, ...cond,
+  };
+  const mmPerGrad = (SOUTHFIELD_9.crossSlide.leadIn * MM_PER_INCH) / SOUTHFIELD_9.crossSlide.grads;
+  return {
+    version: 1,
+    cond: condFull,
+    x: makeSlide({ s: 40, b: condFull.backlashX, mmPerGrad, takenUp: 'neg' }),
+    top: makeSlide({ s: 0, b: 0.05, mmPerGrad, takenUp: 'neg' }),
+    carriage: 120,
+    carriageIdeal: 120,
+    zZero: 0,
+    rpm: SOUTHFIELD_9.speeds[2],
+    feedIdx: 2,
+    lube: 'dry',
+    toolId: 'hss-rh',
+    wear: { 'hss-rh': 0.05, 'carbide-rh': 0, 'hss-boring': 0, parting: 0 },
+    wp: null,
+    pass: 0,
+    setup: 0,
+    touchRefZ: 0,
+    rng: makeRng(`lathe:${seed}`),
+    carriageStop: false,
+    stopZ: null,
+    tail: { drill: null, tip: 200 },
+    live: { lastAp: 0, chatter: false, dwell: 0, engaged: false, lastWarnT: -10, pAvg: 0 },
+    spindleOn: false,
+    t: 0,
+    dialRefDia: null,
+  };
+}
+
+/* ---------------- derived positions ---------------- */
+
+export const tool = (st: LatheState): Tool => TOOLS[st.toolId];
+export const toolZ = (st: LatheState) => st.carriage + st.top.p + toolOffset(st.toolId).z;
+export const toolZIdeal = (st: LatheState) => st.carriageIdeal + idealPos(st.top) + toolOffset(st.toolId).z;
+export const toolX = (st: LatheState) => st.x.p + toolOffset(st.toolId).x;
+export const toolXIdeal = (st: LatheState) => idealPos(st.x) + toolOffset(st.toolId).x;
+/** Readout values the player sees. X dial: graduations, positive = moved IN since zero. */
+export const xDialGrads = (st: LatheState) => (st.x.zero - st.x.s) / st.x.mmPerGrad;
+export const zReadout = (st: LatheState) => toolZIdeal(st) - st.zZero;
+/** Assist: diameter implied by the dial, if the player told us the zero diameter. */
+export const diaByDial = (st: LatheState) =>
+  st.dialRefDia == null ? null : st.dialRefDia - 2 * (st.x.zero - st.x.s);
+
+/* ---------------- helpers ---------------- */
+
+/** Workpiece cantilever compliance c_w(z) = ∫0^z (z−s)²/(E·I(s)) ds via prefix sums. mm/N. */
+export function workCompliance(wp: Workpiece, m: Material): (z: number) => number {
+  const E = m.E_GPa * 1000;
+  const A0: number[] = [0], A1: number[] = [0], A2: number[] = [0];
+  for (let i = 0; i < wp.n; i++) {
+    const s = zAt(i);
+    const d = 2 * wp.outer.r[i], di = 2 * wp.inner.r[i];
+    const I = solidAt(wp, i) ? Math.max(secondMoment(d, di), 1e-3) : 1e9;
+    A0.push(A0[i] + DZ / I);
+    A1.push(A1[i] + (s * DZ) / I);
+    A2.push(A2[i] + (s * s * DZ) / I);
+  }
+  return (z: number) => {
+    const k = clamp(Math.round(z / DZ), 0, wp.n);
+    return (z * z * A0[k] - 2 * z * A1[k] + A2[k]) / E;
+  };
+}
+
+export function heatStep(wp: Workpiece, m: Material, mass: number, area: number, pW: number, dt: number, lube: LubeMode) {
+  const hA = LUBE[lube].h * area;
+  const mc = Math.max(mass * m.specificHeat, 1);
+  wp.tempC += ((ETA_WORK * pW - hA * (wp.tempC - 20)) * dt) / mc;
+}
+
+export function cool(wp: Workpiece, m: Material, seconds: number) {
+  const mass = massKg(wp, m.density);
+  const hA = LUBE.dry.h * surfaceAreaM2(wp);
+  const tau = (mass * m.specificHeat) / Math.max(hA, 1e-6);
+  wp.tempC = 20 + (wp.tempC - 20) * Math.exp(-seconds / tau);
+}
+
+function emptySummary(st: LatheState, op: CutSummary['op']): CutSummary {
+  return {
+    pass: st.pass, op, length: 0, apMax: 0, vc: 0, rpm: st.rpm, f: feedMm(st), powerW: 0,
+    powerAvail: SOUTHFIELD_9.motorW * SOUTHFIELD_9.efficiency, ra: 0, tCut: 20, chip: 'silver', chipHex: '#c8c8c8',
+    chatter: false, chatterHz: 0, bue: false, rub: false, stall: false, soften: false, workHardened: false,
+    wearDelta: 0, timeS: 0, removed: 0, deflMax: 0, blim: Infinity,
+  };
+}
+
+/* ---------------- the axial pass (turning or boring) ---------------- */
+
+interface PassOpts { zFrom: number; zTo: number; f: number; hand: boolean }
+
+function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary | null {
+  const wp = st.wp!;
+  const m = material(wp.materialId);
+  const t = tool(st);
+  const isBore = t.kind === 'boring';
+  const rEps = t.noseRadius;
+  const life = t.toolMaterial === 'hss' ? m.taylor.hss : m.taylor.carbide;
+  const cw = workCompliance(wp, m);
+  const kTool = toolTipKStiffness(st.cond.gib);
+  const mass = massKg(wp, m.density);
+  const area = surfaceAreaM2(wp);
+  const pAvail = SOUTHFIELD_9.motorW * SOUTHFIELD_9.efficiency;
+  const sum = emptySummary(st, isBore ? 'bore' : 'turn');
+  sum.f = o.f;
+  const frac = takeUpFraction(st.cond.gib);
+  const dir = o.zTo < o.zFrom ? -1 : 1;
+  const steps = Math.ceil(Math.abs(o.zTo - o.zFrom) / DZ);
+  let raSum = 0, nCut = 0, nChatter = 0, nRub = 0;
+  const aps: number[] = [];
+  let wear = st.wear[st.toolId] ?? 0;
+  st.pass += 1;
+  const passId = st.pass;
+
+
+  for (let k = 0; k <= steps; k++) {
+    const zt = o.zFrom + dir * Math.min(k * DZ, Math.abs(o.zTo - o.zFrom));
+    const zc = zt + rEps;
+    const jc = idxAt(zc);
+    // the uncut material meets the LEADING side of the nose (−Z side when feeding towards the chuck)
+    const jl = dir < 0 ? idxAt(zt + DZ / 2) : idxAt(zt + 2 * rEps - DZ / 2);
+    if (jc < 0 || jc >= wp.n || !solidAt(wp, jc)) continue;
+    if (!solidAt(wp, jl)) continue;
+
+    // Slide position under load: radial force pushes OD tools outward (+X), boring bars inward (−X).
+    const sl = st.x;
+    const pLoad = isBore ? sl.p - frac * (sl.p - (sl.s - sl.b)) : sl.p + frac * (sl.s - sl.p);
+    const idealSlide = idealPos(sl);
+    const off = toolOffset(st.toolId);
+    const idealTip = idealSlide + off.x;
+    const backlash = pLoad - idealSlide;
+    const misalign = st.cond.misalign * (zt - st.touchRefZ);
+    const xNom = idealTip + backlash + misalign;
+
+    const rOld = isBore ? wp.inner.r[jl] : wp.outer.r[jl];
+    let ap = isBore ? xNom - rOld : rOld - xNom;
+    if (isBore && wp.inner.r[jl] <= 0) {
+      events.push({ type: 'crash', message: 'The boring bar hit solid material — drill a hole first.' });
+      break;
+    }
+    if (isBore && 2 * rOld < (t.minBore ?? 9.5)) {
+      events.push({ type: 'crash', message: `The bore is too small for the ${t.diameter} mm boring bar (needs ≥ ${t.minBore} mm).` });
+      break;
+    }
+    if (ap <= 1e-6) continue;
+
+    const D = isBore ? 2 * xNom : 2 * rOld;
+    const vc = cuttingSpeed(st.rpm, D);
+    const h = chipThickness(o.f);
+    const skinDepth = isBore ? 0 : wp.outer.skin[jl];
+    const skinF = ap <= skinDepth + 1e-9 ? wp.outer.skinFactor[jl] : 1;
+    const kc = specificCuttingForce(m, h, t.rakeDeg, wear) * skinF;
+
+    // Deflection (2 iterations: deflection reduces the real depth of cut)
+    const cW = cw(zc) + 1 / st.cond.spindleK;
+    let cBar = 0;
+    if (isBore) {
+      const over = Math.max(wp.zEnd - zt + 8, 10);
+      cBar = (over ** 3) / (3 * E_HSS * secondMoment(t.diameter ?? 8));
+    }
+    const cT = 1 / kTool + cBar;
+    let apEff = ap, F = forces(kc, apEff, o.f), dW = 0, dT = 0;
+    for (let it = 0; it < 2; it++) {
+      F = forces(kc, apEff, o.f);
+      dW = F.Fp * cW;
+      dT = F.Fp * cT;
+      apEff = Math.max(ap - dW - dT, 0);
+    }
+    F = forces(kc, apEff, o.f);
+
+    // Chatter (§4.7)
+    const kEff = 1 / (cW + cT);
+    const blim = chatterLimit(kEff, ZETA, kc);
+    const chatter = apEff > blim;
+    const chatterHz = Math.sqrt((kEff * 1000) / Math.max(mass * 0.6 + 1.5, 0.5)) / (2 * Math.PI);
+
+    // Power (§4.3)
+    const pW = cuttingPower(F.Fc, vc);
+    const stall = pW > pAvail;
+    if (pW > 1.6 * pAvail) {
+      sum.stall = true;
+      events.push({ type: 'warn', message: `Belt slipped and the spindle stalled (${pW.toFixed(0)} W needed, ~${pAvail.toFixed(0)} W available). Take a lighter cut.` });
+      break;
+    }
+
+    // Heat (§5)
+    const T = 20 + LUBE[st.lube].temp * cookTemperatureRise(m, kc, vc, h);
+    const soften = T > SOFTEN_C[t.toolMaterial];
+    const bue = st.lube === 'dry' && vc < m.vBue;
+
+    // Rubbing / work hardening (§6)
+    const rub = h < H_MIN || apEff < 0.015 || wear > 0.8;
+    let skin = 0, skinFactor = 1;
+    if (rub && m.workHardening > 0.3) {
+      skin = 0.15 * m.workHardening;
+      skinFactor = 1 + 0.8 * m.workHardening;
+      sum.workHardened = true;
+    } else if (!rub && ap <= skinDepth) {
+      skin = skinDepth; skinFactor = wp.outer.skinFactor[jl];
+    }
+
+    // Contributions (radial, signed as surface deviation r − ideal)
+    const sgn = isBore ? -1 : 1;
+    const c = zeroContrib();
+    c.backlash = backlash;
+    c.misalignment = misalign;
+    c.workDeflection = sgn * dW;
+    c.toolDeflection = sgn * dT;
+    c.toolWear = sgn * WEAR_RADIAL * wear;
+    c.bue = bue ? -sgn * BUE_RADIAL : 0;
+    const xWarm = idealTip + c.backlash + c.misalignment + c.workDeflection + c.toolDeflection + c.toolWear + c.bue;
+    const xCool = xWarm / (1 + m.alpha * (wp.tempC - 20));
+    c.thermal = xCool - xWarm;
+
+    // Surface finish (§4.5)
+    const floor = t.toolMaterial === 'hss' ? 0.4 : 0.3;
+    let ra = Math.max(floor, raTheoretical(o.f, Math.max(rEps, 0.05))) * (1 + 2 * wear * wear);
+    if (bue) ra *= 3;
+    if (chatter) ra *= 4;
+    if (stall) ra *= 1.5;
+    if (o.hand) ra *= 2.2;
+    if (dir > 0) ra *= 1.8;
+    let flags = 0;
+    if (chatter) flags |= FLAG_CHATTER;
+    if (bue) flags |= FLAG_BUE;
+    if (stall) flags |= FLAG_STALL;
+    if (rub) flags |= FLAG_RUB;
+    if (o.hand) flags |= FLAG_HANDFEED;
+
+    const rec = { idealTip, contrib: c as Record<ErrSource, number>, ra, flags, pass: passId, skin, skinFactor };
+    const removed = isBore ? stampID(wp, zt, xCool, rEps, rec) : stampOD(wp, zt, xCool, rEps, rec);
+
+    // Time, wear, heat
+    const dt = (DZ / (o.f * st.rpm)) * 60;
+    const T_life = taylorLife(vc / LUBE[st.lube].life, life.n, life.C);
+    const dWear = (dt / 60 / T_life) * skinF * skinF * (chatter ? 2 : 1) * (soften ? 10 : 1);
+    wear = Math.min(wear + dWear, 1.2);
+    heatStep(wp, m, mass, area, pW, dt, st.lube);
+
+    sum.length += DZ;
+    aps.push(apEff);
+    if (chatter) nChatter++;
+    if (rub) nRub++;
+    sum.vc = Math.max(sum.vc, vc);
+    sum.powerW = Math.max(sum.powerW, pW);
+    sum.tCut = Math.max(sum.tCut, T);
+    if (chatter) sum.chatterHz = chatterHz;
+    sum.bue ||= bue;
+    sum.stall ||= stall;
+    sum.soften ||= soften;
+    sum.wearDelta += dWear;
+    sum.removed += removed;
+    sum.deflMax = Math.max(sum.deflMax, dW + dT);
+    sum.blim = Math.min(sum.blim, blim);
+    raSum += ra; nCut++;
+  }
+
+  st.wear[st.toolId] = wear;
+  sum.ra = nCut ? raSum / nCut : 0;
+  // robust pass statistics: a brief overshoot into a shoulder shouldn't define the pass
+  aps.sort((a, b) => a - b);
+  sum.apMax = aps.length ? aps[Math.floor(0.9 * (aps.length - 1))] : 0;
+  sum.chatter = nCut > 0 && nChatter / nCut > 0.15;
+  sum.rub = nCut > 0 && nRub / nCut > 0.3;
+  const cc = chipColour(sum.tCut);
+  sum.chip = cc.name; sum.chipHex = cc.hex;
+  sum.timeS = (Math.abs(o.zTo - o.zFrom) / (o.f * st.rpm)) * 60;
+  return sum;
+}
+
+/* ---------------- apply ---------------- */
+
+export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
+  const st: LatheState = {
+    ...prev,
+    x: { ...prev.x }, top: { ...prev.top }, wear: { ...prev.wear }, rng: { ...prev.rng }, tail: { ...prev.tail }, live: { ...prev.live },
+    wp: prev.wp ? cloneWp(prev.wp) : null,
+  };
+  const events: SimEvent[] = [];
+  let timeCost = 0;
+  const wp = st.wp;
+  const needWork = () => {
+    if (!wp) { events.push({ type: 'warn', message: 'Nothing is chucked.' }); return false; }
+    return true;
+  };
+  const needSpindle = () => {
+    if (!st.spindleOn) { events.push({ type: 'crash', message: 'The spindle is stopped — the tool would just push against the work. Start the spindle.' }); return false; }
+    return true;
+  };
+
+  switch (cmd.kind) {
+    case 'chuck': {
+      if (st.wp) { events.push({ type: 'warn', message: 'Unchuck the current piece first.' }); break; }
+      st.setup += 1;
+      const r = split(st.rng, `chuck:${st.setup}`);
+      const e = (st.cond.chuckTir / 2) * uniform(r, 0.5, 1);
+      if (cmd.wp) {
+        const w = cloneWp(cmd.wp);
+        w.setup = st.setup; w.chuckE = e;
+        st.wp = w;
+      } else if (cmd.stock) {
+        const grip = Math.min(20, Math.max(cmd.stock.length - cmd.stickout, 5));
+        const stickout = Math.min(cmd.stickout, cmd.stock.length - 5, SOUTHFIELD_9.maxStickout);
+        st.wp = makeRoundStock({
+          id: cmd.stock.id, materialId: cmd.stock.materialId, dia: cmd.stock.dia, stickout, gripLength: grip,
+          boreDia: cmd.stock.boreDia, chuckE: e, setup: st.setup,
+        });
+      }
+      timeCost = 60; // §13 [BAL][VERIFY]
+      st.dialRefDia = null;
+      if (st.wp) rapidToStart(st);
+      events.push({ type: 'info', message: 'Chucked in the three-jaw. Touch off before trusting the dials.' });
+      break;
+    }
+    case 'unchuck': {
+      st.wp = null; st.spindleOn = false; timeCost = 30;
+      break;
+    }
+    case 'dial': {
+      const axisSl = cmd.axis === 'x' ? st.x : st.top;
+      const before = cmd.axis === 'x' ? toolX(st) : toolZ(st);
+      const { state: ns } = turnDial(axisSl, -cmd.grads);
+      // Cross slide: positive grads = IN (towards the axis, −X). Top slide: positive = towards chuck (−Z).
+      const trial: LatheState = { ...st, x: cmd.axis === 'x' ? ns : st.x, top: cmd.axis === 'top' ? ns : st.top };
+      if (wp && cmd.axis === 'x') {
+        const t = tool(st);
+        const zt = toolZ(trial);
+        const jc = idxAt(zt + t.noseRadius);
+        const xt = toolX(trial);
+        const engaged = jc >= 0 && jc < wp.n && solidAt(wp, jc) &&
+          (t.kind === 'boring' ? xt > wp.inner.r[jc] && wp.inner.r[jc] > 0 : xt < wp.outer.r[jc]);
+        if (engaged) {
+          if (!st.spindleOn) { needSpindle(); break; }
+          const pen = t.kind === 'boring' ? xt - wp.inner.r[jc] : wp.outer.r[jc] - xt;
+          st.x = ns;
+          if (t.kind === 'parting' || pen > 0.06) {
+            const s = plunge(st, events);
+            if (s) events.push({ type: 'cut', summary: s });
+            timeCost += 10;
+          } else {
+            // touch: a light scratch ring
+            const rec = { idealTip: toolXIdeal(st), contrib: zeroContrib(), ra: 3, flags: FLAG_HANDFEED, pass: ++st.pass, skin: 0, skinFactor: 1 };
+            if (t.kind === 'boring') stampID(wp, zt, xt, t.noseRadius, rec);
+            else stampOD(wp, zt, xt, t.noseRadius, rec);
+            events.push({ type: 'touch', axis: 'x', penetration: pen });
+          }
+          break;
+        }
+      }
+      if (wp && cmd.axis === 'top') {
+        const zt = toolZ(trial);
+        const xt = toolX(trial);
+        if (zt < wp.zEnd && Math.abs(before - zt) > 0 && xt < maxOD(wp)) {
+          if (!st.spindleOn) { needSpindle(); break; }
+          if (wp.zEnd - zt < 0.06) events.push({ type: 'touch', axis: 'z', penetration: wp.zEnd - zt });
+          else events.push({ type: 'warn', message: 'The tool is buried in the end face. Back it off, or use Face to take the cut.' });
+        }
+      }
+      if (cmd.axis === 'x') st.x = ns; else st.top = ns;
+      timeCost = 2;
+      break;
+    }
+    case 'zero': {
+      if (cmd.axis === 'x') {
+        st.x = zeroDial(st.x);
+        st.touchRefZ = toolZ(st);
+        st.dialRefDia = cmd.refDia ?? null;
+      } else {
+        st.top = zeroDial(st.top);
+        st.zZero = toolZIdeal(st);
+      }
+      timeCost = 5;
+      break;
+    }
+    case 'touchOff': {
+      // Touch-off helper (assist; does not change the physics): bring the tool to the surface.
+      if (!needWork() || !needSpindle()) break;
+      const r = split(st.rng, `touch:${st.pass}:${st.t}`);
+      st.rng = { s: r.s };
+      const t = tool(st);
+      if (cmd.axis === 'x') {
+        const jc = idxAt(toolZ(st) + t.noseRadius);
+        if (!solidAt(wp!, jc)) { events.push({ type: 'warn', message: 'Move the carriage so the tool is over the work first.' }); break; }
+        const target = t.kind === 'boring' ? wp!.inner.r[jc] : wp!.outer.r[jc];
+        if (t.kind === 'boring' && target <= 0) { events.push({ type: 'warn', message: 'There is no bore to touch off on.' }); break; }
+        // Back off past the slack, then approach in the working direction so the slack is taken up.
+        const isBore = t.kind === 'boring';
+        const backOff = Math.max(0.5, st.x.b + 0.2);
+        const pDesired = target + normal(r, 0, 0.004) - toolOffset(st.toolId).x;
+        if (isBore) {
+          st.x = moveBy(st.x, pDesired - backOff - st.x.s).state;   // retract towards the axis
+          st.x = moveBy(st.x, pDesired + st.x.b - st.x.s).state;    // approach outward: p = s − b
+        } else {
+          st.x = moveBy(st.x, pDesired + backOff - st.x.s).state;   // retract outward
+          st.x = moveBy(st.x, pDesired - st.x.s).state;             // approach inward: p = s
+        }
+        st.x = zeroDial(st.x);
+        st.touchRefZ = toolZ(st);
+        events.push({ type: 'touch', axis: 'x', penetration: 0 });
+      } else {
+        const zTarget = wp!.zEnd + normal(r, 0, 0.005);
+        const pDesired = zTarget - st.carriage - toolOffset(st.toolId).z;
+        st.top = moveBy(st.top, pDesired + 0.5 - st.top.s).state; // back off towards the tailstock
+        st.top = moveBy(st.top, pDesired - st.top.s).state;       // approach towards the chuck: p = s
+        st.top = zeroDial(st.top);
+        st.zZero = toolZIdeal(st);
+        events.push({ type: 'touch', axis: 'z', penetration: 0 });
+      }
+      timeCost = 30;
+      break;
+    }
+    case 'jogZ': {
+      const zFrom = toolZ(st);
+      let delta = cmd.delta;
+      if (wp && zFrom + delta < 0.5 && toolX(st) < wp.stockDia / 2 + 12) {
+        delta = Math.min(0, 0.5 - zFrom);
+        events.push({ type: 'crash', message: 'Stopped just short of the chuck jaws.' });
+      }
+      st.carriage += delta;
+      st.carriageIdeal += delta;
+      if (wp) {
+        const zTo = toolZ(st);
+        const eng = engagedAlong(st, zFrom, zTo);
+        if (eng && tool(st).kind === 'parting') {
+          st.carriage -= delta; st.carriageIdeal -= delta;
+          events.push({ type: 'crash', message: 'A parting blade can’t cut sideways — wind it out clear of the work before moving the carriage.' });
+          break;
+        }
+        if (eng === 'solid') {
+          st.carriage -= delta; st.carriageIdeal -= delta;
+          events.push({ type: 'crash', message: 'The boring bar would run into solid metal — drill a big enough hole first.' });
+          break;
+        }
+        if (eng) {
+          if (!needSpindle()) { st.carriage -= delta; st.carriageIdeal -= delta; break; }
+          const s = runZPass(st, { zFrom, zTo, f: HAND_FEED, hand: true }, events);
+          if (s && s.removed > 0.2) events.push({ type: 'cut', summary: s });
+          if (s) timeCost += s.timeS;
+        }
+      }
+      timeCost += 3;
+      break;
+    }
+    case 'feedZ': {
+      if (!needWork()) break;
+      const r = split(st.rng, `feedZ:${st.pass}`);
+      st.rng = { s: r.s };
+      const zFrom = toolZ(st);
+      let targetIdeal = cmd.to + st.zZero;
+      if (toolZ(st) + (targetIdeal - toolZIdeal(st)) < 0.5 && toolX(st) < wp!.stockDia / 2 + 12) {
+        targetIdeal = toolZIdeal(st) + (0.5 - toolZ(st));
+        events.push({ type: 'crash', message: 'That would run the tool into the chuck jaws — the feed was knocked off 0.5 mm short. Check your Z zero.' });
+      }
+      const dIdeal = targetIdeal - toolZIdeal(st);
+      const sigma = st.carriageStop ? 0.01 : 0.08; // [BAL] disengaging the feed by eye vs against a stop
+      st.carriageIdeal += dIdeal;
+      st.carriage += dIdeal + normal(r, 0, sigma);
+      const zTo = toolZ(st);
+      const eng = engagedAlong(st, zFrom, zTo);
+      if (eng && tool(st).kind === 'parting') {
+        st.carriageIdeal -= dIdeal; st.carriage = prev.carriage;
+        events.push({ type: 'crash', message: 'A parting blade can’t cut sideways — wind it out clear of the work before moving the carriage.' });
+        break;
+      }
+      if (eng === 'solid') {
+        st.carriageIdeal -= dIdeal; st.carriage = prev.carriage;
+        events.push({ type: 'crash', message: 'The boring bar would run into solid metal — drill a big enough hole first.' });
+        break;
+      }
+      if (eng) {
+        if (!needSpindle()) { st.carriageIdeal -= dIdeal; st.carriage = prev.carriage; break; }
+        const s = runZPass(st, { zFrom, zTo, f: feedMm(st), hand: false }, events);
+        if (s) { events.push({ type: 'cut', summary: s }); timeCost += s.timeS + 20; }
+      } else {
+        timeCost += 10;
+      }
+      break;
+    }
+    case 'face': {
+      if (!needWork() || !needSpindle()) break;
+      const s = facePass(st, events);
+      if (s) { events.push({ type: 'cut', summary: s }); timeCost += s.timeS + 20; }
+      break;
+    }
+    case 'drill': {
+      if (!needWork() || !needSpindle()) break;
+      const r = split(st.rng, `drill:${st.pass}`);
+      st.rng = { s: r.s };
+      const od = 2 * wp!.outer.r[Math.max(0, idxAt(wp!.zEnd) - 1)];
+      if (cmd.dia > od - 1.5) { events.push({ type: 'crash', message: 'That drill is nearly as big as the work.' }); break; }
+      const oversize = clamp(normal(r, 0.05, 0.02), 0.01, 0.12); // [VERIFY]
+      drillHole(wp!, cmd.depth, cmd.dia + oversize);
+      const N = st.rpm;
+      const vc = cuttingSpeed(N, cmd.dia);
+      const m = material(wp!.materialId);
+      if (vc > m.hssSpeed[1] * 1.3) events.push({ type: 'warn', message: `Drill speed ${vc.toFixed(0)} m/min is fast for ${m.name}; the drill will dull quickly.` });
+      timeCost = 60 + (cmd.depth / (0.08 * N)) * 60;
+      st.pass += 1;
+      events.push({ type: 'info', message: `Drilled ${cmd.label} to ${cmd.depth.toFixed(1)} mm deep.` });
+      break;
+    }
+    case 'partOff': {
+      if (!needWork() || !needSpindle()) break;
+      if (st.toolId !== 'parting') { events.push({ type: 'warn', message: 'Fit the parting blade first.' }); break; }
+      const zLeft = toolZ(st);
+      const m = material(wp!.materialId);
+      const t = tool(st);
+      const cw = workCompliance(wp!, m)(zLeft + 1) + 1 / st.cond.spindleK;
+      const kEff = 1 / (cw + 1 / toolTipKStiffness(st.cond.gib));
+      const f = 0.04;
+      const kc = specificCuttingForce(m, f, t.rakeDeg, st.wear.parting ?? 0);
+      const blim = chatterLimit(kEff, ZETA, kc);
+      const chatter = (t.width ?? 2) > blim * 1.6; // parting: full blade width engaged [APPROX]
+      const piece = partOff(wp!, zLeft, t.width ?? 2, cmd.partId);
+      const r0 = maxOD(st.wp!) / 2 || 10;
+      const sum = emptySummary(st, 'part');
+      sum.f = f; sum.chatter = chatter; sum.blim = blim; sum.apMax = t.width ?? 2;
+      sum.vc = cuttingSpeed(st.rpm, 2 * r0);
+      sum.timeS = (r0 / (f * st.rpm)) * 60;
+      sum.ra = chatter ? 6.3 : 2.5;
+      events.push({ type: 'cut', summary: sum });
+      if (chatter) events.push({ type: 'warn', message: 'The blade chattered on the way in — less stickout or a tighter gib would help.' });
+      if (piece) events.push({ type: 'parted', piece });
+      timeCost = sum.timeS + 20;
+      st.dialRefDia = null;
+      break;
+    }
+    case 'spindle': st.rpm = cmd.rpm; st.spindleOn = cmd.on; timeCost = 5; break;
+    case 'feed': st.feedIdx = clamp(cmd.idx, 0, SOUTHFIELD_9.feedsIn.length - 1); timeCost = 10; break;
+    case 'lube': st.lube = cmd.mode; timeCost = 5; break;
+    case 'tool': {
+      if (cmd.toolId !== st.toolId) {
+        st.toolId = cmd.toolId;
+        st.dialRefDia = null;
+        timeCost = 180; // lantern toolpost [BAL][VERIFY]
+        if (wp) rapidToStart(st);
+        events.push({ type: 'info', message: 'Tool changed and brought up to the work. Its tip sits differently — touch off again.' });
+      }
+      break;
+    }
+    case 'regrind': {
+      st.wear[cmd.toolId] = 0;
+      timeCost = 180;
+      break;
+    }
+    case 'wait': {
+      if (wp) cool(wp, material(wp.materialId), cmd.seconds);
+      timeCost = cmd.seconds;
+      break;
+    }
+  }
+  st.t += timeCost;
+  // passive cooling during anything that took time (except cutting, already integrated)
+  if (st.wp && cmd.kind !== 'wait' && timeCost > 0 && !events.some((e) => e.type === 'cut')) {
+    cool(st.wp, material(st.wp.materialId), timeCost);
+  }
+  return { state: st, events, timeCost };
+}
+
+/** Rapid the tool to a safe start: just past the end face, clear of the surface it will cut. */
+function rapidToStart(st: LatheState) {
+  const wp = st.wp!;
+  const t = tool(st);
+  const off = toolOffset(st.toolId);
+  const dz = wp.zEnd + 3 - toolZ(st);
+  st.carriage += dz; st.carriageIdeal += dz;
+  const iEnd = Math.max(0, idxAt(wp.zEnd) - 1);
+  if (t.kind === 'boring') {
+    const rin = wp.inner.r[iEnd];
+    const tip = rin > 0 ? Math.max(rin - 0.8, 0) : 0;
+    st.x = moveBy(st.x, tip - off.x - 3 - st.x.s).state;
+    st.x = moveBy(st.x, tip - off.x - st.x.s).state;
+  } else {
+    const tip = maxOD(wp) / 2 + 2;
+    st.x = moveBy(st.x, tip - off.x + 3 - st.x.s).state;
+    st.x = moveBy(st.x, tip - off.x - st.x.s).state;
+  }
+  // the collar reading means nothing until you touch off: start it at zero
+  st.x = zeroDial(st.x);
+  st.top = zeroDial(st.top);
+  st.zZero = toolZIdeal(st);
+  st.touchRefZ = toolZ(st);
+}
+
+export function maxOD(wp: Workpiece): number {
+  let m = 0;
+  for (let i = 0; i < wp.n; i++) if (solidAt(wp, i)) m = Math.max(m, 2 * wp.outer.r[i]);
+  return m;
+}
+
+function engagedAlong(st: LatheState, zFrom: number, zTo: number): boolean | 'solid' {
+  const wp = st.wp!;
+  const t = tool(st);
+  const xt = toolX(st);
+  const lo = Math.min(zFrom, zTo), hi = Math.max(zFrom, zTo);
+  for (let z = lo; z <= hi + 1e-9; z += DZ) {
+    const j = idxAt(z + t.noseRadius);
+    if (!solidAt(wp, j)) continue;
+    if (t.kind === 'boring') {
+      if (xt < wp.outer.r[j] && (wp.inner.r[j] <= 0 || 2 * wp.inner.r[j] < (t.minBore ?? 9.5))) return 'solid';
+      if (wp.inner.r[j] > 0 && xt > wp.inner.r[j]) return true;
+    } else if (xt < wp.outer.r[j]) return true;
+  }
+  return false;
+}
+
+/** Radial plunge at the current Z (cross-slide fed in by hand, or parting). */
+function plunge(st: LatheState, events: SimEvent[]): CutSummary | null {
+  const wp = st.wp!;
+  const t = tool(st);
+  const zt = toolZ(st);
+  const xt = toolX(st);
+  const rec = { idealTip: toolXIdeal(st), contrib: zeroContrib(), ra: 3.5, flags: FLAG_HANDFEED, pass: ++st.pass, skin: 0, skinFactor: 1 };
+  if (t.kind === 'parting') {
+    const w = t.width ?? 2;
+    for (let z = zt; z <= zt + w; z += DZ) {
+      const i = idxAt(z);
+      if (solidAt(wp, i) && wp.outer.r[i] > xt) { wp.outer.r[i] = Math.max(xt, wp.inner.r[i]); wp.outer.ra[i] = 3.2; }
+    }
+  } else if (t.kind === 'boring') stampID(wp, zt, xt, t.noseRadius, rec);
+  else stampOD(wp, zt, xt, t.noseRadius, rec);
+  const s = emptySummary(st, 'plunge');
+  s.timeS = 8;
+  if (xt <= 0.01) events.push({ type: 'info', message: 'Plunged to centre.' });
+  return s;
+}
+
+function facePass(st: LatheState, events: SimEvent[]): CutSummary | null {
+  const wp = st.wp!;
+  const m = material(wp.materialId);
+  const t = tool(st);
+  if (t.kind !== 'turning') { events.push({ type: 'warn', message: 'Face with a turning tool.' }); return null; }
+  const zt = toolZ(st);
+  const depth = wp.zEnd - zt;
+  if (depth <= 0) { events.push({ type: 'info', message: 'Air cut — the tool is clear of the end face. Advance the top slide.' }); return null; }
+  if (depth > 2.5) { events.push({ type: 'crash', message: `That would take ${depth.toFixed(1)} mm off the face in one go. Take it in lighter passes (≤ 2.5 mm).` }); return null; }
+  const f = 0.08;
+  const r0 = maxOD(wp) / 2;
+  const vc = cuttingSpeed(st.rpm, 2 * r0);
+  const h = chipThickness(f);
+  const kc = specificCuttingForce(m, h, t.rakeDeg, st.wear[st.toolId] ?? 0);
+  const F = forces(kc, depth, f);
+  const pW = cuttingPower(F.Fc, vc);
+  const pAvail = SOUTHFIELD_9.motorW * SOUTHFIELD_9.efficiency;
+  const T = 20 + LUBE[st.lube].temp * cookTemperatureRise(m, kc, vc, h);
+  const sum = emptySummary(st, 'face');
+  sum.f = f; sum.apMax = depth; sum.vc = vc; sum.powerW = pW; sum.tCut = T;
+  const cc = chipColour(T); sum.chip = cc.name; sum.chipHex = cc.hex;
+  sum.stall = pW > pAvail;
+  sum.bue = st.lube === 'dry' && vc < m.vBue;
+  sum.ra = Math.max(0.4, raTheoretical(f, t.noseRadius)) * (sum.stall ? 1.5 : 1) * (sum.bue ? 3 : 1);
+  sum.timeS = (r0 / (f * st.rpm)) * 60;
+  faceAt(wp, zt, { ra: sum.ra, pass: ++st.pass, label: 'faced' });
+  const life = t.toolMaterial === 'hss' ? m.taylor.hss : m.taylor.carbide;
+  const dWear = sum.timeS / 60 / taylorLife(vc / LUBE[st.lube].life, life.n, life.C);
+  st.wear[st.toolId] = Math.min((st.wear[st.toolId] ?? 0) + dWear, 1.2);
+  sum.wearDelta = dWear;
+  heatStep(wp, m, massKg(wp, m.density), surfaceAreaM2(wp), pW, sum.timeS, st.lube);
+  return sum;
+}

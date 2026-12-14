@@ -1,0 +1,143 @@
+/**
+ * Real-time manual operation: the tool goes where the player's hands take it.
+ */
+import { describe, expect, it } from 'vitest';
+import { apply, initLathe, toolX, toolZ, type LatheState } from '../src/sim/lathe';
+import { fitDrill, step, type ManualInput } from '../src/sim/manual';
+import { ERROR_SOURCES } from '../src/sim/errors';
+import { solidAt, zoneStats } from '../src/sim/workpiece';
+
+const DT = 1 / 60;
+const idle = (): ManualInput => ({ dCarriage: 0, dCross: 0, dTop: 0, dQuill: 0, powerFeed: 'off' });
+
+function setup(mat = 'steel-1018', dia = 25.4, stickout = 50): LatheState {
+  let st = initLathe('manual');
+  st = apply(st, { kind: 'chuck', stickout, stock: { id: 's', materialId: mat, dia, length: 120 } }).state;
+  st = apply(st, { kind: 'spindle', rpm: 450, on: true }).state;
+  return st;
+}
+/** Hand-feed the carriage at a steady f mm/rev for a distance (negative = towards the chuck). */
+function handFeed(st: LatheState, dist: number, f = 0.1) {
+  const per = f * (st.rpm / 60) * DT * Math.sign(dist);
+  const n = Math.round(Math.abs(dist / per));
+  const reps = [];
+  for (let i = 0; i < n; i++) reps.push(step(st, { ...idle(), dCarriage: per }, DT));
+  return reps;
+}
+function crossFeed(st: LatheState, grads: number, frames = 30) {
+  const reps = [];
+  for (let i = 0; i < frames; i++) reps.push(step(st, { ...idle(), dCross: grads / frames }, DT));
+  return reps;
+}
+
+describe('manual machining (real-time step)', () => {
+  it('scratch touch, wind in 20 divisions, hand-feed a pass → diameter follows the dial', () => {
+    const st = setup();
+    handFeed(st, -6, 0.5);                     // carriage over the work, clear of the OD
+    let touched = false;
+    for (let i = 0; i < 400 && !touched; i++) touched = step(st, { ...idle(), dCross: 0.25 }, DT).touch;
+    expect(touched).toBe(true);
+    handFeed(st, 8, 0.5);                      // back off the end
+    crossFeed(st, 20);                         // 0.020 in radial
+    const reps = handFeed(st, -30, 0.1);
+    expect(reps.some((r) => r.engaged)).toBe(true);
+    const z = zoneStats(st.wp!, 6, 25, 'od')!;
+    expect(Math.abs(z.mean - (25.4 - 2 * 20 * 0.0254))).toBeLessThan(0.06);
+  });
+
+  it('T-ERR-01 holds for hand-generated surfaces', () => {
+    const st = setup();
+    handFeed(st, -6, 0.5);
+    for (let i = 0; i < 400 && !step(st, { ...idle(), dCross: 0.25 }, DT).touch; i++);
+    handFeed(st, 8, 0.5);
+    crossFeed(st, 15);
+    handFeed(st, -25, 0.12);
+    const wp = st.wp!;
+    let n = 0;
+    for (let i = 0; i < wp.n; i++) {
+      if (!solidAt(wp, i) || wp.outer.pass[i] <= 0 || Number.isNaN(wp.outer.ideal[i])) continue;
+      const dev = wp.outer.r[i] - wp.outer.ideal[i];
+      const sum = ERROR_SOURCES.reduce((a, k) => a + wp.outer.contrib[k][i], 0);
+      expect(Math.abs(dev - sum)).toBeLessThanOrEqual(Math.max(0.001, Math.abs(dev) * 0.01));
+      n++;
+    }
+    expect(n).toBeGreaterThan(50);
+  });
+
+  it('feeding fast gives a rougher surface than feeding slowly (finish is in your hands)', () => {
+    const prep = () => { const s = setup(); handFeed(s, -6, 0.5); for (let i = 0; i < 400 && !step(s, { ...idle(), dCross: 0.25 }, DT).touch; i++); handFeed(s, 8, 0.5); crossFeed(s, 12); return s; };
+    const a = prep(), b = prep();
+    handFeed(a, -25, 0.05); handFeed(b, -25, 0.3);
+    const ra = (s: LatheState) => zoneStats(s.wp!, 8, 15, 'od')!.raMax;
+    expect(ra(b)).toBeGreaterThan(ra(a) * 3);
+  });
+
+  it('winding the cross-slide to centre faces the end exactly where the tool stands', () => {
+    const st = setup();
+    handFeed(st, -0.5, 0.5);                  // tool tip 2.5 mm past... then into the end by 0.5
+    handFeed(st, -3.0, 0.5);
+    const zFace = toolZ(st);
+    for (let i = 0; i < 600 && st.wp!.zEnd > zFace + 1e-9; i++) step(st, { ...idle(), dCross: 1 }, DT);
+    expect(st.wp!.zEnd).toBeCloseTo(zFace, 9);
+  });
+
+  it('parting blade fed in by hand drops the part off', () => {
+    let st = setup('al-6061', 25.4, 40);
+    st = apply(st, { kind: 'tool', toolId: 'parting' }).state;
+    handFeed(st, -15, 0.5);
+    let parted = false;
+    for (let i = 0; i < 3000 && !parted; i++) parted = step(st, { ...idle(), dCross: 0.4 }, DT).events.some((e) => e.type === 'parted');
+    expect(parted).toBe(true);
+  });
+
+  it('parting blade cannot be moved sideways in the cut', () => {
+    let st = setup('al-6061', 25.4, 40);
+    st = apply(st, { kind: 'tool', toolId: 'parting' }).state;
+    handFeed(st, -15, 0.5);
+    for (let i = 0; i < 400; i++) step(st, { ...idle(), dCross: 0.4 }, DT);
+    const z = toolZ(st);
+    const r = step(st, { ...idle(), dCarriage: -0.5 }, DT);
+    expect(r.blocked).toBe(true);
+    expect(toolZ(st)).toBeCloseTo(z, 9);
+  });
+
+  it('tailstock drilling by the quill wheel makes a bore', () => {
+    const st = setup('al-6061', 25.4, 40);
+    fitDrill(st, 9.525, '3/8', 0.05);
+    for (let i = 0; i < 2000; i++) step(st, { ...idle(), dQuill: 0.1 * (st.rpm / 60) * DT }, DT);
+    expect(st.wp!.inner.r[Math.floor((st.wp!.zEnd - 5) / 0.05)]).toBeCloseTo((9.525 + 0.05) / 2, 6);
+  });
+
+  it('power feed runs until the carriage stop knocks it off', () => {
+    const st = setup();
+    st.carriageStop = true;
+    handFeed(st, -6, 0.5);
+    for (let i = 0; i < 400 && !step(st, { ...idle(), dCross: 0.25 }, DT).touch; i++);
+    st.stopZ = st.carriage - 20;
+    let knocked = false;
+    for (let i = 0; i < 60 * 120 && !knocked; i++) knocked = step(st, { ...idle(), powerFeed: 'long' }, DT).knockedOff;
+    expect(knocked).toBe(true);
+    expect(st.carriage).toBeCloseTo(st.stopZ!, 9);
+  });
+
+  it('a heavy fast cut stalls the spindle; a stopped spindle blocks feeding into the work', () => {
+    const st = setup();
+    handFeed(st, -6, 0.5);
+    for (let i = 0; i < 400 && !step(st, { ...idle(), dCross: 0.25 }, DT).touch; i++);
+    handFeed(st, 8, 0.5);
+    crossFeed(st, 100);                       // 2.5 mm radial
+    const reps = handFeed(st, -20, 0.4);
+    expect(reps.some((r) => r.stall)).toBe(true);
+    expect(st.spindleOn).toBe(false);
+    const z = toolZ(st);
+    const r = step(st, { ...idle(), dCarriage: -1 }, DT);
+    expect(r.blocked).toBe(true);
+    expect(toolZ(st)).toBeCloseTo(z, 9);
+    void toolX;
+  });
+
+  it('is deterministic for the same input sequence', () => {
+    const run = () => { const st = setup(); handFeed(st, -6, 0.5); crossFeed(st, 40); handFeed(st, -20, 0.15); return JSON.stringify(st); };
+    expect(run()).toEqual(run());
+  });
+});

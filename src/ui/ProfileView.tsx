@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from 'react';
+import { getRoot, setUI, useGame, useUI } from '../app/store';
+import { tool, toolX, toolZ } from '../sim/lathe';
+import { solidAt, zAt, FLAG_CHATTER, type Workpiece } from '../sim/workpiece';
+import { material } from '../content/materials';
+
+const W = 800, H = 340;
+
+/** 2D technical view (M1-20): half-section profile mirrored about the axis, tool, live marker. Phone-first. */
+export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
+  const g = useGame();
+  const ui = useUI();
+  const sim = g.lathe.sim!;
+  const wpLive = sim.wp;
+  const [now, setNow] = useState(0);
+  const anim = ui.anim;
+
+  useEffect(() => {
+    if (!anim) return;
+    let raf = 0;
+    const tick = () => {
+      const t = performance.now();
+      setNow(t);
+      if (t - anim.t0 < anim.dur) raf = requestAnimationFrame(tick);
+      else if (getRoot().ui.anim === anim) setUI({ anim: null });
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [anim]);
+
+  const progress = anim ? Math.min(1, (now - anim.t0) / anim.dur) : 1;
+  const tz = anim && progress < 1 ? anim.zFrom + (anim.zTo - anim.zFrom) * progress : toolZ(sim);
+  const tx = toolX(sim);
+  const t = tool(sim);
+
+  // view window (mm)
+  const R = wpLive ? Math.max(wpLive.stockDia / 2 + 10, 18) : 25;
+  const zEnd = wpLive ? wpLive.zEnd : 60;
+  let z0 = -40, z1 = Math.max(zEnd + 30, 80), rTop = R;
+  if (zoom === 'tool') { z0 = tz - 12; z1 = tz + 18; rTop = Math.max(6, Math.min(R, Math.abs(tx) + 4)); }
+  const s = Math.min(W / (z1 - z0), (H / 2 - 8) / rTop);
+  const X = (z: number) => (z - z0) * s;
+  const Y = (r: number) => H / 2 - r * s;
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  const profilePath = (wp: Workpiece, pick: (i: number) => boolean) => {
+    let top = '', bottomInner = '';
+    const step = zoom === 'tool' ? 1 : Math.max(1, Math.floor(wp.n / 700));
+    const pts: [number, number, number][] = [];
+    for (let i = 0; i < wp.n; i += step) {
+      if (!pick(i)) continue;
+      if (!solidAt(wp, i)) continue;
+      pts.push([zAt(i), wp.outer.r[i], wp.inner.r[i]]);
+    }
+    if (!pts.length) return { top: '', inner: '' };
+    top = `M${X(-18)},${Y(wp.stockDia / 2)} L${X(0)},${Y(wp.stockDia / 2)} ` + pts.map(([z, r]) => `L${X(z)},${Y(r)}`).join(' ');
+    const last = pts[pts.length - 1];
+    top += ` L${X(last[0])},${Y(last[2])} ` + [...pts].reverse().map(([z, , ri]) => `L${X(z)},${Y(ri)}`).join(' ') + ` L${X(-18)},${Y(0)} Z`;
+    bottomInner = pts.some((p) => p[2] > 0) ? pts.map(([z, , ri], k) => `${k ? 'L' : 'M'}${X(z)},${Y(ri)}`).join(' ') : '';
+    return { top, inner: bottomInner };
+  };
+
+  // Compose: during an animation, show the old profile where the tool hasn't reached yet.
+  let composite: Workpiece | null = wpLive;
+  if (anim && progress < 1 && wpLive) {
+    const dir = anim.zTo < anim.zFrom ? -1 : 1;
+    composite = { ...anim.after, outer: { ...anim.after.outer, r: anim.after.outer.r.slice() }, inner: { ...anim.after.inner, r: anim.after.inner.r.slice() } };
+    for (let i = 0; i < composite.n; i++) {
+      const z = zAt(i);
+      const notYet = dir < 0 ? z < tz : z > tz + 1;
+      if (notYet && i < anim.before.n) { composite.outer.r[i] = anim.before.outer.r[i]; composite.inner.r[i] = anim.before.inner.r[i]; }
+    }
+  }
+  const p = composite ? profilePath(composite, () => true) : null;
+  const mat = composite ? material(composite.materialId) : null;
+  const turnedSegs = composite ? turnedPolylines(composite, X, Y) : [];
+
+  const onPick = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!wpLive || !svgRef.current) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    const z = z0 + ((e.clientX - rect.left) / rect.width) * W / s;
+    const sFromEnd = Math.round((wpLive.zEnd - z) * 10) / 10;
+    if (sFromEnd >= 0 && sFromEnd <= wpLive.zEnd) setUI({ measureS: sFromEnd });
+  };
+
+  const ms = ui.measureS;
+  const toolShape = (() => {
+    const P = (z: number, r: number) => `${X(z)},${Y(r)}`;
+    if (t.kind === 'boring') return <path d={`M${P(tz, tx)} L${P(tz + 1.2, tx - 1.5)} L${P(tz + 60, tx - 1.5)} L${P(tz + 60, tx - 8)} L${P(tz + 1, tx - 8)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
+    if (t.kind === 'parting') return <path d={`M${P(tz, tx)} L${P(tz + 2, tx)} L${P(tz + 2, tx + 30)} L${P(tz, tx + 30)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
+    return <path d={`M${P(tz, tx + 0.4)} L${P(tz + 0.4, tx)} L${P(tz + 6, tx + 1.6)} L${P(tz + 14, tx + 7)} L${P(tz + 14, tx + 30)} L${P(tz + 2, tx + 30)} L${P(tz - 1.5, tx + 6)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
+  })();
+
+  return (
+    <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} onPointerDown={onPick} role="img" aria-label="Lathe profile view: workpiece half-section and tool">
+      <defs>
+        <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#1b1d21" strokeWidth=".6" strokeOpacity=".35" /></pattern>
+      </defs>
+      {/* chuck */}
+      <rect x={X(-60)} y={Y(R + 30)} width={(X(-18) - X(-60))} height={(R + 30) * s * 2} fill="#d6d1c4" stroke="#1b1d21" />
+      {wpLive && <>
+        <rect x={X(-18)} y={Y(wpLive.stockDia / 2 + 9)} width={X(0) - X(-18)} height={9 * s} fill="#b9b3a3" stroke="#1b1d21" />
+        <rect x={X(-18)} y={Y(-wpLive.stockDia / 2)} width={X(0) - X(-18)} height={9 * s} fill="#b9b3a3" stroke="#1b1d21" />
+      </>}
+      {/* axis */}
+      <line x1={0} y1={H / 2} x2={W} y2={H / 2} stroke="#1b1d21" strokeDasharray="16 4 3 4" strokeWidth=".8" />
+      {p && mat && <>
+        <path d={p.top} fill={mat.colour} fillOpacity=".55" stroke="#1b1d21" strokeWidth="1.2" />
+        <path d={p.top} fill="url(#hatch)" />
+        <g transform={`translate(0 ${H}) scale(1 -1)`}>
+          <path d={p.top} fill={mat.colour} fillOpacity=".55" stroke="#1b1d21" strokeWidth="1.2" />
+          <path d={p.top} fill="url(#hatch)" />
+        </g>
+        {turnedSegs.map((d, i) => <path key={i} d={d.d} fill="none" stroke={d.chatter ? '#b3261e' : '#f7f3ea'} strokeWidth={2.4} />)}
+      </>}
+      {/* measure marker */}
+      {wpLive && ms >= 0 && ms <= wpLive.zEnd && <g>
+        <line x1={X(wpLive.zEnd - ms)} y1={10} x2={X(wpLive.zEnd - ms)} y2={H - 10} stroke="#9a6a00" strokeDasharray="3 3" />
+        <text x={X(wpLive.zEnd - ms) + 4} y={22} fontSize="12" fill="#9a6a00" fontFamily="var(--mono)">s={ms.toFixed(1)}</text>
+      </g>}
+      {toolShape}
+      {sim.tail.drill && sim.tail.tip < z1 + 5 && (() => {
+        const r = sim.tail.drill.dia / 2, tip = sim.tail.tip;
+        return <path d={`M${X(tip)},${Y(0)} L${X(tip + r * 0.6)},${Y(r)} L${X(tip + 80)},${Y(r)} L${X(tip + 80)},${Y(-r)} L${X(tip + r * 0.6)},${Y(-r)} Z`} fill="#4a4d52" fillOpacity=".7" stroke="#1b1d21" />;
+      })()}
+      {sim.spindleOn && <text x={8} y={H - 10} fontSize="12" fontFamily="var(--mono)">⟳ {sim.rpm} rpm</text>}
+      <text x={W - 8} y={H - 10} fontSize="11" textAnchor="end" fill="#4a4d52">{zoom === 'tool' ? 'ZOOM ON TOOL' : 'TAP THE PART TO PICK A MEASURING POSITION'}</text>
+    </svg>
+  );
+}
+
+function turnedPolylines(wp: Workpiece, X: (z: number) => number, Y: (r: number) => number) {
+  const out: { d: string; chatter: boolean }[] = [];
+  let cur: string[] = [], ch = false;
+  const flush = () => { if (cur.length > 1) out.push({ d: 'M' + cur.join(' L'), chatter: ch }); cur = []; };
+  const step = Math.max(1, Math.floor(wp.n / 700));
+  for (let i = 0; i < wp.n; i += step) {
+    const turned = solidAt(wp, i) && wp.outer.pass[i] > 0;
+    const c = (wp.outer.flags[i] & FLAG_CHATTER) !== 0;
+    if (!turned || (cur.length && c !== ch)) flush();
+    if (turned) { ch = c; cur.push(`${X(zAt(i))},${Y(wp.outer.r[i])}`); }
+  }
+  flush();
+  return out;
+}

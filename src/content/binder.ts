@@ -1,0 +1,110 @@
+import { BinderEntrySchema, type BinderEntry } from './schemas';
+
+/**
+ * The shop binder (D16, D17): original reference writing in the voice of the previous owner,
+ * keyed to simulation concepts so the error breakdown and contextual flags can link here.
+ * Status: agent-drafted; engineering claims to be checked by the verification agent / machinist (Q-12).
+ */
+const entries: BinderEntry[] = [
+  {
+    id: 'welcome', title: 'To whoever has the shop now',
+    body: 'The bench, the drill press and the grinder are yours, and so is everything in the drawers. The binder is how I kept track of what the machines taught me. Most of it I learned by getting it wrong first. Measure before you cut, measure after you cut, and write down what surprised you.',
+    margin: 'Mrs. Okafor next door will have a job for you before the kettle boils.', sources: [],
+  },
+  {
+    id: 'measuring', title: 'Measuring: trust, but check',
+    body: 'A steel rule is good to about half a millimetre on a good day. Calipers read to a thousandth of an inch, but the jaws flex and your hand matters. A micrometer is the first tool that really earns a thousandth. Rule of thumb: your instrument should resolve about a tenth of the tolerance you are chasing. If the drawing says ±0.01 mm, calipers can’t tell you whether you made it.',
+    margin: 'Measure the same thing three times. If you get three answers, the instrument is telling you its limits.', sources: ['UF EML2322L metrology notes (rule of ten)'],
+  },
+  {
+    id: 'layout', title: 'Layout and centre punching',
+    body: 'Blue the work, scribe your lines, and pop a centre punch exactly on the crossing. A drill without a punch mark walks — sometimes a lot. Scribing from a steel rule puts a line within a couple of tenths of a millimetre; set calipers or dividers and scribe from an edge and you can do better, at the cost of time.',
+    sources: [],
+  },
+  {
+    id: 'clearance-holes', title: 'Clearance holes',
+    body: 'A bolt needs a hole bigger than itself. Too tight and it won’t go in if the holes are a hair out of place; too loose and the part rattles. For a 5/16 bolt, an 11/32 drill gives a sensible clearance that forgives a bit of layout error. Drilled holes also come out a few hundredths over the drill size.',
+    sources: [],
+  },
+  {
+    id: 'jigs', title: 'Jigs: pay once, use forever',
+    body: 'When you have to put the same holes in the same place more than twice, make a jig. Mark out and drill one plate as carefully as you can, then clamp it over every blank and drill through it. Every part then has the jig’s accuracy — including its mistakes, so make it well. Write down every time you use it; you’ll be surprised how many hours it gives back.',
+    margin: 'Five brackets? That’s a jig job. A bit of flat bar, your best layout, and the rest go quickly and identical.', sources: [],
+  },
+  {
+    id: 'seized', title: 'Freeing a seized lathe',
+    body: 'Old lathes seize from dried oil and rust on the ways, not from anything broken. Don’t force the handwheels. Clean the ways and screws, flood them with light oil, and work everything back and forth a little more each time. Then check the oil cups and the spindle bearings before you run it.',
+    sources: [],
+  },
+  {
+    id: 'dials', title: 'Dials and touching off',
+    body: 'The cross-slide dial on the Southfield reads RADIUS: one division moves the tool 0.001 in towards the centre, which takes 0.002 in off the diameter. Touch the tool to the work with the spindle running until it just marks it, then set the dial to zero. Everything after that is counting divisions from a known point. Always approach your final setting moving IN.',
+    margin: 'If you go past your number, don’t just wind back. Back out half a turn and come in again.', sources: [],
+  },
+  {
+    id: 'backlash', title: 'Backlash',
+    body: 'Between a leadscrew and its nut there is always a little gap. When you reverse the handle, the dial turns but the slide doesn’t move until the gap is taken up. On a worn nut this dead zone can be fifteen thousandths. Work so you always come to your final position in the same direction and backlash costs you nothing — until you forget. A new nut makes the machine forgiving again.',
+    margin: 'Cross-slide nut on this one is shot. Make a new one: bronze, 3/4 in body, tapped 1/2-10 Acme. You’ll have to make it on the same lathe.', sources: [],
+  },
+  {
+    id: 'taper', title: 'Taper from misalignment',
+    body: 'If the headstock isn’t square to the bed, the tool drifts towards or away from the work as the carriage travels, and a cut meant to be parallel comes out tapered. Turn a test bar, measure both ends, and the difference tells you how far out it is.',
+    sources: [],
+  },
+  {
+    id: 'deflection', title: 'Stickout and deflection',
+    body: 'Work held only in the chuck is a cantilever: the cutting force pushes it away from the tool, and the further from the jaws, the more it springs — it goes up with the cube of the length. The free end comes out oversize. Keep stickout short: past about three diameters it starts to show, past five you need support or very light cuts.',
+    sources: ['Cooper & DeRuntz (2007), L/D and surface roughness', 'beam tables: δ = F·L³/(3EI)'],
+  },
+  {
+    id: 'gibs', title: 'Gibs and slide play',
+    body: 'The gib is the tapered strip that takes up the slack in a dovetail slide. Loose, the slide rocks under load: the tool gives, the finish goes, and chatter comes easily. Snug it until the slide moves smoothly with a little drag — no tighter.',
+    sources: [],
+  },
+  {
+    id: 'chatter', title: 'Chatter',
+    body: 'That screech and the fish-scale pattern on the work is chatter: the setup is vibrating and every turn re-cuts the waves left by the last one. Less stickout, a tighter gib, a lighter cut, a sharp tool or a smaller nose radius all help. It is a stiffness problem first.',
+    sources: ['Tlusty / Altintas: minimum stability limit (to verify, R-7)'],
+  },
+  {
+    id: 'speeds-feeds', title: 'Speeds and feeds',
+    body: 'Pick the surface speed for the material and tool, then work out the spindle speed: rpm = 1000 × speed ÷ (π × diameter in mm). HSS in mild steel likes about 25–38 m/min; aluminium three times that; stainless much less. Feed sets the finish: the tool nose leaves a little scallop every revolution.',
+    sources: ['UF EML2322L speeds and feeds handout', 'Machinery’s Handbook (to cite edition, R-2)'],
+  },
+  {
+    id: 'tool-wear', title: 'Tool wear and regrinding',
+    body: 'Edges wear. The finish gets duller, the cut gets louder and the work comes out a hair big as the edge recedes. Too fast and an HSS edge overheats and fails in minutes. Touch it up on the grinder before it gets that far.',
+    sources: ['Taylor tool life: V·Tⁿ = C'],
+  },
+  {
+    id: 'bue', title: 'Built-up edge',
+    body: 'Soft, gummy metals — aluminium, low-carbon steel, some bronzes — weld little lumps onto the tool at low speeds. The finish tears and the size wanders. More speed, a sharp tool with good rake, and a little cutting oil.',
+    sources: [],
+  },
+  {
+    id: 'thermal', title: 'Measure it cold',
+    body: 'Cutting warms the work, and warm metal is bigger. Aluminium grows about 0.023 mm per 100 mm for every degree. Size a warm part “exactly” and it shrinks undersize when it cools. Let it cool, or allow for it.',
+    sources: ['thermal expansion: ΔL = α·L·ΔT'],
+  },
+  {
+    id: 'work-hardening', title: 'Stainless and work hardening',
+    body: 'Austenitic stainless hardens where the tool rubs instead of cutting. A light, timid pass glazes the surface and the next pass won’t bite. Feed positively, cut deeper than the glaze, and keep the tool sharp.',
+    sources: ['Kennametal Tech Tip #60', 'Nickel Institute publication 1130'],
+  },
+  {
+    id: 'parting', title: 'Parting off',
+    body: 'The parting blade is thin and pokes out a long way, so keep the work short in the chuck, the gib snug, the blade square and on centre, and feed steadily. Don’t part off near the free end of long stickout.',
+    sources: [],
+  },
+  {
+    id: 'error-breakdown', title: 'Why it came out like that',
+    body: 'Every part that’s off size is off for reasons you can name: what the dial said, what the mechanism did, how much the work and tool sprang, how warm it was. Add them up and you get the error. Guess first, then look.',
+    sources: [],
+  },
+  { id: 'mat-mild-steel', title: 'Mild and free-machining steel', body: '1018 is the everyday steel: forgiving, a bit gummy at low speed. 12L14 has lead in it and cuts like butter with lovely chips — use it when it doesn’t need welding.', sources: [] },
+  { id: 'mat-aluminium', title: 'Aluminium', body: '6061 cuts fast and easy but loves to stick to the tool when you go slow and dry. It’s also springy (a third of steel’s stiffness) and it grows a lot when warm.', sources: [] },
+  { id: 'mat-brass-bronze', title: 'Brass and bronze', body: 'Brass is the nicest thing you can put in a lathe — a sharp tool with little or no rake. Bearing bronze is tougher and dear: count your passes on a bronze nut.', sources: [] },
+];
+
+export const BINDER: Record<string, BinderEntry> = Object.fromEntries(entries.map((e) => [e.id, BinderEntrySchema.parse(e)]));
+export const BINDER_ORDER = entries.map((e) => e.id);

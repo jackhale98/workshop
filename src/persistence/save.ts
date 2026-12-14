@@ -1,0 +1,116 @@
+/**
+ * persistence — IndexedDB autosave, versioned envelope, forward migrations, .workshop export/import
+ * (TECHNICAL_ARCHITECTURE §5.5, task M2-16). No dependencies: tiny promise wrapper over IndexedDB.
+ */
+import { SAVE_VERSION, type GameState } from '../game/state';
+
+export interface SaveEnvelope {
+  saveVersion: number;
+  contentVersions: Record<string, number>;
+  savedAt: string;
+  game: GameState;
+}
+
+const CONTENT_VERSIONS = { core: 1 };
+
+/** One function per version step: migrations[n] upgrades n → n+1. */
+const migrations: Record<number, (g: any) => any> = {
+  // v1 → v2: real-time manual operation added carriage-stop position, tailstock and live state to the lathe
+  1: (g) => {
+    const sim = g.lathe?.sim;
+    if (sim) {
+      sim.stopZ ??= null;
+      sim.tail ??= { drill: null, tip: 200 };
+      sim.live ??= { lastAp: 0, chatter: false, dwell: 0, engaged: false, lastWarnT: -10, pAvg: 0 };
+    }
+    return g;
+  },
+};
+
+export function migrate(env: SaveEnvelope): SaveEnvelope {
+  let g = env.game as any;
+  for (let v = env.saveVersion; v < SAVE_VERSION; v++) {
+    const m = migrations[v];
+    if (!m) throw new Error(`No migration from save version ${v}`);
+    g = m(g);
+  }
+  return { ...env, saveVersion: SAVE_VERSION, game: { ...g, version: SAVE_VERSION } };
+}
+
+export const envelope = (game: GameState): SaveEnvelope => ({
+  saveVersion: SAVE_VERSION, contentVersions: CONTENT_VERSIONS, savedAt: new Date().toISOString(), game,
+});
+
+/* ---------------- IndexedDB ---------------- */
+
+const DB = 'workshop';
+const STORE = 'saves';
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function idbPut(key: string, env: SaveEnvelope): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(env, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+export async function idbGet(key: string): Promise<SaveEnvelope | null> {
+  const db = await openDb();
+  const v = await new Promise<SaveEnvelope | null>((resolve, reject) => {
+    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
+    req.onsuccess = () => resolve((req.result as SaveEnvelope) ?? null);
+    req.onerror = () => reject(req.error);
+  });
+  db.close();
+  return v;
+}
+
+export async function idbDelete(key: string): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+  db.close();
+}
+
+/** Ask the browser not to evict saves (important on iOS/Safari; RK-6). */
+export async function requestPersistence(): Promise<boolean | null> {
+  try { return (await navigator.storage?.persist?.()) ?? null; } catch { return null; }
+}
+
+/* ---------------- export / import ---------------- */
+
+export async function exportBlob(env: SaveEnvelope): Promise<Blob> {
+  const json = JSON.stringify(env);
+  if (typeof CompressionStream !== 'undefined') {
+    const cs = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Response(cs).blob();
+  }
+  return new Blob([json], { type: 'application/json' });
+}
+
+export async function importFile(file: Blob): Promise<SaveEnvelope> {
+  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  let text: string;
+  if (head[0] === 0x1f && head[1] === 0x8b && typeof DecompressionStream !== 'undefined') {
+    text = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  } else text = await file.text();
+  const env = JSON.parse(text) as SaveEnvelope;
+  if (typeof env.saveVersion !== 'number' || !env.game) throw new Error('Not a Workshop save file');
+  return migrate(env);
+}

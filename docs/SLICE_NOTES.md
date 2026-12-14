@@ -1,0 +1,109 @@
+# MVP vertical slice — review packet
+
+**Date:** 2026-12-14 · **Build:** `npm run build:single` → `dist-single/index.html` (one file, ≈260 kB gzip)
+Format follows IMPLEMENTATION_PLAN.md §1.2.
+
+## 0. Change after first review: manual machining is the core interaction
+
+Owner direction (2026-12-14): the main interaction is manual machining, not pressing buttons. This brings D2's "optional full continuous control", which D19 deferred, into the MVP and makes it the default. Assisted control stays available as an option.
+
+- `src/sim/manual.ts` `step(state, hands, dt)`: every frame, the handwheels (through the backlash mechanism), the power-feed lever and the tailstock quill move the tool along whatever path the player makes. The swept envelope is removed incrementally (turning, facing by winding the cross-slide to centre, plunging, parting off with the blade, boring, drilling from the tailstock). Physics comes from the actual feed per rev and depth: forces, deflection, power with a spindle-inertia load average and stall, chatter, rubbing/dwell work hardening, heat, wear and finish. Moves are blocked when the spindle is stopped (only retracting is allowed), when the boring bar would hit solid metal, or when the parting blade is moved sideways. The carriage stop knocks off the feed.
+- `src/app/live.ts`: a requestAnimationFrame loop, hand input smoothed with τ ≈ 70 ms (the wheel's inertia), proximity gearing 6:1 on the carriage wheel near the work (D21), time warp ×1/×3/×10 while the power feed runs, live parametric sound, and shop time booked as the machine runs.
+- UI: the Machine tab holds the deck (carriage and cross-slide wheels, top slide, tailstock quill, spindle lever, feed lever, carriage stop), a live strip (feed, depth, load meter, chip colour, chatter/rub tags) and keyboard control. Measuring needs the spindle stopped.
+- Tests: `tests/manual.test.ts` (10 cases, including T-ERR-01 on hand-made surfaces and "finish depends on your hand feed").
+- New balancing constants: handwheel ratios (carriage 12 mm/rev, cross 0.100 in/rev, quill 0.100 in/rev), drill grab above 0.35 mm/rev, spindle-inertia time constant 0.15 s.
+
+## 1. What was built
+
+A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHITECTURE.md with a pure, tested simulation core, and the D18 opening played end to end, through restoration R1 (cross-slide nut).
+
+| Area | Plan tasks covered | Notes |
+|---|---|---|
+| Scaffold, strict TS, Vitest, boundary check | M0-01, M0-03 (script, not dependency-cruiser) | `npm run check:boundaries` |
+| Units, seeded RNG, content schemas (Zod) | M0-04, M0-05, M0-08 | Branded `Mm`/`Inch` at the mechanism boundary |
+| Profile engine, sweeps, queries | M1-01…M1-03 | See simplification S1 |
+| Mechanism + backlash | M1-04 | T-BKL-01 exact |
+| Southfield 9" definition | M1-05 | Imperial dials, 7 speeds, 6 feeds |
+| Kinematics, Kienzle forces, power/stall | M1-06, M1-07 | |
+| Deflection (stepped cantilever, exact integral) | M1-08 | Prefix-sum ∫(z−s)²/EI(s) ds |
+| Surface finish, Taylor wear, chatter limit | M1-09…M1-11 | |
+| Cook's temperature, lubrication, HSS softening, chip colour | M1-12 | |
+| Lumped workpiece temperature, thermal size error | M1-13 | |
+| Work hardening, BUE (threshold models) | M1-14 | |
+| Three-jaw pose (seeded runout) | M1-15 | Runout readable with DTI |
+| Instruments: rule, calipers, two mics, tele gauges, DTI | M1-16, M3-22 (part) | Hidden truth, bias, σ, quantisation, warm reading |
+| Error breakdown with diagnose-first + interaction residual | M1-17, M1-24, M4-13 (part) | T-ERR-01 holds per sample |
+| 3D station (Three.js, parametric model) | M1-18 (lite) | Vertex-coloured machined vs stock surface |
+| 2D profile view, phone-first, cut animation | M1-20 | Tap to pick measuring position |
+| Handwheel (drag, fine 5:1, wheel, keys) + increments | M1-21 | All input goes through the simulated nut |
+| Assisted passes: feed-to, face, drill, part off; touch-off assists | M1-22, M4-06 (part) | |
+| Parametric diagnostic audio + captions | M1-23 | Clean / chatter (model pitch) / squeal / labouring |
+| Clock, inventory, bench + drill press bracket model | M2-01…M2-03, M2-04/05 (simplified) | Bench is a process model, not geometry |
+| Drill jig, tooling ledger, fit judging | M2-06, M2-07, M2-10 | |
+| Customers, jobs, inspection reports, job cards | M2-08, M2-09 | |
+| Classifieds, seized lathe, freeing | M2-11, M2-12 | |
+| Shop diorama (2D line-art), binder (21 entries) | M2-13 (2D), M2-14 | |
+| First-30-minutes script | M2-15 | |
+| IndexedDB autosave, `.workshop` gzip export/import, migration runner | M2-16 | |
+| Economy v1 (price index × pacing, rent, power, pay formula) | M2-18 | |
+| HSS regrind | M2-19 | |
+| Restoration R0, R1 (nut: fit → backlash), R2 (gib adjust) | M3-03, M3-05, M3-07 (adjust only) | |
+| Template jobs, 3 more customer key jobs, capability record | M3-18, M3-19 (part), M3-20 (part) | |
+| Carriage stop | M3-21 (part) | |
+
+## 2. Not built yet (next, in plan order)
+
+PWA/service worker (M2-17), free play (M2-20), Playwright CI suite (M2-22 — a scripted playthrough exists in this session's tooling but not in the repo), single-point threading (M3-06, Q-6), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), **four-jaw dial-in + manifold CSG** (M3-11…M3-13), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
+
+## 3. Engineering content (status)
+
+All equations are in `src/sim/physics.ts`, one function each. Test tables in `tests/test-tables.test.ts` (T-KIN-01, T-RA-01/02, T-DEF-01/02, T-TAY-01, T-BKL-01, T-THM-01) and `tests/lathe.test.ts` (T-ERR-01, determinism, material-only-removed). T-DEF-01's expected value corrected to 0.00917 mm (F·L³/3EI for d = 20, L = 60, F = 200 N).
+
+Every cutting constant in `src/content/materials.ts` (k_c1.1, m_c, Taylor C/n, BUE speed) is a **placeholder marked VERIFY** until research R-2/R-3 is done. Balancing constants are named and labelled in `src/sim/lathe.ts`:
+
+| Constant | Value | Status |
+|---|---|---|
+| ζ (effective damping incl. process damping) | 0.08 | BAL/VERIFY (spec suggests 0.02–0.05; raised so typical hobby cuts don't all chatter — owner decision) |
+| Tool-side stiffness | 6 + 34·gib kN/mm | BAL |
+| Spindle stiffness | 60 kN/mm | BAL |
+| Share of heat into work η_w | 0.15 | VERIFY |
+| h_min (rubbing) | 0.02 mm | BAL |
+| Edge recession at W = 1 | 0.03 mm | BAL |
+| BUE edge growth | 0.02 mm (makes the part **undersize**) | BAL — see D-2 |
+| Drill oversize | N(0.05, 0.02) mm | VERIFY |
+| Feed knock-off error | σ 0.08 mm by eye, 0.01 with carriage stop | BAL |
+| Chip-colour bands | 330 / 420 / 500 / 600 °C | BAL |
+| Nut fit → backlash | 0.03 + 0.35·(bore − 10.25) + 0.8·(body clearance − 0.05) mm | BAL/VERIFY (R-6, R-10) |
+
+## 4. Decisions needed from the owner
+
+- **D-1 Backlash under load.** SIMULATION.md §3.3 says the radial force pushes the slide back "by the remaining backlash". The slice instead holds the slide by gib friction and lets the load take up a fraction (1 − gib/0.7) of the slack, so a worn gib makes it worse. Consequence: with a careful inward approach a worn nut costs nothing (as machinists say) and the error appears when you reverse to correct an overshoot. The test-cut hook (D18) therefore relies on the **lost-motion check** (count the dead divisions), which is a real diagnostic.
+- **D-2 BUE sign.** The spec says "+0.01 to +0.05 mm on radius (the edge grows)". Read as "the edge grows into the work", which makes the part undersize; the code uses −0.02 mm on radius. Please confirm the intended sign.
+- **D-3 Profile representation.** See S1.
+- **D-4 Cross-slide nut thread.** The slice uses a bought 1/2-10 Acme tap only (Q-6 still open).
+
+## 5. Shop-practice items for the machinist reviewer
+
+Setup and handling times (chuck 1 min, tool change 3 min, free seized lathe 2.5 h, tap nut 25 min, install 40 min, gib adjust 35 min, carriage stop 55 min); bench times (layout 9 min/part with a rule, 13 with calipers; jig 0.5 min); the Southfield's 0.38 mm worn-nut backlash and 0.08 mm chuck TIR; whether a 5/16 bolt in a 5/16 drilled hole should count as "no fit" (it does here, with a 0.12 mm minimum clearance).
+
+## 6. Simplifications introduced (to add to SIMULATION.md §16)
+
+- **S1** The keep profile is a radius map sampled every 0.05 mm in Z, not exact lines and arcs. Tool envelopes (nose arc + 10° trailing edge) are evaluated exactly at every sample, so diameters are exact. Only shape between samples (fillets, chamfer corners) is limited to 0.05 mm.
+- **S2** Depth of cut is taken at the leading edge of the nose. Pass statistics use the 90th percentile, so a brief overshoot into a shoulder doesn't define the pass.
+- **S3** Facing always goes to centre (or to the bore), and a face can't be deeper than 2.5 mm per pass.
+- **S4** The parting blade separates the part instantly once fed to centre. Chatter uses the full blade width against 1.6 × b_lim.
+- **S5** Runout is reported as 2e for surfaces from an earlier setup and 0.004 mm for surfaces from the current setup. It doesn't yet feed into part concentricity (that needs M3-12 CSG).
+- **S6** The sim runs on the main thread, not in a worker. A cut step costs well under the 4 ms budget on desktop; this hasn't been measured on the reference phone.
+- **S7** The shop diorama is 2D line art, not a 3D scene.
+
+## 7. Performance
+
+Single-file bundle 938 kB (260 kB gzip) including Three.js, which is well inside the 3 MB budget. The full test suite (25 tests) runs in about 1.5 s.
+
+## 8. Contract changes
+
+None to the documented contracts. `MachineCommand` gained `touchOff`, `jogZ`, `partOff`, `regrind` and `zero` variants, and the X slide state gained `pZero` (the zero-anchored ideal frame used by the error breakdown).
+
+## 9. Known issues
+
+On a phone, the controls scroll under a sticky view, which works but isn't yet the bottom sheet that GAME_DESIGN §23 asks for. The 3D model is simple boxes. Template jobs offer only spacers, bushings and pins. There's no rework flow for rejected parts beyond making new ones: parted-off parts can't be re-chucked yet, and the only rework is easing a tight nut with emery. Chucking, and every tool change, rapids the tool to a safe start position just past the end face; the dials still need touching off.

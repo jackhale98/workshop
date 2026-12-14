@@ -1,0 +1,139 @@
+/**
+ * app/live — the real-time loop for manual machining. Reads the player's hands (handwheel drags,
+ * held keys, levers) every animation frame, steps the simulation, books shop time, drives the live
+ * sound and publishes the view at ~30 Hz.
+ */
+import { caption, getRoot, liveCommit, liveSave, toast } from './store';
+import * as G from '../game/state';
+import { step, wouldCut, WHEEL, type FrameReport, type ManualInput } from '../sim/manual';
+import { tool, toolX, toolZ } from '../sim/lathe';
+import { audio } from '../audio/cutting';
+
+export const hands = {
+  carriageDeg: 0,
+  crossDeg: 0,
+  topDeg: 0,
+  quillDeg: 0,
+  /** accumulated visual wheel angles */
+  angle: { carriage: 0, quill: 0 },
+  keys: new Set<string>(),
+  powerFeed: 'off' as ManualInput['powerFeed'],
+  warp: 1,
+  geared: false,
+};
+
+let raf = 0;
+let last = 0;
+let publishAcc = 0;
+let clockAcc = 0;
+let engagedAcc = false;
+let wasEngaged = false;
+let wasChatter = false;
+let wasRub = false;
+
+const SUB = 1 / 120;
+/** The hand and the wheel's own inertia spread a drag over time (τ ≈ 70 ms) instead of jumping. */
+const TAU = 0.07;
+const pending = { carriage: 0, cross: 0, top: 0, quill: 0 };
+
+function keyRates(dt: number) {
+  const k = hands.keys;
+  const fine = k.has('Shift') ? 0.2 : 1;
+  // degrees of wheel rotation per second while a key is held
+  if (k.has('ArrowLeft')) hands.carriageDeg += 360 * 0.5 * fine * dt;   // towards the chuck
+  if (k.has('ArrowRight')) hands.carriageDeg -= 360 * 0.5 * fine * dt;
+  if (k.has('ArrowUp')) hands.crossDeg += 360 * 0.25 * fine * dt;       // in
+  if (k.has('ArrowDown')) hands.crossDeg -= 360 * 0.25 * fine * dt;
+  if (k.has('[')) hands.topDeg += 360 * 0.1 * fine * dt;
+  if (k.has(']')) hands.topDeg -= 360 * 0.1 * fine * dt;
+  if (k.has('PageDown')) hands.quillDeg += 360 * 0.5 * fine * dt;
+  if (k.has('PageUp')) hands.quillDeg -= 360 * 0.5 * fine * dt;
+}
+
+function frame(now: number) {
+  raf = requestAnimationFrame(frame);
+  const realDt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  const root = getRoot();
+  const g = root.game;
+  const sim = g.lathe.sim;
+  if (!sim || g.lathe.seized || root.ui.screen !== 'lathe') return;
+  keyRates(realDt);
+
+  // proximity gearing on the carriage wheel (D21): the wheel gears down near/in the work
+  const wp = sim.wp;
+  const near = !!wp && (sim.live.engaged || wouldCut(sim, wp, toolZ(sim) - 1.5, toolX(sim) + (tool(sim).kind === 'boring' ? -0.3 : 0.3)));
+  hands.geared = near;
+  hands.angle.carriage += hands.carriageDeg;
+  hands.angle.quill += hands.quillDeg;
+  pending.carriage += hands.carriageDeg; pending.cross += hands.crossDeg; pending.top += hands.topDeg; pending.quill += hands.quillDeg;
+  hands.carriageDeg = hands.crossDeg = hands.topDeg = hands.quillDeg = 0;
+  const kRel = 1 - Math.exp(-realDt / TAU);
+  const take = (k: keyof typeof pending) => { const v = Math.abs(pending[k]) < 0.01 ? pending[k] : pending[k] * kRel; pending[k] -= v; return v; };
+  const carriageMm = -(take('carriage') / 360) * WHEEL.carriageMmPerRev * (near ? 1 / 6 : 1);
+  const crossGrads = (take('cross') / 360) * WHEEL.crossGradsPerRev;
+  const topGrads = (take('top') / 360) * WHEEL.topGradsPerRev;
+  const quillMm = (take('quill') / 360) * WHEEL.quillMmPerRev;
+
+  const simDt = realDt * (hands.powerFeed !== 'off' ? hands.warp : 1);
+  const n = Math.max(1, Math.ceil(simDt / SUB));
+  let rep: FrameReport | null = null;
+  const agg = { removed: 0, engaged: false };
+  for (let i = 0; i < n; i++) {
+    const r = step(sim, {
+      dCarriage: carriageMm / n, dCross: crossGrads / n, dTop: topGrads / n, dQuill: quillMm / n, powerFeed: hands.powerFeed,
+    }, simDt / n);
+    agg.removed += r.removed;
+    agg.engaged ||= r.engaged;
+    for (const e of r.events) {
+      if (e.type === 'parted') { G.addPartedPiece(g, e.piece); toast(`Parted off a ${e.piece.zEnd.toFixed(1)} mm piece — it’s in your parts tray.`, 'good'); }
+      else if (e.type === 'crash') { toast(e.message, 'bad'); caption(`✕ ${e.message}`, 'bad'); }
+      else if (e.type === 'warn') { toast(e.message, 'warn'); caption(`♪ ${e.message}`, 'warn'); }
+    }
+    if (r.touch) { caption('♪ tick — the tool just marks the work. Zero the dial here if this is your reference.', 'info'); if (!root.ui.muted) audio.tick(); }
+    if (r.knockedOff) { hands.powerFeed = 'off'; caption('♪ clack — the feed knocked off against the stop', 'info'); }
+    if (r.stall) { hands.powerFeed = 'off'; audio.motorOff(); }
+    rep = r;
+  }
+  if (!rep) return;
+  rep.removed = agg.removed;
+  rep.engaged = agg.engaged;
+
+  // captions on onsets (redundant cues for every sound, GAME_DESIGN §24)
+  if (rep.engaged && !wasEngaged) caption(`♪ cutting — ${rep.chip} chips`, 'info');
+  if (rep.chatter && !wasChatter) caption(`♪ chatter (~${Math.round(rep.chatterHz)} Hz) — less depth, less stickout, or snug the gib`, 'warn');
+  if (rep.rub && !wasRub) caption('♪ squeal — the tool is rubbing, not cutting. Feed positively.', 'warn');
+  wasEngaged = rep.engaged; wasChatter = rep.chatter; wasRub = rep.rub;
+
+  if (!root.ui.muted) audio.live(rep, sim.spindleOn);
+
+  // shop time and power (D23: doing costs time; the clock moves while the machine runs or the hands move)
+  const moving = carriageMm !== 0 || crossGrads !== 0 || topGrads !== 0 || quillMm !== 0 || hands.powerFeed !== 'off';
+  if (sim.spindleOn || moving) clockAcc += simDt;
+  engagedAcc ||= rep.engaged;
+  if (clockAcc > 1) {
+    G.liveTime(g, clockAcc, sim.spindleOn, engagedAcc);
+    clockAcc = 0; engagedAcc = false;
+    liveSave();
+  }
+
+  publishAcc += realDt;
+  if (publishAcc > 1 / 30 || rep.engaged || moving) {
+    publishAcc = 0;
+    liveCommit({ live: rep });
+  }
+}
+
+export function startLive() {
+  if (raf) return;
+  last = performance.now();
+  raf = requestAnimationFrame(frame);
+}
+export function stopLive() {
+  if (raf) cancelAnimationFrame(raf);
+  raf = 0;
+  hands.powerFeed = 'off';
+  audio.liveStop();
+  const g = getRoot().game;
+  if (clockAcc > 0 && g.lathe.sim) { G.liveTime(g, clockAcc, g.lathe.sim.spindleOn, engagedAcc); clockAcc = 0; liveSave(); liveCommit(); }
+}
