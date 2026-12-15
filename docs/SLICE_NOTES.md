@@ -42,7 +42,8 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - **Drawings:** keyways (width from the cutter, depth below the crown, on centre, where it runs), flats (size across), cross-holes (drill size, position from the end, through). The customer checks them from the stamps; a one-sided tolerance (+0.1/−0) measures a miss against the band.
 - **Jobs:** keyed shafts, D-flat pins and clevis pins on the board; Ways up name machines, cutters, a collet chuck, an edge finder and M1–M4. Ways up now go per feature (what fixes the shaft Ø; what fixes the keyway), with the smallest set of two or three when one thing alone won't.
 - Simplified: a part's milled cuts share one angular frame (re-clamping assumes the same face up); a milled part isn't re-turned on the lathe.
-- Also fixed: the Market showed the vertical slide as owned once the Acme tap was bought.
+- **Milling demo** (`game/demo.ts`, `play/?demo=mill`): a shop with the slide, end mills, an indicator and the worn mill bought, five turned parts in the tray and four milling jobs (keyway on the slide, D-flat, clevis cross-hole, long keyway on the mill). The store never saves a demo; "Back to my shop" reloads the career untouched. Linked from the landing page, the Mill screen and Paperwork.
+- Also fixed: the Market showed the vertical slide as owned once the Acme tap was bought; a mill bought but not yet used left its tab on "Setting up…".
 
 ## 0v. Every career its own shop (lathe, market, customers)
 

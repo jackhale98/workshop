@@ -192,6 +192,7 @@ export function millZeroDial(g: GameState, kind: MillKind, axis: Axis) {
 export function arriveMill(g: GameState) {
   g.hasMill = true;
   g.mill = { cond: rollMillCond(g.seed), adj: 0 };
+  ensureMill(g);
   note(g, 'Margin note, binder p.50', 'A mill out of a school workshop. The table nuts are worn (M1), the gibs are slack (M2), the head was never trammed (M3) and the vise was bolted down any old how (M4). An indicator does most of it. Make the restorations before you trust it with a keyway.', 'mill');
 }
 

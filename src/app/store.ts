@@ -8,6 +8,7 @@ import { ensureGeom, needsGeom } from './geom';
 import type { GameState } from '../game/state';
 import { toolZ, type MachineCommand, type SimEvent } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
+import { millDemo } from '../game/demo';
 import { envelope, exportBlob, idbGet, idbPut, importFile, migrate, requestPersistence } from '../persistence/save';
 import { audio } from '../audio/cutting';
 
@@ -33,6 +34,8 @@ export interface UIState {
   units: 'metric' | 'imperial';
   lastSaved: string | null;
   persisted: boolean | null;
+  /** a demo shop (?demo=mill): never saved, so the career in storage is untouched */
+  demo: string | null;
 }
 
 interface Root { game: GameState; ui: UIState }
@@ -41,7 +44,7 @@ let root: Root = {
   game: G.newGame(),
   ui: {
     screen: 'shop', binderPage: null, toast: null, captions: [], modal: null, latheTab: 'setup', view: '2d', measureS: 8,
-    anim: null, live: null, showAssists: false, sheet: 'half', muted: false, units: 'metric', lastSaved: null, persisted: null,
+    anim: null, live: null, showAssists: false, sheet: 'half', muted: false, units: 'metric', lastSaved: null, persisted: null, demo: null,
   },
 };
 const listeners = new Set<() => void>();
@@ -148,7 +151,9 @@ export function spindle(on: boolean, rpm?: number) {
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleSave() {
   if (saveTimer) clearTimeout(saveTimer);
+  if (root.ui.demo) return;
   saveTimer = setTimeout(async () => {
+    if (root.ui.demo) return;
     try {
       await idbPut('auto', envelope(root.game));
       setUI({ lastSaved: G.clock(root.game) });
@@ -156,7 +161,17 @@ function scheduleSave() {
   }, 700);
 }
 
+/** The demos you can open by link: ?demo=mill. */
+const DEMOS: Record<string, () => GameState> = { mill: millDemo };
+const demoParam = () => { try { return new URLSearchParams(location.search).get('demo'); } catch { return null; } };
+
 export async function boot() {
+  const d = demoParam();
+  if (d && DEMOS[d]) {
+    root = { ...root, game: DEMOS[d](), ui: { ...root.ui, demo: d, screen: d === 'mill' ? 'mill' : 'shop' } };
+    emit();
+    return;
+  }
   try {
     const env = await idbGet('auto');
     if (env?.game) { root = { ...root, game: migrate(env).game }; emit(); }
@@ -171,8 +186,16 @@ export function afterGeom() {
   if (root.game.lathe.sim?.four?.raysStale) act((g) => { G.refreshFourRays(g); });
 }
 
+/** Leave a demo for the career in storage (a reload without ?demo). */
+export function leaveDemo() {
+  const u = new URL(location.href); u.searchParams.delete('demo');
+  location.assign(u.toString());
+}
+
 export function loadGame(g: GameState) {
-  root = { ...root, game: g, ui: { ...root.ui, screen: 'shop', anim: null } };
+  // loading or starting a real career ends a demo: drop it from the address so a reload keeps the career
+  if (root.ui.demo) { try { const u = new URL(location.href); u.searchParams.delete('demo'); history.replaceState(null, '', u.toString()); } catch { /* no history */ } }
+  root = { ...root, game: g, ui: { ...root.ui, screen: 'shop', anim: null, demo: null } };
   emit();
   scheduleSave();
   if (needsGeom(g)) void ensureGeom().then(() => afterGeom());

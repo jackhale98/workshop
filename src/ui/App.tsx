@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { act, getRoot, setUI, useGame, useUI, type Screen } from '../app/store';
+import { act, getRoot, setUI, useGame, useUI, type Screen, leaveDemo } from '../app/store';
 import * as G from '../game/state';
 import { Shop } from './Shop';
 import { Jobs, JobModal, DeliverModal, ReportModal } from './Jobs';
@@ -72,7 +72,15 @@ export function App() {
           </button>
         ))}
       </nav>
-      <main><Coach where="screen" />{screen}</main>
+      <main>
+        {ui.demo && (
+          <div className="demo-banner" role="status">
+            <span><b>Demo shop</b> — everything for milling, already bought. Nothing here is saved; your own career is untouched.</span>
+            <button className="btn sm" onClick={leaveDemo}>Back to my shop</button>
+          </div>
+        )}
+        <Coach where="screen" />{screen}
+      </main>
       <div className="footer-note">
         Autosaved {ui.lastSaved ? `at ${ui.lastSaved}` : '—'} · storage {ui.persisted ? 'persistent' : 'best-effort'} · seed {g.seed}
       </div>

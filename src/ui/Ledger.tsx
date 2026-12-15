@@ -109,6 +109,7 @@ export function Ledger() {
             {g.variant ? ` This one: ${g.variant.worst} is the worst of it; ${g.variant.kindest} is in decent shape.` : ''}
             {' '}Give a friend the seed and they get the same shop.
           </p>
+          <p className="small" style={{ margin: 0 }}>Want to try milling before you’ve earned it? <a href="?demo=mill">Open the milling demo shop</a> — a separate shop that isn’t saved; this career stays as it is.</p>
           <div className="row">
             <input className="mono" aria-label="Seed" placeholder="seed (blank: a new one)" value={seed} onChange={(e) => setSeed(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
             <button className="btn danger" onClick={() => { if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 3000); return; } setArmed(false); newCareer(seed); setSeed(''); }}>{armed ? 'Tap again: start over' : 'New career'}</button>

@@ -13,7 +13,7 @@ const say = (e: MillEvent | MillEvent[] | string | null | undefined) => {
 /** Milling: on the lathe with the vertical slide, or on the mill. */
 export function MillScreen() {
   const g = useGame();
-  const [kind, setKind] = useState<MillKind>(g.hasMill ? 'mill' : 'vslide');
+  const [kind, setKind] = useState<MillKind>(g.hasMill && !g.flags.demo ? 'mill' : 'vslide');
   const [tab, setTab] = useState<'machine' | 'restore'>('machine');
   return (
     <div className="stack">
@@ -32,11 +32,18 @@ export function MillScreen() {
   );
 }
 
+/** Try milling now, in a ready-made shop that isn't saved (opens ?demo=mill). */
+export function DemoLink() {
+  const g = useGame();
+  if (g.flags.demo) return null;
+  return <a className="btn" href="?demo=mill">Try it in the demo shop</a>;
+}
+
 function NoMill() {
   return (
     <div className="panel"><header><h2>No mill yet</h2></header><div className="body stack">
       <p className="small">There’s a small vertical mill for sale in the Market — worn, out of a school workshop. Until then, the vertical slide on the lathe mills short parts: keyways, flats, cross-holes.</p>
-      <button className="btn" onClick={() => setUI({ screen: 'market' })}>Market</button>
+      <div className="row tight"><button className="btn" onClick={() => setUI({ screen: 'market' })}>Market</button><DemoLink /></div>
     </div></div>
   );
 }
@@ -46,7 +53,7 @@ function VSlide() {
   if (!g.hasVSlide) return (
     <div className="panel"><header><h2>Milling on the lathe</h2></header><div className="body stack">
       <p className="small">A vertical slide bolts to the cross-slide in place of the top slide. The end mill goes in the chuck, the work in a little vise on the slide: the cross-slide moves it along, the slide’s own screw raises it, and the carriage feeds it into the cutter. Short parts only, and the slide gives under a heavy cut.</p>
-      <button className="btn" onClick={() => setUI({ screen: 'market' })}>Market: the vertical slide</button>
+      <div className="row tight"><button className="btn" onClick={() => setUI({ screen: 'market' })}>Market: the vertical slide</button><DemoLink /></div>
     </div></div>
   );
   if (!g.mills?.vslide) return (
@@ -61,7 +68,7 @@ function VSlide() {
 function Station({ kind }: { kind: MillKind }) {
   const g = useGame();
   const s = g.mills?.[kind];
-  if (!s) return <p className="muted">Setting up…</p>;
+  if (!s) return <button className="btn primary" onClick={() => act((d) => { if (kind === 'mill') M.ensureMill(d); })}>Go to the mill</button>;
   return (
     <>
       <SetupCard kind={kind} />

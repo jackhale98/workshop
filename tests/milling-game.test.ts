@@ -116,3 +116,17 @@ describe('milling in the shop', () => {
     expect(r.checks.filter((c) => c.label.startsWith('Keyway')).every((c) => c.ok)).toBe(true);
   });
 });
+
+describe('the milling demo shop', () => {
+  it('has the kit, the parts and the jobs, and each part fits where its job says', async () => {
+    const { millDemo } = await import('../src/game/demo');
+    const g = millDemo();
+    expect(g.hasVSlide && g.hasMill && g.kit?.includes('endmills')).toBe(true);
+    expect(g.mills?.mill).toBeTruthy();
+    expect(g.jobs.filter((j) => j.status === 'active').length).toBe(4);
+    expect(M.mountVSlide(g)).toBeNull();
+    expect(M.clampPart(g, 'vslide', 'demo-shaft-60', false)).toBeNull();
+    expect(M.clampPart(g, 'mill', 'demo-shaft-140', false)).toBeNull();
+    for (const j of g.jobs) expect(jobReach(g, j).ever).not.toBe('no');
+  });
+});

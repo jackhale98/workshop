@@ -40,3 +40,20 @@ test('milling: the vertical slide on the lathe, a cutter, touch off and a cut; t
   await expect(page.getByText(/Last reading: [+-]\d/).first()).toBeVisible();
   await page.screenshot({ path: info.outputPath('mill-restore.png'), fullPage: true });
 });
+
+test('the milling demo opens by link, isn’t saved, and leaves the career alone', async ({ page, errors }) => {
+  void errors;
+  await fresh(page);
+  await page.goto('./?demo=mill');
+  await expect(page.getByRole('status').filter({ hasText: 'Demo shop' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Milling', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Bolt the vertical slide on/ }).click();
+  await page.getByLabel('Part to clamp').selectOption({ label: 'Shaft Ø20 × 60 (for the keyway) · 60 long' });
+  await page.getByRole('button', { name: /Clamp it in the vise/ }).click();
+  await page.waitForTimeout(1200);
+  // back to the real shop: still the fresh career, with nothing from the demo in it
+  await page.getByRole('button', { name: 'Back to my shop' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Demo shop' })).toHaveCount(0);
+  await page.locator('nav button', { hasText: 'Mill' }).click();
+  await expect(page.getByRole('link', { name: 'Try it in the demo shop' })).toBeVisible();
+});
