@@ -17,6 +17,7 @@ import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, type CustomerId, type Job, type PartReport } from './jobs';
 import { generateJob } from './jobgen';
+import { rollVariant } from './variant';
 import { jobReach } from './reach';
 import {
   carryOnPlate, checkBlank, checkRing, depthNow, drillHole as drillPlateAt, finishGear, gearSize, meshTest, newGearProject, ROUTES, roughCutter,
@@ -87,11 +88,23 @@ export interface GameState {
   readings: Reading[];
   log: { day: number; minute: number; text: string }[];
   capability: { bestTol: number; delivered: number; latheParts: number };
+  /** this run's market (game/variant): item prices and the cost of bar; absent on older saves → catalogue */
+  prices?: Record<string, number>;
+  metal?: number;
+  /** this run's lathe: the worst part and the kindest, as rolled */
+  variant?: { worst: string; kindest: string };
   rng: RngState;
   stats: { scrap: number; jobsDone: number; earned: number };
 }
 
-export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
+/**
+ * A new career. `varied`: roll this run's lathe and market from the seed (game/variant) — the default for a new
+ * career with no seed given; a fixed seed alone gives the classic Southfield (tests, tutorials).
+ */
+export function newGame(seed?: string, opts: { varied?: boolean } = {}): GameState {
+  const varied = opts.varied ?? seed === undefined;
+  seed ??= `ws-${Date.now().toString(36)}`;
+  const v = varied ? rollVariant(seed) : null;
   const g: GameState = {
     version: SAVE_VERSION, seed, day: 1, minute: 0, cash: 250,
     stock: [
@@ -104,15 +117,17 @@ export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
     tools: ['hss-rh', 'parting', 'hss-boring', 'hss-thread60'],
     instruments: ['rule', 'calipers'],
     hasTap: false, hasOil: true,
-    lathe: { owned: true, seized: true, sim: initLathe(seed), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
+    lathe: { owned: true, seized: true, sim: initLathe(seed, v?.cond), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
     jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0 },
     tooling: newTooling(),
     flags: { tutStep: 0 }, binderSeen: [], notes: [], listings: [], readings: [], log: [],
     capability: { bestTol: 0.2, delivered: 0, latheParts: 0 },
     rng: makeRng(seed),
     stats: { scrap: 0, jobsDone: 0, earned: 0 },
+    ...(v ? { prices: v.prices, metal: v.metal, variant: { worst: v.worst, kindest: v.kindest } } : {}),
   };
   note(g, 'The previous owner', 'Welcome note in the binder. Read it when you have a minute.', 'welcome');
+  for (const [from, text] of v?.notes ?? []) note(g, from, text);
   note(g, 'Binder p.30', 'The Southfield hasn’t run since I left. Old lathes seize from dried oil and rust, not from anything broken. Clean the ways and screws, oil everything, and work it free a little at a time.', 'seized');
   g.jobs.push(keyJob('hingepin', 1));
   log(g, 'Took over the workshop. The old Southfield lathe in the corner is seized, and Mrs. Okafor is at the door with a rusted hinge pin.');
@@ -297,10 +312,19 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
 
 /* ---------------- shop / market ---------------- */
 
+/** What a market item costs in this run. */
+export const itemPrice = (g: GameState, id: string) => g.prices?.[id] ?? SHOP_ITEMS.find((s) => s.id === id)?.price ?? 0;
+/** What a bar from the catalogue costs in this run. */
+export function stockPrice(g: GameState, idx: number) {
+  const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' };
+  const p = priceOfStock(c.materialId, c.dia, c.length, c.shape ?? 'round');
+  return Math.max(1, Math.round(p * (g.metal ?? 1) * 10) / 10);
+}
+
 export function buyStock(g: GameState, idx: number): string | null {
   const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' };
   const shape = c.shape ?? 'round';
-  const price = priceOfStock(c.materialId, c.dia, c.length, shape);
+  const price = stockPrice(g, idx);
   if (g.cash < price) return 'Not enough cash.';
   g.cash -= price;
   const m = material(c.materialId);
@@ -312,7 +336,8 @@ export function buyStock(g: GameState, idx: number): string | null {
 
 export function buyItem(g: GameState, id: string): string | null {
   const it = SHOP_ITEMS.find((s) => s.id === id); if (!it) return 'Unknown item';
-  if (g.cash < it.price) return 'Not enough cash.';
+  const price = itemPrice(g, id);
+  if (g.cash < price) return 'Not enough cash.';
   if (it.kind === 'instrument') { if (g.instruments.includes(id)) return 'Already owned.'; g.instruments.push(id); }
   if (it.kind === 'tool') { if (g.tools.includes(id)) return 'Already owned.'; g.tools.push(id); if (g.lathe.sim) g.lathe.sim.wear[id] = 0; }
   if (it.kind === 'tap') { if (g.hasTap) return 'Already owned.'; g.hasTap = true; }
@@ -323,8 +348,8 @@ export function buyItem(g: GameState, id: string): string | null {
     storyCheck(g);
     note(g, 'Margin note, binder p.40', 'A four-jaw: every jaw on its own screw. Centre work to a tenth of a thou — or put it off-centre on purpose. Indicator on the work, turn the chuck by hand, find the high jaw, tighten it half the difference. Same for the other pair. Again until the needle stops moving.', 'four-jaw');
   }
-  g.cash -= it.price;
-  log(g, `Bought ${it.label} for ${it.price} ¤.`);
+  g.cash -= price;
+  log(g, `Bought ${it.label} for ${price} ¤.`);
   return null;
 }
 

@@ -33,7 +33,7 @@ export function Market() {
             <tbody>
               {G.STOCK_CATALOG.map((c, i) => {
                 const shape = (c as { shape?: 'square' }).shape ?? 'round';
-                const p = G.priceOfStock(c.materialId, c.dia, c.length, shape);
+                const p = G.stockPrice(g, i);
                 return (
                   <tr key={i}>
                     <td>{material(c.materialId).name}</td>
@@ -56,8 +56,8 @@ export function Market() {
             return (
               <div className="list-item" key={it.id}>
                 <div className="grow">{it.label}</div>
-                <span className="mono">{it.price} ¤</span>
-                <button className="btn sm" disabled={owned || g.cash < it.price} onClick={() => { act((d) => G.buyItem(d, it.id)); if (it.kind === 'fourjaw') void ensureGeom(); }}>{owned ? 'Owned' : 'Buy'}</button>
+                <span className="mono">{G.itemPrice(g, it.id)} ¤</span>
+                <button className="btn sm" disabled={owned || g.cash < G.itemPrice(g, it.id)} onClick={() => { act((d) => G.buyItem(d, it.id)); if (it.kind === 'fourjaw') void ensureGeom(); }}>{owned ? 'Owned' : 'Buy'}</button>
               </div>
             );
           })}

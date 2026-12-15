@@ -178,8 +178,9 @@ export function loadGame(g: GameState) {
   if (needsGeom(g)) void ensureGeom().then(() => afterGeom());
 }
 
-export function newCareer() {
-  loadGame(G.newGame());
+/** A new career: a lathe and market of its own, rolled from a new seed — or from a seed you were given. */
+export function newCareer(seed?: string) {
+  loadGame(G.newGame(seed?.trim() || undefined, { varied: true }));
 }
 
 export async function exportSave(): Promise<Blob> { return exportBlob(envelope(root.game)); }

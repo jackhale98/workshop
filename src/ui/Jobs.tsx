@@ -127,7 +127,7 @@ function ReachPanel({ job }: { job: Job }) {
           {r.ways.slice(0, 4).map((w, k) => {
             const after = w.steps.length === 1 && w.steps[0].after === 'tail-stud' && !g.lathe.tailLocked;
             const go = GO[w.steps[w.steps.length - 1].where];
-            const price = w.steps.reduce((a, u) => a + (u.price ?? 0), 0);
+            const price = w.steps.reduce((a, u) => a + (u.where === 'market' ? G.itemPrice(g, u.id) : 0), 0);
             return (
               <div className="list-item" key={k}>
                 <div className="grow">

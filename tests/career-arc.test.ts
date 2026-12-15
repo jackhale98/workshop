@@ -29,8 +29,8 @@ function idealPart(g: G.GameState, job: Job, k = 0): string {
 
 interface Tick { day: number; cash: number; event: string }
 
-function play(seed: string) {
-  const g = G.newGame(seed);
+function play(seed: string, varied = false) {
+  const g = G.newGame(seed, { varied });
   const trail: Tick[] = [];
   const mark = (event: string) => trail.push({ day: g.day, cash: Math.round(g.cash), event });
   const minCash = () => Math.min(...trail.map((t) => t.cash));
@@ -183,4 +183,14 @@ describe('the first arc, start to the 127 gear', () => {
       expect(g.hasFourJaw).toBe(true);
     }
   });
+
+  it('plays through on lathes worn in other ways, with other market prices', () => {
+    for (const seed of ['run-1', 'run-2', 'run-3', 'run-4', 'run-5']) {
+      const { g, minCash } = play(seed, true);
+      console.log(`${seed}: worst ${g.variant!.worst}, kindest ${g.variant!.kindest} · day ${g.day} · low ${minCash} ¤`);
+      expect(minCash).toBeGreaterThanOrEqual(G.RENT);
+      expect(g.day).toBeLessThanOrEqual(30);
+      expect(g.lathe.sim!.cond.metricTrain).toBe('127');
+    }
+  }, 300_000);
 });

@@ -11,6 +11,7 @@ export function Ledger() {
   const g = useGame();
   const fileRef = useRef<HTMLInputElement>(null);
   const [armed, setArmed] = useState(false);
+  const [seed, setSeed] = useState('');
   const delivered = g.jobs.filter((j) => j.result);
   const RATE = 20;
   const made = (Object.entries(g.tooling) as [ToolingId, ToolingState][]).filter(([, t]) => t.made);
@@ -98,7 +99,20 @@ export function Ledger() {
             try { await navigator.clipboard.writeText(JSON.stringify(envelopeOf())); toast('Save copied as text — paste it into a .json file to keep it.', 'good'); }
             catch { toast('Clipboard not available here — use Export instead.', 'warn'); }
           }}>Copy save as text</button>
-          <button className="btn danger" onClick={() => { if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 3000); return; } setArmed(false); newCareer(); }}>{armed ? 'Tap again: start over' : 'New career'}</button>
+        </div>
+      </div>
+      <div className="panel">
+        <header><h2>Career</h2><span className="grow" /><span className="mono small">seed {g.seed}</span></header>
+        <div className="body stack">
+          <p className="small muted" style={{ margin: 0 }}>
+            Every career inherits its own Southfield — worn in its own way — and its own market prices.
+            {g.variant ? ` This one: ${g.variant.worst} is the worst of it; ${g.variant.kindest} is in decent shape.` : ''}
+            {' '}Give a friend the seed and they get the same shop.
+          </p>
+          <div className="row">
+            <input className="mono" aria-label="Seed" placeholder="seed (blank: a new one)" value={seed} onChange={(e) => setSeed(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+            <button className="btn danger" onClick={() => { if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 3000); return; } setArmed(false); newCareer(seed); setSeed(''); }}>{armed ? 'Tap again: start over' : 'New career'}</button>
+          </div>
         </div>
       </div>
     </div>

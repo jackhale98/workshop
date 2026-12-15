@@ -29,3 +29,20 @@ test('the job board: offers say whether the shop can do them, and what would cha
   if (await panel.locator('.tag.bad, .tag.warn').count()) await expect(panel).toContainText('Ways up');
   await page.screenshot({ path: info.outputPath('board.png'), fullPage: true });
 });
+
+test('a new career from a seed: the same shop every time', async ({ page, errors }) => {
+  void errors;
+  await fresh(page);
+  const start = async () => {
+    await page.locator('nav button', { hasText: 'Paperwork' }).click();
+    await page.getByLabel('Seed').fill('friday-lathe');
+    await page.getByRole('button', { name: 'New career' }).click();
+    await page.getByRole('button', { name: 'Tap again: start over' }).click();
+    await page.locator('nav button', { hasText: 'Paperwork' }).click();
+    await expect(page.getByText('seed friday-lathe').first()).toBeVisible();
+    return page.locator('.panel', { hasText: 'Career' }).innerText();
+  };
+  const a = await start();
+  expect(a).toMatch(/is the worst of it/);
+  expect(await start()).toBe(a);
+});
