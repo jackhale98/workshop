@@ -43,7 +43,7 @@ function backlashDemo(root: HTMLElement) {
   const x0 = -SLACK;
   let lastMove = 0, moving: 'slide' | 'dead' | null = null;
 
-  const py = (div: number) => Math.max(-56, Math.min(4, -36 + div * 0.8));
+  const py = (div: number) => Math.max(-32, Math.min(4, -20 + div * 0.6));
   function render() {
     dial.setAttribute('transform', `rotate(${theta * 3.6})`);
     tool.setAttribute('transform', `translate(0 ${py(x - x0)})`);
@@ -54,7 +54,7 @@ function backlashDemo(root: HTMLElement) {
     dTool.textContent = `${((x - x0) * MM_PER_DIV).toFixed(3)} mm`;
     wheel.setAttribute('aria-valuetext', `${shown} divisions, tool moved ${((x - x0) * MM_PER_DIV).toFixed(2)} mm`);
     state.classList.toggle('warn', moving === 'dead');
-    state.textContent = moving === 'dead' ? 'dial turning, slide not' : moving === 'slide' ? (theta > (x - x0) - 0.01 ? 'slide moving in' : 'slide moving out') : 'wind it in';
+    state.textContent = moving === 'dead' ? 'tool not moving' : moving === 'slide' ? (theta > (x - x0) - 0.01 ? 'moving in' : 'moving out') : 'wind it in';
   }
   function turn(d: number) {
     const before = x;
@@ -120,7 +120,7 @@ function dialDemo(root: HTMLElement) {
 
   const render = () => {
     face.setAttribute('transform', `rotate(${(-D / TEETH) * 360})`);
-    state.textContent = closed ? 'half-nut closed · carriage moving' : spinning ? (closingAt !== null ? 'closing…' : 'leadscrew turning') : 'leadscrew stopped';
+    state.textContent = closed ? 'nut closed' : spinning ? (closingAt !== null ? 'closing…' : 'turning') : 'stopped';
   };
   const lineName = (t: number) => {
     const m = ((t % TEETH) + TEETH) % TEETH;
@@ -145,20 +145,20 @@ function dialDemo(root: HTMLElement) {
     if (at.kind === 'numbered') {
       good++;
       result.classList.add('good');
-      result.textContent = `Caught on line ${at.n}. The tool follows the groove from the last pass. (${good} of ${tries} so far.)`;
+      result.textContent = `Line ${at.n}. The tool follows last pass’s groove. (${good} of ${tries})`;
     } else if (at.kind === 'half') {
       result.classList.add('bad');
-      result.textContent = 'Caught on a half line. Fine for an even thread; on 13 TPI it puts the tool half a pitch over and splits the thread.';
+      result.textContent = 'A half line. On 13 TPI that splits the thread.';
     } else {
       result.classList.add('bad');
-      result.textContent = 'Caught between lines. The nut drops onto the next leadscrew tooth, wherever that is, and this pass starts a new groove beside the old one.';
+      result.textContent = 'Between lines. That pass cuts a new groove beside the old one.';
     }
-    nut.textContent = 'Open the half-nut';
+    nut.textContent = 'Open half-nut';
     render();
   }
   run.addEventListener('click', () => {
     spinning = !spinning;
-    run.textContent = spinning ? 'Stop the spindle' : 'Start the spindle';
+    run.textContent = spinning ? 'Stop spindle' : 'Start spindle';
     nut.disabled = !spinning;
     if (!spinning) closingAt = null;
     cancelAnimationFrame(raf);
@@ -167,9 +167,9 @@ function dialDemo(root: HTMLElement) {
   });
   nut.addEventListener('click', () => {
     if (closed) {
-      closed = false; nut.textContent = 'Close the half-nut';
+      closed = false; nut.textContent = 'Close half-nut';
       result.classList.remove('good', 'bad');
-      result.textContent = 'Wound back to the start. Watch for a numbered line coming up to the mark.';
+      result.textContent = 'Back to the start. Wait for a numbered line.';
       if (spinning) { last = performance.now(); raf = requestAnimationFrame(frame); }
       render();
       return;
