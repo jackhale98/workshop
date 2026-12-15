@@ -29,7 +29,7 @@ function setup(train: MetricTrain, seed: string): LatheState {
 
 /** Passes with the half-nut closed throughout: cut to 27 mm, stop, wind out, reverse back, stop, wind in, forward. */
 /** Long synchronous runs starve the test runner's heartbeat: give the event loop a turn between passes. */
-const breathe = () => new Promise((r) => setImmediate(r));
+const breathe = () => new Promise((r) => setTimeout(r, 0));
 
 async function metricPasses(st: LatheState, openNut = false) {
   st.thread.halfNut = 'closing';
