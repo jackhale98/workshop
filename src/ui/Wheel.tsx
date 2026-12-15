@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 /**
  * A continuous handwheel (D21). Grab anywhere on it and crank: every degree you turn goes straight
@@ -16,6 +16,25 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
     return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
   };
   const R = 56;
+  // Holding a wheel must never scroll the page. `touch-action: none` alone isn't honoured on SVG by
+  // every browser (iOS Safari), and when the browser starts a scroll it cancels the pointer and the
+  // wheel stops. So swallow the touch and mouse-wheel gestures here, with non-passive listeners.
+  const onTurnRef = useRef(onTurn);
+  onTurnRef.current = onTurn;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const stop = (e: Event) => { if (e.cancelable) e.preventDefault(); };
+    const wheel = (e: WheelEvent) => { e.preventDefault(); onTurnRef.current(e.deltaY > 0 ? 12 : -12); };
+    el.addEventListener('touchstart', stop, { passive: false });
+    el.addEventListener('touchmove', stop, { passive: false });
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', stop);
+      el.removeEventListener('touchmove', stop);
+      el.removeEventListener('wheel', wheel);
+    };
+  }, []);
   return (
     <div className="wheelbox" data-coach={coach} style={{ width: size + 8 }}>
       <svg ref={ref} className="wheel" viewBox="-62 -62 124 124" width={size} height={size}
@@ -30,7 +49,6 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
         }}
         onPointerUp={() => { last.current = null; }}
         onPointerCancel={() => { last.current = null; }}
-        onWheel={(e) => { onTurn(e.deltaY > 0 ? 12 : -12); }}
         role="slider" aria-label={label} aria-valuetext={reading} tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { onTurn(e.shiftKey ? 3.6 : 18); e.preventDefault(); }
