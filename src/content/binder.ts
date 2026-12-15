@@ -57,6 +57,11 @@ const entries: BinderEntry[] = [
     margin: 'Somebody knocked this tailstock over at some point. The witness lines on the base look level, but they’re no good to a tenth.', sources: [],
   },
   {
+    id: 'centres', title: 'Turning between centres',
+    body: 'Take the chuck off, put the catch plate on and a centre in the spindle. The work rides on two centres, one in each end, and a dog clamped on the left end drives it round. Whatever you turn this way runs true to the line through the two centre holes, so you can turn the work end for end and the second end comes out on the same axis as the first. A chuck can’t do that: every time it closes, the work lands somewhere new. The catch: you can’t turn under the dog, so do one end, swap it over, and do the other with a bit of shim under the dog to save the finish. Centre drill both ends in the chuck first, and get the tailstock lined up.',
+    margin: 'Grease the dead centre if you use one. The live centre in the drawer doesn’t need it.', sources: [],
+  },
+  {
     id: 'deflection', title: 'Stickout and deflection',
     body: 'Work held only in the chuck is a cantilever: the cutting force pushes it away from the tool, and the further from the jaws, the more it springs — it goes up with the cube of the length. The free end comes out oversize. Keep stickout short: past about three diameters it starts to show, past five you need support or very light cuts.',
     sources: ['Cooper & DeRuntz (2007), L/D and surface roughness', 'beam tables: δ = F·L³/(3EI)'],

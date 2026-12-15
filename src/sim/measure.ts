@@ -7,7 +7,7 @@ import type { Instrument } from '../content/schemas';
 import { hashString, makeRng, normal, type RngState } from '../core/rng';
 import { MM_PER_INCH } from '../core/units';
 import { sizeAtTemp } from './physics';
-import { idAt, odOverWindow, pitchDiameter, solidAt, idxFromEnd, type Workpiece } from './workpiece';
+import { idAt, odOverWindow, pitchDiameter, runoutAt, solidAt, idxFromEnd, type Workpiece } from './workpiece';
 
 /** Three-wire measurement of a 60° thread: M = PD + 3W − 0.86603·p (W = wire size). */
 export const WIRE_MM = 0.0444 * MM_PER_INCH;
@@ -69,8 +69,8 @@ export function trueValue(wp: Workpiece, target: MeasureTarget, contactHalfWidth
     case 'runout': {
       const i = idxFromEnd(wp, target.s);
       if (!solidAt(wp, i)) return 0;
-      // surfaces generated in this setup are concentric to the spindle; older ones carry the chuck pose
-      return wp.outer.setup[i] === wp.setup ? 0.004 : 2 * wp.chuckE;
+      // surfaces cut in this setting run true (to the spindle bearings); others swing about this axis
+      return Math.max(0.004, runoutAt(wp, i, wp.setup));
     }
   }
 }

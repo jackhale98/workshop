@@ -26,7 +26,7 @@ import {
 } from './physics';
 import {
   DZ, jawFace, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, faceAt, idxAt, massKg, partOff, solidAt,
-  stampID, stampOD, stampODShape, surfaceAreaM2, vShape, V_WINDOW, zAt, type StampStats, type Workpiece,
+  stampID, stampOD, stampODShape, surfaceAreaM2, vShape, V_WINDOW, zAt, poseOf, type StampStats, type Workpiece,
 } from './workpiece';
 import { MM_PER_INCH } from '../core/units';
 import type { Tool } from '../content/schemas';
@@ -417,6 +417,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
           else { wp.inner.r[i] = rr; wp.inner.ideal[i] = NaN; wp.inner.ra[i] = 3.2; wp.inner.pass[i] = -2; wp.inner.setup[i] = wp.setup; }
         }
       }
+      if (cd) wp.centreAt = { ...(wp.centreAt ?? {}), end: poseOf(wp, wp.setup) };
       const vcd = cuttingSpeed(rpm, drill.dia);
       const kcd = specificCuttingForce(m, Math.max(fq / 2, 0.005), 20, 0);
       drillP = (kcd * (drill.dia / 2) * (fq / 2) * vcd) / 60;
@@ -667,8 +668,8 @@ export function indicatorRadius(st: LatheState, z: number, chuckDeg: number): nu
     const s = Math.sin(theta - phi), c = Math.cos(theta - phi);
     return e * c + Math.sqrt(Math.max(R * R - e * e * s * s, 0));
   }
-  // three-jaw: the runout of an earlier surface, at an angle fixed by the chucking
+  // three-jaw or centres: a surface cut in another setting swings about this one's axis
   const R = wp.outer.r[i];
-  const older = wp.outer.setup[i] !== wp.setup;
-  return R + (older ? wp.chuckE * Math.cos(theta - 1.1) : 0);
+  const a = poseOf(wp, wp.outer.setup[i]), c = poseOf(wp, wp.setup);
+  return R + (a[0] - c[0]) * Math.cos(theta) + (a[1] - c[1]) * Math.sin(theta);
 }

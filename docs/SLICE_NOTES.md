@@ -34,6 +34,14 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0p. Between centres, and where each setting's axis was
+
+- **Poses.** Every setting a part is held in now records where its axis of rotation sat, in the part's own frame (`wp.poses[setup]`). A three-jaw puts the axis on whatever surface it grips, off by its runout in a random direction; the four-jaw puts it where the jaws were dialled; a pulled-out bar starts from the raw bar. Flipping a part mirrors the poses; parting gives the piece the end's record. Runout between two surfaces is twice the distance between their settings' axes — the indicator reading in the lathe and the new **TIR** inspection feature both use it.
+- **Centre holes remember the axis** they were drilled on (`wp.centreAt`). Between centres the part turns about the line through them, so every mounting between centres lands on the same axis: turned end for end, the second end comes out true to the first.
+- **Between centres.** Setup → *Centres* (10 min: chuck off, catch plate and spindle centre on). Only parts with a centre hole in each end go on; a dog takes the left 14 mm (or a fifth of a short part), and the tool can't go there (collision, and the feed knocks off short of it). The spindle won't start until the tailstock centre is in. The work is a pinned–pinned beam (∫m²/EI by the same prefix sums), the tailstock's set-over still tapers it, and parting is impossible (centre in).
+- **The magneto shaft** (Lindqvist, after the axle): 120 long, Ø15 body, Ø10 journals 18 long at each end, journal A to run within 0.02 TIR of journal B in V-blocks. Between centres it comes out at the noise floor (0.004); done in the three-jaw, turned round on the body, it's 0.04–0.08 and fails. A dialled-in four-jaw also passes — a fair alternative. Job drawings now draw stepped parts and the runout callout.
+- Tests: `tests/centres.test.ts` (loading rules, beam, the shaft both ways).
+
 ## 0o. The tailstock centre, and R4 (lining the tailstock up)
 
 - **Centre drilling.** A No. 2 centre drill is in the drill rack (1.98 pilot × 2.4, then a 60° countersink out to the 4.76 body). Fed with the quill like any drill; it leaves a countersink. `centreHole(wp)` finds one by shape at either end: an opening between Ø1.8 and Ø12 that narrows going in (a plain drilled hole doesn't count). Because it's geometry, it survives pulling the bar out, flipping and parting without bookkeeping.

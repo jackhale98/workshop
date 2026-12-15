@@ -112,9 +112,16 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
       <defs>
         <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#1b1d21" strokeWidth=".6" strokeOpacity=".35" /></pattern>
       </defs>
+      {sim.chuckKind === 'centres' ? <>
+        {/* catch plate, the spindle centre's point in the left end, and the dog clamped on it */}
+        <rect x={X(-40)} y={Y(R + 30)} width={X(-26) - X(-40)} height={(R + 30) * s * 2} fill="#d6d1c4" stroke="#1b1d21" />
+        <path d={`M${X(-26)},${Y(6)} L${X(-10.4)},${Y(6)} L${X(1)},${Y(0)} L${X(-10.4)},${Y(-6)} L${X(-26)},${Y(-6)} Z`} fill="#4a4d52" fillOpacity=".55" stroke="#1b1d21" />
+        {wpLive && sim.dog && <rect x={X(0)} y={Y(sim.dog.r)} width={X(sim.dog.z) - X(0)} height={(sim.dog.r - gripR) * s} fill="#3d4045" fillOpacity=".7" stroke="#1b1d21" />}
+      </> : <>
       {/* chuck: body behind the jaws, jaws gripping up to the jaw face */}
       <rect x={X(jz - 60)} y={Y(R + 30)} width={(X(jz - 18) - X(jz - 60))} height={(R + 30) * s * 2} fill="#d6d1c4" stroke="#1b1d21" />
-      {wpLive && <>
+      </>}
+      {wpLive && sim.chuckKind !== 'centres' && <>
         <rect x={X(jz - 18)} y={Y(gripR + 9)} width={X(jz) - X(jz - 18)} height={9 * s} fill="#b9b3a3" stroke="#1b1d21" />
         <rect x={X(jz - 18)} y={Y(-gripR)} width={X(jz) - X(jz - 18)} height={9 * s} fill="#b9b3a3" stroke="#1b1d21" />
       </>}

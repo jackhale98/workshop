@@ -63,6 +63,30 @@ export interface Workpiece {
   geom?: PartGeom;
   /** this radius map is turned end for end relative to the history's frame */
   geomFlip?: boolean;
+  /**
+   * Where each setting's axis of rotation sat, in the part's own frame (x, y mm), keyed by setup id.
+   * Surfaces cut in different settings run out against each other by twice the distance between their
+   * axes. Missing = the raw bar's axis (0, 0).
+   */
+  poses?: Record<string, [number, number]>;
+  /** where the axis was when each end's centre hole was drilled (the centres put the work back on it) */
+  centreAt?: { start?: [number, number]; end?: [number, number] };
+}
+
+/** The axis a setting turned about, in the part's frame. */
+export const poseOf = (wp: Workpiece, setup: number): [number, number] => wp.poses?.[setup] ?? [0, 0];
+export function setPose(wp: Workpiece, setup: number, p: [number, number]) {
+  wp.poses = { ...(wp.poses ?? {}), [setup]: p };
+}
+/** The pose of the surface gripped over [z0, z1] (the setting that cut the middle of it). */
+export function gripPose(wp: Workpiece, z0: number, z1: number): [number, number] {
+  const i = Math.max(0, Math.min(wp.n - 1, idxAt((z0 + z1) / 2)));
+  return poseOf(wp, wp.outer.setup[i]);
+}
+/** Total indicated runout of the outside at sample i, turning about the axis of `setup`. */
+export function runoutAt(wp: Workpiece, i: number, setup: number): number {
+  const a = poseOf(wp, wp.outer.setup[i]), b = poseOf(wp, setup);
+  return 2 * Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
 export interface ThreadRec { tpi: number; phase: number; phaseValid: boolean; crossed: boolean; passes: number }
@@ -104,6 +128,10 @@ export function flipWp(wp: Workpiece): Workpiece {
   }
   if (w.thread) w.thread.phaseValid = false;
   if (w.geom) w.geomFlip = !w.geomFlip;
+  // turned end for end about a vertical line: the part's frame mirrors in y
+  const my = (p?: [number, number]): [number, number] | undefined => (p ? [p[0], -p[1]] : undefined);
+  if (w.poses) w.poses = Object.fromEntries(Object.entries(w.poses).map(([k, p]) => [k, my(p)!]));
+  if (w.centreAt) w.centreAt = { start: my(w.centreAt.end), end: my(w.centreAt.start) };
   const end = w.endFace;
   w.endFace = w.startFace ?? { ra: 3.2, pass: -3, label: 'parted' };
   w.startFace = end;
@@ -161,7 +189,10 @@ export function cloneWp(wp: Workpiece): Workpiece {
     setup: s.setup.slice(), skin: s.skin.slice(), skinFactor: s.skinFactor.slice(),
     contrib: Object.fromEntries(ERROR_SOURCES.map((k) => [k, s.contrib[k].slice()])) as Record<ErrSource, number[]>,
   });
-  return { ...wp, outer: cs(wp.outer), inner: cs(wp.inner), endFace: { ...wp.endFace }, startFace: wp.startFace ? { ...wp.startFace } : undefined, thread: wp.thread ? { ...wp.thread } : undefined };
+  return {
+    ...wp, outer: cs(wp.outer), inner: cs(wp.inner), endFace: { ...wp.endFace }, startFace: wp.startFace ? { ...wp.startFace } : undefined, thread: wp.thread ? { ...wp.thread } : undefined,
+    poses: wp.poses ? { ...wp.poses } : undefined, centreAt: wp.centreAt ? { ...wp.centreAt } : undefined,
+  };
 }
 
 /** Tool-shape offset from the tip at axial distance dzp ahead of the tip (nose arc then trailing edge). */
@@ -319,6 +350,9 @@ export function partOff(wp: Workpiece, zLeft: number, width: number, id: string)
   piece.jawZ = 0;
   piece.startFace = { ra: 3.2, pass: -3, label: 'parted' };
   piece.origin = undefined;
+  // the piece takes the end (and its centre hole); the stock gets a new, plain end
+  piece.centreAt = wp.centreAt?.end ? { end: wp.centreAt.end } : undefined;
+  if (wp.centreAt) wp.centreAt = { start: wp.centreAt.start };
   // stock side: the next length hasn't been pulled out yet
   wp.pulledBy = undefined;
   faceAt(wp, zLeft, { ra: 3.2, pass: -3, label: 'parted' });

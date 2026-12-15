@@ -147,7 +147,7 @@ function Scene3D() {
     const gripR = f ? (f.base.outer.r[Math.max(0, Math.floor((f.base.jawZ ?? 0) / 0.05) - 1)] || f.base.stockDia / 2) : 0;
     sceneRef.current?.update({
       wp: sim.wp, toolZ: toolZ(sim), toolX: toolX(sim), toolKind: tool(sim).kind, spindleOn: sim.spindleOn, rpm: sim.rpm,
-      solid: solidRef.current.solid, chuckKind: sim.chuckKind, four: f ? { ex: f.ex, ey: f.ey, gripR } : null,
+      solid: solidRef.current.solid, chuckKind: sim.chuckKind, four: f ? { ex: f.ex, ey: f.ey, gripR } : null, dog: sim.dog ?? null,
       tail: { tip: sim.tail.tip, centre: !!sim.tail.centre, drillDia: sim.tail.drill?.dia ?? null },
     });
     return () => { if (timer) clearTimeout(timer); };
@@ -164,21 +164,27 @@ function SetupTab() {
   const [stick, setStick] = useState(40);
   const [flip, setFlip] = useState(true);
   const [grip, setGrip] = useState(12);
-  const chosen = round.find((s) => s.id === pick);
-  const part = pick.startsWith('part:') ? g.parts.find((p) => `part:${p.id}` === pick) : undefined;
+  // between centres only parts (with centre holes) go on
+  const pk = sim.chuckKind === 'centres' && !pick.startsWith('part:') && g.parts[0] ? `part:${g.parts[0].id}` : pick;
+  const chosen = sim.chuckKind === 'centres' ? undefined : round.find((s) => s.id === pk);
+  const part = pk.startsWith('part:') ? g.parts.find((p) => `part:${p.id}` === pk) : undefined;
   const od = wp ? maxOD(wp) : chosen?.dia ?? 25;
   const m = wp ? material(wp.materialId) : chosen ? material(chosen.materialId) : null;
   const rec = m ? spindleRpm((m.hssSpeed[0] + m.hssSpeed[1]) / 2 * (TOOLS[sim.toolId].toolMaterial === 'carbide' ? 2.5 : 1), od) : null;
   return (
     <div className="stack">
-      <h3 className="label">Workholding — {sim.chuckKind === 'four' ? 'four-jaw' : 'three-jaw'} chuck</h3>
-      {g.hasFourJaw && !wp && (
+      <h3 className="label">Workholding — {sim.chuckKind === 'four' ? 'four-jaw chuck' : sim.chuckKind === 'centres' ? 'between centres' : 'three-jaw chuck'}</h3>
+      {!wp && !g.lathe.seized && (
         <div className="seg" aria-label="Which chuck">
           <button className={sim.chuckKind === 'three' ? 'on' : ''} onClick={() => act((d) => G.mountChuck(d, 'three'))}>Three-jaw</button>
-          <button className={sim.chuckKind === 'four' ? 'on' : ''} onClick={() => { act((d) => G.mountChuck(d, 'four')); void ensureGeom(); }}>Four-jaw (15 min)</button>
+          {g.hasFourJaw && <button className={sim.chuckKind === 'four' ? 'on' : ''} onClick={() => { act((d) => G.mountChuck(d, 'four')); void ensureGeom(); }}>Four-jaw (15 min)</button>}
+          <button className={sim.chuckKind === 'centres' ? 'on' : ''} onClick={() => act((d) => G.mountChuck(d, 'centres'))}>Centres (10 min)</button>
         </div>
       )}
-      {wp ? (
+      {wp && sim.chuckKind === 'centres' ? (
+        <div className="row"><span className="grow small">Between centres: {wp.origin ? `${wp.origin.label} — ` : ''}{material(wp.materialId).name}, {wp.zEnd.toFixed(1)} long, the dog on the left end. {sim.tail.centre?.seated ? '' : <b className="warn">Bring the tailstock centre up before you start.</b>}</span>
+          <button className="btn" onClick={() => act((d) => G.unchuck(d))}>Take it out</button></div>
+      ) : wp ? (
         <div className="row"><span className="grow small">Chucked: {wp.origin ? `${wp.origin.label} — ` : ''}{material(wp.materialId).name}, {sim.four?.base.geom?.profile ? `□${sim.four.base.stockDia.toFixed(1)} square` : `Ø${(sim.four?.offAxis ? maxOD(sim.four.base) : maxOD(wp)).toFixed(2)}`}{sim.four?.offAxis ? ' (swinging off-centre)' : ''}, {(wp.zEnd - (wp.jawZ ?? 0)).toFixed(1)} mm out of the jaws.</span>
           <button className="btn" onClick={() => act((d) => G.unchuck(d))}>Unchuck</button></div>
       ) : null}
@@ -186,8 +192,9 @@ function SetupTab() {
       {wp && sim.four && <FourJawPanel />}
       {wp ? null : (
         <div className="stack">
-          <select value={pick} onChange={(e) => setPick(e.target.value)} style={{ width: '100%' }} aria-label="What to chuck">
-            <optgroup label="Stock">{round.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
+          {sim.chuckKind === 'centres' && g.parts.length === 0 && <p className="small muted">Nothing in the parts tray. Cut a part to length in a chuck and centre drill both ends first.</p>}
+          <select value={pk} onChange={(e) => setPick(e.target.value)} style={{ width: '100%' }} aria-label="What to chuck">
+            {sim.chuckKind !== 'centres' && <optgroup label="Stock">{round.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>}
             {g.parts.length > 0 && <optgroup label="Parts tray (second operation)">{g.parts.map((p) => <option key={p.id} value={`part:${p.id}`}>{p.label}</option>)}</optgroup>}
           </select>
           {chosen && <div className="row"><span className="label">Stickout</span><input type="range" min={8} max={Math.min(MAX_OUT_SUPPORTED, chosen.length - 8)} value={Math.min(stick, chosen.length - 8)} onChange={(e) => setStick(+e.target.value)} style={{ flex: 1 }} /><span className="mono">{Math.min(stick, chosen.length - 8)} mm</span></div>}
@@ -195,15 +202,17 @@ function SetupTab() {
           {part && <>
             <div className="row"><span className="label">End out</span>
               <div className="seg"><button className={!flip ? 'on' : ''} onClick={() => setFlip(false)}>As it came off</button><button className={flip ? 'on' : ''} onClick={() => setFlip(true)}>Turned round (parted end out)</button></div></div>
+            {sim.chuckKind === 'centres' ? <p className="small muted">It rides on its two centre holes and comes back to the same axis every time. The dog goes on the left end: you can’t turn under it.</p> : <>
             <div className="row"><span className="label">In the jaws</span><input type="range" min={5} max={Math.max(5, Math.floor(part.wp.zEnd - 3))} value={Math.min(grip, Math.floor(part.wp.zEnd - 3))} onChange={(e) => setGrip(+e.target.value)} style={{ flex: 1 }} /><span className="mono">{Math.min(grip, Math.floor(part.wp.zEnd - 3))} mm</span></div>
             <p className="small muted">Grip it on a finished diameter and it carries the chuck’s runout (≈{(sim.cond.chuckTir).toFixed(2)} mm TIR) — check it with the DTI. A soft collar or a bit of shim protects the finish.</p>
+            </>}
           </>}
           <button className="btn primary" data-coach="btn:chuck" disabled={!chosen && !part} onClick={() => {
             const e = part
               ? act((d) => G.chuckPart(d, part.id, flip, Math.min(grip, part.wp.zEnd - 3)))
-              : act((d) => G.chuckStock(d, pick, Math.min(stick, (chosen?.length ?? 60) - 8)));
+              : act((d) => G.chuckStock(d, pk, Math.min(stick, (chosen?.length ?? 60) - 8)));
             if (!e) setUI({ latheTab: 'machine' });
-          }}>Chuck it (1 min)</button>
+          }}>{sim.chuckKind === 'centres' ? 'Put it between centres (3 min)' : 'Chuck it (1 min)'}</button>
         </div>
       )}
       <h3 className="label">Tailstock drill chuck</h3>

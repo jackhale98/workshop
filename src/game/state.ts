@@ -229,6 +229,11 @@ function storyCheck(g: GameState) {
     note(g, 'Millbrook Makerspace', 'Another one for the big printer: a long, thin axle. 150 mm of 12 mm shaft that has to be the same size end to end.');
     note(g, 'Margin note, binder p.34', 'Long and thin: hold the end with the tailstock centre, or it springs away and comes out fat in the middle of nowhere. And if you hold it with the centre, the tailstock had better be on the spindle’s axis — this one isn’t.', 'tailstock');
   }
+  if (done('axle') && !g.jobs.some((j) => j.key === 'shaft')) {
+    g.jobs.push(keyJob('shaft', g.day));
+    note(g, 'H. Lindqvist Restorations', 'Your axle went down well at the makerspace. I’ve a shaft for you: two journals that have to run true to each other. Turn it end for end in a chuck and you’ll be chasing your tail.');
+    note(g, 'Margin note, binder p.35', 'Two diameters that must run true, with the work turned end for end? Put it between centres. It goes back on the same two holes every time, so the second end comes out on the same axis as the first.', 'centres');
+  }
   if (g.capability.bestTol <= 0.05 && g.capability.latheParts > 0 && !g.jobs.some((j) => j.key === 'bushing')) {
     g.jobs.push(keyJob('bushing', g.day));
     note(g, 'Spoke & Chain bikes', 'I mentioned your spacers to Lindqvist, the bike restorer. Expect a call.');
@@ -276,7 +281,7 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
     g.parts = g.parts.filter((p) => !itemIds.includes(p.id));
     g.capability.latheParts += itemIds.length;
     if (res.reports.every((r) => r.ok)) {
-      const tightest = Math.min(...j.features.filter((f) => f.kind !== 'length').map((f) => Math.max(f.plus, f.minus)));
+      const tightest = Math.min(...j.features.map((f) => (f.kind === 'length' ? Infinity : f.kind === 'tir' ? f.max : Math.max(f.plus, f.minus))));
       g.capability.bestTol = Math.min(g.capability.bestTol, tightest);
     }
   }
@@ -462,6 +467,7 @@ export function chuckStock(g: GameState, stockId: string, stickout: number): str
   const sim = g.lathe.sim; if (!sim) return 'No lathe.';
   const s = g.stock.find((x) => x.id === stockId); if (!s) return 'No such stock.';
   if (s.shape === 'flat') return 'Flat bar doesn’t go in a lathe chuck.';
+  if (sim.chuckKind === 'centres') return 'Bar stock doesn’t go between centres: cut it to length and centre drill both ends in a chuck first.';
   if (s.shape === 'square' && sim.chuckKind !== 'four') return 'A three-jaw won’t hold square bar — that’s what the four-jaw is for.';
   const wp0 = s.wp ?? (s.shape === 'square' ? squareStock(s, stickout, sim.setup + 1) : undefined);
   const r = apply(sim, wp0 ? { kind: 'chuck', wp: wp0, stickout } : { kind: 'chuck', stickout, stock: { id: s.id, materialId: s.materialId, dia: s.dia, length: s.length } });
@@ -487,9 +493,11 @@ export function chuckPart(g: GameState, partId: string, flip: boolean, grip: num
   if (len < 8) return 'Too short to grip safely.';
   const gr = Math.max(5, Math.min(grip, len - 3));
   const wp = { ...p.wp, origin: { kind: 'part' as const, id: p.id, label: p.label, tapped: p.tapped, madeDay: p.madeDay } };
-  const r = apply(sim, { kind: 'chuck', wp, flip, grip: gr, stickout: len - gr });
+  const r = apply(sim, { kind: 'chuck', wp, flip, grip: sim.chuckKind === 'centres' ? undefined : gr, stickout: len - gr });
+  if (!r.state.wp) { const w = r.events.find((e) => e.type === 'warn'); return w && 'message' in w ? w.message : 'It won’t go in.'; }
   g.lathe.sim = r.state;
   g.parts = g.parts.filter((x) => x.id !== partId);
+  if (r.state.chuckKind === 'centres') { spend(g, r.timeCost / 60); log(g, `Put ${p.label} between centres, ${flip ? 'the other way round' : 'as it came off'}, with the dog on the left end.`); return null; }
   spend(g, r.timeCost / 60);
   if (r.state.four?.raysStale) refreshFourRays(g);
   log(g, `Chucked ${p.label} ${flip ? 'the other way round' : 'as it came off'} in the ${r.state.chuckKind === 'four' ? 'four' : 'three'}-jaw, ${gr.toFixed(0)} mm in the jaws.`);
@@ -637,7 +645,7 @@ export function installNut(g: GameState, partId: string): { fit: NutFit } | stri
 
 /* ---------------- the four-jaw (D-3) ---------------- */
 
-export function mountChuck(g: GameState, chuck: 'three' | 'four'): string | null {
+export function mountChuck(g: GameState, chuck: 'three' | 'four' | 'centres'): string | null {
   const sim = g.lathe.sim; if (!sim) return 'No lathe.';
   if (chuck === 'four' && !g.hasFourJaw) return 'You don’t have a four-jaw chuck yet (Market).';
   if (sim.wp) return 'Take the work out of the chuck first.';
@@ -645,8 +653,9 @@ export function mountChuck(g: GameState, chuck: 'three' | 'four'): string | null
   const r = apply(sim, { kind: 'mountChuck', chuck });
   g.lathe.sim = r.state;
   spend(g, r.timeCost / 60);
-  log(g, chuck === 'four' ? 'Put the four-jaw on the Southfield.' : 'Put the three-jaw back on.');
+  log(g, chuck === 'four' ? 'Put the four-jaw on the Southfield.' : chuck === 'centres' ? 'Took the chuck off: catch plate and centre on, for work between centres.' : 'Put the three-jaw back on.');
   if (chuck === 'four') flagBinder(g, 'four-jaw');
+  if (chuck === 'centres') flagBinder(g, 'centres');
   return null;
 }
 

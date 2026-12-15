@@ -33,6 +33,8 @@ function objective(g: GameState): string {
     if (!g.lathe.tailAligned) return 'The axle has to be parallel to 0.03 over 150 mm, so the end needs the tailstock centre — and the tailstock lined up first (Lathe → Restore → R4: test cut, measure both ends, set it over).';
     return 'The axle: centre drill the 5/8 in bar, pull it out about 170, bring the centre up, turn Ø12 end to end, back the centre off and part off at 150.';
   }
+  const shaft = g.jobs.find((j) => j.key === 'shaft');
+  if (shaft?.status === 'active') return 'The magneto shaft: cut a 120 mm blank, face and centre drill both ends in the chuck, then put it between centres (Setup → Centres). Journal and body with the dog on one end; turn it round for the other journal.';
   if (active(g) === 0) return 'Nothing on the bench. Take a job from the board, or end the day for new offers.';
   return 'Take on work, improve the machine, and fill the tooling ledger.';
 }

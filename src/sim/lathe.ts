@@ -15,7 +15,7 @@ import {
 } from './physics';
 import {
   cloneWp, drillHole, flipWp, jawFace, shiftOut, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
-  massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, type Workpiece,
+  massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, gripPose, poseOf, setPose, type Workpiece,
 } from './workpiece';
 import { geomFromRadiusMap, lathePose, roundPartRays, translation, type Mat4, type PartGeom, type RayTable } from '../geom/history';
 
@@ -62,8 +62,10 @@ export interface LatheState {
   /** top slide swing from parallel to the bed: 0 for facing, 60.5° (= 29.5° off the cross-slide) for threading */
   compoundDeg: number;
   thread: ThreadingState;
-  /** which chuck is on the spindle nose */
-  chuckKind: 'three' | 'four';
+  /** what's on the spindle nose: a chuck, or the catch plate and a centre (work between centres) */
+  chuckKind: 'three' | 'four' | 'centres';
+  /** between centres: the dog clamped on the left end of the work (to z, out to radius r) */
+  dog?: { z: number; r: number } | null;
   /** anything cut since the work was chucked (a part with a history then gains a setting) */
   cutInSetup?: boolean;
   /** the four-jaw's hold on the current work (null in the three-jaw or with nothing chucked) */
@@ -132,7 +134,7 @@ export type MachineCommand =
   /** swing the top slide: 0 = parallel to the bed, 60.5 = set over 29½° for threading */
   | { kind: 'compound'; deg: number }
   /** take one chuck off the spindle nose and put the other on */
-  | { kind: 'mountChuck'; chuck: 'three' | 'four' }
+  | { kind: 'mountChuck'; chuck: 'three' | 'four' | 'centres' }
   /** centre drill the end: the countersink out to this radius at the face */
   | { kind: 'centreDrill'; rFace: number }
   /** the live centre in the tailstock: put it in, wind it up into the work, back it off, take it out */
@@ -324,7 +326,8 @@ export function tailAxisOffset(st: LatheState, wp: Workpiece, z: number): number
  * centre in — propped at the tailstock end (fixed–pinned: c(z) − g(z,L)²/c(L), unit-load method).
  */
 export function workComplianceFor(st: LatheState, wp: Workpiece, m: Material): (z: number) => number {
-  const { c, g } = beamSums(wp, m);
+  const { c, g, ss } = beamSums(wp, m);
+  if (st.chuckKind === 'centres') return ss;
   if (!tailSupported(st)) return c;
   const L = wp.zEnd;
   const cL = c(L);
@@ -355,9 +358,15 @@ function beamSums(wp: Workpiece, m: Material) {
     A2.push(A2[i] + (s * s * DZ) / I);
   }
   const at = (z: number) => clamp(Math.round(z / DZ), 0, wp.n);
+  const L = wp.zEnd, N = at(L);
   return {
     c: (z: number) => { const k = at(z); return (z * z * A0[k] - 2 * z * A1[k] + A2[k]) / E; },
-    g: (z: number, L: number) => { const k = at(z); return (z * L * A0[k] - (z + L) * A1[k] + A2[k]) / E; },
+    g: (z: number, Lz: number) => { const k = at(z); return (z * Lz * A0[k] - (z + Lz) * A1[k] + A2[k]) / E; },
+    /** between centres (pinned at 0 and L): ∫ m²/EI with m the unit-load moment */
+    ss: (z: number) => {
+      const zz = clamp(z, 0, L), k = at(zz), a = (L - zz) / L, b = zz / L;
+      return (a * a * A2[k] + b * b * (L * L * (A0[N] - A0[k]) - 2 * L * (A1[N] - A1[k]) + (A2[N] - A2[k]))) / E;
+    },
   };
 }
 
@@ -580,8 +589,12 @@ export function placeFour(st: LatheState) {
   const f = st.four; if (!f) return;
   const b = f.base;
   const e = Math.hypot(f.ex, f.ey);
+  // the spindle's axis, in the part's frame: where the jaws put the gripped surface, less the offset
+  const gp = gripPose(b, 0, Math.max(b.jawZ ?? 0, 3));
+  const pose: [number, number] = [gp[0] - f.ex, gp[1] - f.ey];
   if (!b.geom && e < FOUR_CONCENTRIC) {
     const w = cloneWp(b); w.chuckE = e; w.setup = st.setup;
+    setPose(w, st.setup, pose);
     st.wp = w; f.offAxis = false; f.rays = null;
     return;
   }
@@ -594,6 +607,7 @@ export function placeFour(st: LatheState) {
   const t = f.rays!;
   const w = cloneWp(b);
   w.chuckE = e; // what was turned before this chucking runs out by 2e
+  setPose(w, st.setup, pose);
   w.thread = undefined;
   for (let i = 0; i < w.n; i++) {
     if (!solidAt(b, i)) continue;
@@ -685,6 +699,25 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       st.setup += 1;
       const r = split(st.rng, `chuck:${st.setup}`);
       const e = (st.cond.chuckTir / 2) * uniform(r, 0.5, 1);
+      if (st.chuckKind === 'centres') {
+        if (!cmd.wp) { events.push({ type: 'warn', message: 'Between centres takes a part with a centre hole in each end, not bar stock.' }); st.setup -= 1; break; }
+        const w = cmd.flip ? flipWp(cmd.wp) : cloneWp(cmd.wp);
+        if (!centreHole(w, 'start') || !centreHole(w, 'end')) { events.push({ type: 'warn', message: 'It needs a centre hole in each end. Centre drill both ends in the chuck first.' }); st.setup -= 1; break; }
+        w.setup = st.setup; w.chuckE = 0; w.jawZ = 0; w.gripLength = 0;
+        if (w.thread) w.thread.phaseValid = false;
+        // it turns about the line through its two centre holes, wherever it's been before
+        const cs = w.centreAt?.start ?? gripPose(w, 0, 3), ce = w.centreAt?.end ?? gripPose(w, w.zEnd - 3, w.zEnd);
+        setPose(w, st.setup, [(cs[0] + ce[0]) / 2, (cs[1] + ce[1]) / 2]);
+        const dz = Math.min(14, w.zEnd * 0.2);
+        let rd = 0; for (let i = 0; i <= idxAt(dz); i++) rd = Math.max(rd, w.outer.r[Math.min(i, w.n - 1)]);
+        st.dog = { z: dz, r: rd + 12 };
+        st.wp = w;
+        timeCost = 180;
+        st.dialRefDia = null;
+        rapidToStart(st);
+        events.push({ type: 'info', message: 'On the spindle centre, with the dog clamped on the left end. Bring the tailstock centre up before you start the spindle.' });
+        break;
+      }
       if (st.chuckKind === 'four') {
         // the four-jaw: set roughly central by eye against the rings on the chuck face
         let base: Workpiece;
@@ -712,6 +745,9 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         w.setup = st.setup; w.chuckE = e;
         if (w.thread) w.thread.phaseValid = false; // a thread picked up again: its angle to the spindle is unknown
         if (cmd.grip != null) { w.jawZ = Math.max(0, Math.min(cmd.grip, w.zEnd - 2)); w.gripLength = 0; }
+        // the jaws centre what they grip, give or take the chuck's runout
+        const gp = gripPose(w, 0, Math.max(w.jawZ ?? 0, 3)), a = uniform(split(r, 'ang'), 0, 2 * Math.PI);
+        setPose(w, st.setup, [gp[0] + e * Math.cos(a), gp[1] + e * Math.sin(a)]);
         st.wp = w;
       } else if (cmd.stock) {
         const stickout = Math.min(cmd.stickout, cmd.stock.length - 5, MAX_OUT_SUPPORTED);
@@ -721,6 +757,8 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
           id: cmd.stock.id, materialId: cmd.stock.materialId, dia: cmd.stock.dia, stickout, gripLength: grip,
           boreDia: cmd.stock.boreDia, chuckE: e, setup: st.setup,
         });
+        const a = uniform(split(r, 'ang'), 0, 2 * Math.PI);
+        setPose(st.wp, st.setup, [e * Math.cos(a), e * Math.sin(a)]);
       }
       timeCost = 60; // §13 [BAL][VERIFY]
       st.dialRefDia = null;
@@ -741,6 +779,8 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       const e = (st.cond.chuckTir / 2) * uniform(split(st.rng, `chuck:${st.setup}`), 0.5, 1);
       const w = shiftOut(wp!, d);
       w.setup = st.setup; w.chuckE = e;
+      const a = uniform(split(st.rng, `chuck:${st.setup}:ang`), 0, 2 * Math.PI);
+      setPose(w, st.setup, [e * Math.cos(a), e * Math.sin(a)]);   // the jaws close on raw bar
       w.pulledBy = cmd.sigma <= 0.02 ? 'stop' : 'rule';
       st.wp = w;
       st.spindleOn = false;
@@ -750,7 +790,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       break;
     }
     case 'unchuck': {
-      st.wp = null; st.four = null; st.spindleOn = false; timeCost = 30;
+      st.wp = null; st.four = null; st.dog = null; st.spindleOn = false; timeCost = 30;
       if (st.tail.centre) { st.tail.centre.seated = false; st.tail.tip = 200; }
       break;
     }
@@ -886,9 +926,10 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       st.rng = { s: r.s };
       const zFrom = toolZ(st);
       let targetIdeal = cmd.to + st.zZero;
-      if (toolZ(st) + (targetIdeal - toolZIdeal(st)) < jawFace(wp!) + 0.5 && toolX(st) < maxOD(wp!) / 2 + 12) {
-        targetIdeal = toolZIdeal(st) + (jawFace(wp!) + 0.5 - toolZ(st));
-        events.push({ type: 'crash', message: 'That would run the tool into the chuck jaws — the feed was knocked off 0.5 mm short. Check your Z zero.' });
+      const stopAt = st.chuckKind === 'centres' && st.dog ? st.dog.z + 0.5 : jawFace(wp!) + 0.5;
+      if (toolZ(st) + (targetIdeal - toolZIdeal(st)) < stopAt && toolX(st) < (st.chuckKind === 'centres' && st.dog ? st.dog.r : maxOD(wp!) / 2 + 12)) {
+        targetIdeal = toolZIdeal(st) + (stopAt - toolZ(st));
+        events.push({ type: 'crash', message: st.chuckKind === 'centres' ? 'That would run the tool into the dog — the feed was knocked off short of it.' : 'That would run the tool into the chuck jaws — the feed was knocked off 0.5 mm short. Check your Z zero.' });
       }
       const dIdeal = targetIdeal - toolZIdeal(st);
       const sigma = st.carriageStop ? 0.01 : 0.08; // [BAL] disengaging the feed by eye vs against a stop
@@ -954,6 +995,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         const rr = u < tipLen ? rp * (u / tipLen) : u < pilot ? rp : rp + (u - pilot) * Math.tan(Math.PI / 6);
         if (rr > wp!.inner.r[i] && rr < wp!.outer.r[i]) { wp!.inner.r[i] = rr; wp!.inner.ideal[i] = NaN; wp!.inner.ra[i] = 3.2; wp!.inner.pass[i] = -2; wp!.inner.setup[i] = wp!.setup; }
       }
+      wp!.centreAt = { ...(wp!.centreAt ?? {}), end: poseOf(wp!, wp!.setup) };
       timeCost = 60; st.pass += 1;
       events.push({ type: 'info', message: `Centre drilled the end (countersink Ø${(2 * rf).toFixed(1)}).` });
       break;
@@ -1004,6 +1046,10 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     }
     case 'spindle': {
       const out = wp ? wp.zEnd - jawFace(wp) : 0;
+      if (cmd.on && wp && st.chuckKind === 'centres' && !tailSupported(st)) {
+        events.push({ type: 'warn', message: 'Between centres the work is only held by the two points: bring the tailstock centre up first.' });
+        break;
+      }
       if (cmd.on && wp && out > WHIP_LD * maxOD(wp) && !tailSupported(st)) {
         events.push({ type: 'warn', message: `${out.toFixed(0)} mm of Ø${maxOD(wp).toFixed(1)} hanging out of the chuck with nothing at the end — it would whip. Bring the tailstock centre up first.` });
         break;
@@ -1054,7 +1100,8 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       st.chuckKind = cmd.chuck;
       st.spindleOn = false;
       timeCost = 900; // spin one off the nose, clean the threads, spin the other on [BAL][VERIFY]
-      events.push({ type: 'info', message: cmd.chuck === 'four' ? 'Four-jaw on. Each jaw moves on its own: you can centre work exactly — or hold it off-centre on purpose.' : 'Three-jaw back on.' });
+      if (cmd.chuck === 'centres') timeCost = 600;   // the chuck off, the catch plate on, the centre in the spindle taper
+      events.push({ type: 'info', message: cmd.chuck === 'four' ? 'Four-jaw on. Each jaw moves on its own: you can centre work exactly — or hold it off-centre on purpose.' : cmd.chuck === 'centres' ? 'Catch plate on and the centre in the spindle. Work goes between this centre and the tailstock’s, driven by a dog.' : 'Three-jaw back on.' });
       break;
     }
     case 'compound': {
@@ -1086,6 +1133,10 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
 export const BAR_TIP_PROUD = 0.8;
 export function barCollision(st: LatheState, wp: Workpiece, z: number, x: number): string | null {
   const t = tool(st);
+  if (st.chuckKind === 'centres' && st.dog) {
+    const w = t.kind === 'parting' ? (t.width ?? 2) : 2 * t.noseRadius;
+    if (z < st.dog.z + 0.5 && z + w > -40 && x < st.dog.r) return 'The tool would hit the dog — it goes round with the work. Turn that end with the part the other way round.';
+  }
   if (st.tail.centre && st.tail.tip < wp.zEnd + 40) {
     const w = t.kind === 'parting' ? (t.width ?? 2) : 2 * t.noseRadius;
     for (const zz of [z, z + w / 2, z + w]) if (x < centreRadiusAt(st, zz) + 0.2) return 'The tool would hit the tailstock centre.';

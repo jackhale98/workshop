@@ -12,7 +12,9 @@ export function Drawing({ job }: { job: Job }) {
   const id = job.features.find((f) => f.kind === 'id') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
   const len = job.features.find((f) => f.kind === 'length') as Extract<Feature, { kind: 'length' }> | undefined;
   const ecc = job.features.find((f) => f.kind === 'ecc') as Extract<Feature, { kind: 'ecc' }> | undefined;
-  const L = len?.nominal ?? 20, D = od?.nominal ?? 20, d = id?.nominal ?? 0;
+  const steps = job.features.filter((f): f is Extract<Feature, { kind: 'od' | 'id' }> => f.kind === 'od' && !!f.span);
+  const tir = job.features.find((f) => f.kind === 'tir') as Extract<Feature, { kind: 'tir' }> | undefined;
+  const L = len?.nominal ?? 20, D = steps.length >= 2 ? Math.max(...steps.map((f) => f.nominal)) : od?.nominal ?? 20, d = id?.nominal ?? 0;
   const scale = Math.min(300 / L, 150 / D);
   const x0 = 120, cy = 130, w = L * scale, h = D * scale, hb = d * scale;
   const inch = (mm: number) => (mm / 25.4).toFixed(4);
@@ -20,7 +22,17 @@ export function Drawing({ job }: { job: Job }) {
     <svg viewBox="0 0 560 300" style={{ width: '100%', background: '#fffdf8', border: '1px solid #1b1d21' }} role="img" aria-label={`Drawing: ${job.title}`}>
       <defs><marker id="ar" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,2 L10,5 L0,8 z" fill={ink} /></marker></defs>
       <line x1={x0 - 20} y1={cy} x2={x0 + w + 20} y2={cy} stroke={ink} strokeDasharray="14 3 2 3" strokeWidth=".8" />
-      <rect x={x0} y={cy - h / 2} width={w} height={h} fill="none" stroke={ink} strokeWidth="2" />
+      {steps.length < 2 && <rect x={x0} y={cy - h / 2} width={w} height={h} fill="none" stroke={ink} strokeWidth="2" />}
+      {steps.length >= 2 && <>
+        {/* a stepped part: each diameter over its span, the end at the right */}
+        {steps.map((f, k) => {
+          const [a0, a1] = f.span!; const hh = f.nominal * scale;
+          return <g key={k}>
+            <rect x={x0 + w - a1 * scale} y={cy - hh / 2} width={(a1 - a0) * scale} height={hh} fill="none" stroke={ink} strokeWidth="2" />
+            <text x={x0 + w - ((a0 + a1) / 2) * scale} y={cy - hh / 2 - 8} fontSize="12" fontFamily="var(--mono)" textAnchor="middle">Ø{f.nominal.toFixed(2)} {tolText(f)}</text>
+          </g>;
+        })}
+      </>}
       {d > 0 && <>
         <line x1={x0} y1={cy - hb / 2} x2={x0 + w} y2={cy - hb / 2} stroke={ink} strokeDasharray="5 3" />
         <line x1={x0} y1={cy + hb / 2} x2={x0 + w} y2={cy + hb / 2} stroke={ink} strokeDasharray="5 3" />
@@ -29,7 +41,7 @@ export function Drawing({ job }: { job: Job }) {
       <line x1={x0 - 40} y1={cy - h / 2} x2={x0 - 40} y2={cy + h / 2} stroke={ink} markerStart="url(#ar)" markerEnd="url(#ar)" />
       <line x1={x0 - 46} y1={cy - h / 2} x2={x0 - 2} y2={cy - h / 2} stroke={ink} strokeWidth=".6" />
       <line x1={x0 - 46} y1={cy + h / 2} x2={x0 - 2} y2={cy + h / 2} stroke={ink} strokeWidth=".6" />
-      <text x={x0 - 48} y={cy} fontSize="13" fontFamily="var(--mono)" textAnchor="end" transform={`rotate(-90 ${x0 - 48} ${cy})`} dy="-2">Ø{D.toFixed(2)} {od ? tolText(od) : ''}</text>
+      <text x={x0 - 48} y={cy} fontSize="13" fontFamily="var(--mono)" textAnchor="end" transform={`rotate(-90 ${x0 - 48} ${cy})`} dy="-2">Ø{D.toFixed(2)} {steps.length >= 2 ? '' : od ? tolText(od) : ''}</text>
       {/* length */}
       <line x1={x0} y1={cy + h / 2 + 34} x2={x0 + w} y2={cy + h / 2 + 34} stroke={ink} markerStart="url(#ar)" markerEnd="url(#ar)" />
       <line x1={x0} y1={cy + h / 2 + 4} x2={x0} y2={cy + h / 2 + 40} stroke={ink} strokeWidth=".6" />
@@ -40,6 +52,7 @@ export function Drawing({ job }: { job: Job }) {
         <text x={x0 + w + 42} y={cy - h / 2 - 28} fontSize="13" fontFamily="var(--mono)">Ø{d.toFixed(2)} {tolText(id)} THRU</text>
       </>}
       {od?.raMax != null && <text x={x0 + w / 2} y={cy - h / 2 - 10} fontSize="12" textAnchor="middle">√Ra {od.raMax}</text>}
+      {tir && <text x={x0} y={cy + h / 2 + 72} fontSize="13" fontFamily="var(--mono)">↗ {tir.label}: runout ≤ {tir.max.toFixed(2)} TIR</text>}
       {ecc && <text x={x0} y={cy + h / 2 + 72} fontSize="13" fontFamily="var(--mono)">⌖ {od?.label ?? 'Outside'} centre {ecc.nominal.toFixed(2)} ±{ecc.plus} from the bore’s axis</text>}
       {/* title block */}
       <g fontSize="11">

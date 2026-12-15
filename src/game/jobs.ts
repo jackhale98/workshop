@@ -2,7 +2,7 @@
  * game/jobs — customers, key jobs, template jobs, inspection reports and pay (GAME_DESIGN §14; ECONOMY §5).
  */
 import { next, pick, uniform, type RngState } from '../core/rng';
-import { flipWp, zoneStats, type Workpiece } from '../sim/workpiece';
+import { flipWp, idxFromEnd, poseOf, solidAt, zoneStats, type Workpiece } from '../sim/workpiece';
 import { buildSolid, contoursAt } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
 import { material } from '../content/materials';
@@ -18,10 +18,12 @@ export const CUSTOMERS: Record<CustomerId, { name: string; who: string; prioriti
 };
 
 export type Feature =
-  | { kind: 'od' | 'id'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number; raMax?: number }
+  | { kind: 'od' | 'id'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number; raMax?: number; /** where the diameter runs on the drawing (from the end), if not the whole part */ span?: [number, number] }
   | { kind: 'length'; label: string; nominal: number; plus: number; minus: number }
   /** throw: how far the outside's centre sits from the bore's centre at s from the end (an eccentric) */
-  | { kind: 'ecc'; label: string; s: number; nominal: number; plus: number; minus: number; ref?: 'bore' | 'body'; sRef?: number };
+  | { kind: 'ecc'; label: string; s: number; nominal: number; plus: number; minus: number; ref?: 'bore' | 'body'; sRef?: number }
+  /** runout: the outside over [s0, s1] turned on the datum zone [r0, r1] (in V-blocks), total indicated */
+  | { kind: 'tir'; label: string; s0: number; s1: number; r0: number; r1: number; max: number };
 
 export interface Job {
   id: string;
@@ -102,6 +104,13 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ±${f.plus}`, actual: fmt(e, 3), ok });
       continue;
     }
+    if (f.kind === 'tir') {
+      const t = tirOf(part, f.s0, f.s1, f.r0, f.r1);
+      const ok = t <= f.max + 1e-9;
+      worst = Math.max(worst, t / Math.max(f.max, 1e-6));
+      checks.push({ label: f.label, spec: `≤ ${fmt(f.max, 3)} TIR`, actual: `${fmt(t, 3)} TIR`, ok });
+      continue;
+    }
     const z = part.geom ? solidZone(part, f.s0, f.s1, f.kind, at) ?? zoneStats(part, f.s0, f.s1, f.kind) : zoneStats(part, f.s0, f.s1, f.kind);
     if (!z || (f.kind === 'id' && z.min <= 0)) {
       checks.push({ label: f.label, spec: `Ø${fmt(f.nominal, 2)}`, actual: 'missing', ok: false });
@@ -125,6 +134,31 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
     }
   }
   return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst, length: part.zEnd, pulledBy: part.pulledBy };
+}
+
+/**
+ * Runout of one zone with the part turned on another (the datum, in V-blocks): twice the distance between
+ * the axes the two were cut about, at worst, plus what any surface shows on its own (bearings, a hair). mm
+ */
+export function tirOf(part: Workpiece, s0: number, s1: number, r0: number, r1: number): number {
+  const setups = (a: number, b: number) => {
+    const out = new Map<number, number>();
+    for (let s = a; s <= b; s += 0.5) {
+      const i = idxFromEnd(part, s);
+      if (i < 0 || i >= part.n || !solidAt(part, i)) continue;
+      const k = part.outer.setup[i];
+      out.set(k, (out.get(k) ?? 0) + 1);
+    }
+    return out;
+  };
+  const ref = [...setups(r0, r1).entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+  if (ref == null) return 99;
+  let worst = 0;
+  for (const k of setups(s0, s1).keys()) {
+    const a = poseOf(part, k), b = poseOf(part, ref);
+    worst = Math.max(worst, 2 * Math.hypot(a[0] - b[0], a[1] - b[1]));
+  }
+  return worst + 0.004;
 }
 
 /** A zone measured on a part that isn't round: the outside or bore contour's diameter at a few heights. */
@@ -237,6 +271,17 @@ export function keyJob(key: string, day: number): Job {
           { kind: 'length', label: 'Length', nominal: 150.0, plus: 0.5, minus: 0.5 },
         ],
         pay: 90, refHours: 2.5, deadlineDay: day + 6 };
+    case 'shaft':
+      return { ...base, customer: 'restorer', title: 'Magneto drive shaft', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'The magneto drive shaft on the ’52 twin: 120 long, a Ø15 body, and a Ø10 journal at each end, 18 long, that run in bushes. The two journals must run true to each other within 0.02 — I’ll put it in V-blocks on one and clock the other.',
+        features: [
+          { kind: 'od', label: 'Journal A Ø', s0: 1.5, s1: 17, nominal: 10.0, plus: 0.0, minus: 0.02, span: [0, 18] },
+          { kind: 'od', label: 'Journal B Ø', s0: 103, s1: 118.5, nominal: 10.0, plus: 0.0, minus: 0.02, span: [102, 120] },
+          { kind: 'od', label: 'Body Ø', s0: 25, s1: 95, nominal: 15.0, plus: 0.1, minus: 0.1, span: [18, 102] },
+          { kind: 'tir', label: 'Journal A on journal B', s0: 2, s1: 16, r0: 104, r1: 118, max: 0.02 },
+          { kind: 'length', label: 'Length', nominal: 120.0, plus: 0.2, minus: 0.2 },
+        ],
+        pay: 140, refHours: 3.5, deadlineDay: day + 7 };
     case 'pin':
       return { ...base, customer: 'makerspace', title: 'Hinge pin for the laser-cutter lid', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
         brief: 'Our laser-cutter lid hinge pin sheared. Needs to be 12 mm, 45 long. Not fussy, but it has to slide into the hinge.',

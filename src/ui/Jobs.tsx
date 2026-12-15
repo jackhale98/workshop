@@ -73,7 +73,7 @@ export function JobModal({ jobId }: { jobId: string }) {
 }
 
 function ruleOfTen(j: Job) {
-  const tol = Math.min(...j.features.filter((f) => f.kind === 'od').map((f) => Math.min(f.plus || 99, f.minus || 99)));
+  const tol = Math.min(...j.features.map((f) => (f.kind === 'od' ? Math.min(f.plus || 99, f.minus || 99) : 99)));
   if (!isFinite(tol)) return '—';
   const need = (2 * tol) / 10;
   return `±${tol} mm → instrument should resolve ≈ ${need.toFixed(3)} mm (${need < 0.02 ? 'micrometer' : 'calipers OK'})`;

@@ -16,7 +16,9 @@ export interface SceneInput {
   spindleOn: boolean; rpm: number;
   /** work that isn't round about the spindle: its triangles in the spindle frame (z along the axis) */
   solid?: { key: string; positions: Float32Array; indices: Uint32Array } | null;
-  chuckKind?: 'three' | 'four';
+  chuckKind?: 'three' | 'four' | 'centres';
+  /** between centres: the dog on the left end */
+  dog?: { z: number; r: number } | null;
   /** four-jaw: where the work's own axis sits, and the radius the jaws grip */
   four?: { ex: number; ey: number; gripR: number } | null;
   /** the tailstock: where the quill's tip is (machine z), and what's in it */
@@ -36,7 +38,7 @@ export class LatheScene {
   private input: SceneInput | null = null;
   private lastKey = '';
   private steel: THREE.Material | null = null;
-  private jawKind: 'three' | 'four' | null = null;
+  private jawKind: 'three' | 'four' | 'centres' | null = null;
   private solidKey = '';
   private disposed = false;
 
@@ -78,7 +80,7 @@ export class LatheScene {
     hs.position.set(-120, -25, 0); this.scene.add(hs);
     // chuck body + jaws (rotate with spindle)
     const chuck = new THREE.Mesh(new THREE.CylinderGeometry(42, 42, 28, 48), steel);
-    chuck.rotation.z = Math.PI / 2; chuck.position.x = -38;
+    chuck.rotation.z = Math.PI / 2; chuck.position.x = -38; chuck.name = 'chuckBody';
     this.spindle.add(chuck);
     this.steel = steel;
     this.buildJaws('three');
@@ -99,10 +101,23 @@ export class LatheScene {
   }
 
   /** Three jaws at 120°, or four at 90° (jaw 1 at the chuck frame's +x, which the solid maps to scene −Z). */
-  private buildJaws(kind: 'three' | 'four') {
+  private buildJaws(kind: 'three' | 'four' | 'centres') {
     if (this.jawKind === kind) return;
     this.jawKind = kind;
     for (const c of [...this.spindle.children]) if (c.name === 'jaw') this.spindle.remove(c);
+    for (const c of this.spindle.children) if (c.name === 'chuckBody') c.visible = kind !== 'centres';
+    if (kind === 'centres') {
+      // catch plate, its driving pin, and the centre in the spindle
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(48, 48, 10, 48), this.steel!);
+      plate.rotation.z = Math.PI / 2; plate.position.x = -30; plate.name = 'jaw'; this.spindle.add(plate);
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 22, 12), this.steel!);
+      pin.rotation.z = Math.PI / 2; pin.position.set(-16, 34, 0); pin.name = 'jaw'; this.spindle.add(pin);
+      const point = new THREE.Mesh(new THREE.ConeGeometry(6, 10.4, 32), this.steel!);
+      point.rotation.z = -Math.PI / 2; point.position.set(-5.2, 0, 0); point.name = 'jaw'; this.spindle.add(point);
+      const dog = new THREE.Mesh(new THREE.BoxGeometry(12, 30, 26), this.paint('#3d4045', 0.5, 0.45));
+      dog.position.set(7, 14, 0); dog.name = 'jaw'; dog.userData.dog = true; this.spindle.add(dog);
+      return;
+    }
     const n = kind === 'four' ? 4 : 3;
     for (let k = 0; k < n; k++) {
       const jaw = new THREE.Mesh(new THREE.BoxGeometry(22, 14, 12), this.steel!);
@@ -179,8 +194,8 @@ export class LatheScene {
     mesh.position.x = -jz;          // the jaw face stays at the chuck
     this.work = mesh;
     this.spindle.add(mesh);
-    // jaws grip the stock
-    for (const c of this.spindle.children) if (c.name === 'jaw') {
+    // jaws grip the stock (between centres: the dog sits on the left end instead)
+    if (this.jawKind !== 'centres') for (const c of this.spindle.children) if (c.name === 'jaw') {
       const a = c.userData.angle as number;
       const rg = jz > 0 ? (wp.outer.r[Math.max(0, Math.floor(jz / 0.05) - 1)] || wp.stockDia / 2) : wp.stockDia / 2;
       const r = rg + 7;
@@ -221,6 +236,8 @@ export class LatheScene {
       if (input.wp) this.buildWork(input.wp);
       else if (this.work) { this.spindle.remove(this.work); this.work = null; }
     }
+    // the dog: clamped on the left end, its tail out to the catch plate's pin
+    if (this.jawKind === 'centres' && input.dog) for (const c of this.spindle.children) if (c.userData.dog) c.position.set(input.dog.z / 2, input.dog.r - 8, 0);
     // the four-jaw's jaws sit where they hold the work
     if (input.four && this.jawKind === 'four') {
       for (const c of this.spindle.children) if (c.name === 'jaw') {
