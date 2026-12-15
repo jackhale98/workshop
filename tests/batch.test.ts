@@ -14,8 +14,8 @@ const idle = (): ManualInput => ({ dCarriage: 0, dCross: 0, dTop: 0, dQuill: 0, 
 function prep(seed: string) {
   const g = G.newGame(seed);
   g.lathe.seized = false;
-  g.carriageStop.made = true; g.lathe.sim!.carriageStop = true;
-  g.barStop.made = true;
+  g.tooling['carriage-stop'].made = true; g.lathe.sim!.carriageStop = true;
+  g.tooling['bar-stop'].made = true;
   g.stock.push({ id: 'al', materialId: 'al-6061', shape: 'round', dia: 25.4, length: 150, label: 'Al bar' });
   G.chuckStock(g, 'al', 70);
   const L = (c: Parameters<typeof G.latheCmd>[1]) => G.latheCmd(g, c);
@@ -69,8 +69,8 @@ describe('batch spacers: stops pay back', () => {
     expect(lens.length).toBe(4);
     expect(Math.max(...lens) - Math.min(...lens)).toBeLessThan(0.08);
     for (const L of lens) expect(Math.abs(L - 12)).toBeLessThan(0.1);
-    expect(g.barStop.uses).toBe(3);
-    expect(g.carriageStop.uses).toBeGreaterThanOrEqual(3);
+    expect(g.tooling['bar-stop'].uses).toBe(3);
+    expect(g.tooling['carriage-stop'].uses).toBeGreaterThanOrEqual(3);
     // the inspection report shows the set: matched, and which lengths were pulled to the stop
     const job = { ...keyJob('spacers', g.day), status: 'active' as const };
     g.jobs.push(job);

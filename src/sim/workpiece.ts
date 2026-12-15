@@ -83,6 +83,14 @@ export function gripPose(wp: Workpiece, z0: number, z1: number): [number, number
   const i = Math.max(0, Math.min(wp.n - 1, idxAt((z0 + z1) / 2)));
   return poseOf(wp, wp.outer.setup[i]);
 }
+/** The setting that cut most of a surface (the bore's or the outside's own axis). */
+export function mostSetup(wp: Workpiece, which: 'outer' | 'inner'): number | null {
+  const m = new Map<number, number>();
+  const s = which === 'outer' ? wp.outer : wp.inner;
+  for (let i = 0; i < wp.n; i++) if (solidAt(wp, i) && s.r[i] > 0) m.set(s.setup[i], (m.get(s.setup[i]) ?? 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 /** Total indicated runout of the outside at sample i, turning about the axis of `setup`. */
 export function runoutAt(wp: Workpiece, i: number, setup: number): number {
   const a = poseOf(wp, wp.outer.setup[i]), b = poseOf(wp, setup);

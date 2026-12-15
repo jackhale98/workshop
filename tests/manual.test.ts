@@ -139,7 +139,9 @@ describe('manual machining (real-time step)', () => {
     let knocked = false;
     for (let i = 0; i < 60 * 120 && !knocked; i++) knocked = step(st, { ...idle(), powerFeed: 'long' }, DT).knockedOff;
     expect(knocked).toBe(true);
-    expect(st.carriage).toBeCloseTo(st.stopZ!, 9);
+    // it seats within the stop's repeatability (an offcut stop: ±0.01 at 1σ), not exactly
+    expect(Math.abs(st.carriage - st.stopZ!)).toBeLessThan(0.04);
+    expect(st.carriage).toBeCloseTo(st.stopSeat!, 9);
   });
 
   it('a heavy fast cut stalls the spindle; a stopped spindle blocks feeding into the work', () => {

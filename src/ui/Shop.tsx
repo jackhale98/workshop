@@ -1,58 +1,7 @@
 import { act, setUI, useGame } from '../app/store';
-import type { GameState } from '../game/state';
 import { CUSTOMERS } from '../game/jobs';
+import { objective } from '../game/story';
 
-const active = (g: GameState) => g.jobs.filter((j) => j.status === 'active').length;
-
-function objective(g: GameState): string {
-  const pin = g.jobs.find((j) => j.key === 'hingepin');
-  if (pin?.status === 'offered') return 'Mrs. Okafor needs a new gate hinge pin. Open Jobs and look at her drawing.';
-  if (g.lathe.seized) return 'The Southfield is seized. Lathe → Restore → free it, then you can turn her pin.';
-  if (pin?.status === 'active') return 'Turn the pin: Ø14.85–15.00 mm, 50 mm long. Chuck the steel bar, touch off, wind in, take passes, measure, part off.';
-  if (!g.flags.nutNote) return 'Take a cut and measure it, then check the cross-slide for lost motion (Restore).';
-  const sp = g.jobs.find((j) => j.key === 'spacers');
-  if (sp?.status === 'active') {
-    if (!g.stock.some((s) => s.materialId === 'al-6061') && !(g.lathe.sim?.wp?.materialId === 'al-6061')) return 'Four aluminium spacers: buy a 1 in aluminium bar (Market).';
-    if (!g.carriageStop.made || !g.barStop.made) return 'Four identical spacers: make a carriage stop and a bar stop first (Lathe → Restore). Then you measure once, not four times.';
-    return 'Spacer routine: pull the bar to the bar stop, turn Ø19, drill 13/32, part off with the carriage against the stop. Repeat.';
-  }
-  if (!g.lathe.nutInstalled) return g.hasTap
-    ? 'Make a new cross-slide nut from the bronze slug: Ø3/4 in body, 1 in long, bore 10.3–10.6 mm, tap it, install it (Lathe → Restore → R1).'
-    : 'The cross-slide nut needs a 1/2-10 Acme tap (Market, 40 ¤). Then turn the nut from the bronze slug: Lathe → Restore → R1.';
-  const ecc = g.jobs.find((j) => j.key === 'eccentric');
-  const bush = g.jobs.find((j) => j.key === 'bushing');
-  if (bush?.status === 'active' && !g.instruments.includes('mic-0-1')) return 'Lindqvist’s bushing is ±0.01 mm — calipers can’t tell you that. A 0–1 in micrometer is in the Market.';
-  if (!g.lathe.tailLocked) return 'Next restoration: a new tailstock clamp stud — your first single-point thread. Lathe → Restore → R3 (there’s a guide).';
-  if (ecc && ecc.status !== 'delivered') {
-    if (!g.hasFourJaw) return `Lindqvist’s oil-pump eccentric needs a four-jaw chuck (Market, 120 ¤)${g.instruments.includes('dial-ind') ? '' : ' and the 0–10 mm dial indicator (35 ¤) to set the throw'}.`;
-    if (ecc.status === 'offered') return 'The four-jaw is in. Take on Lindqvist’s eccentric (Jobs): bore it in the three-jaw, then throw it 2 mm in the four-jaw.';
-    return 'The eccentric: face, drill and bore Ø10 in the three-jaw, part off 16 long; four-jaw with the flange in the jaws, a swing of 4.00 on the indicator, turn the Ø18 boss.';
-  }
-  const axle = g.jobs.find((j) => j.key === 'axle');
-  if (axle?.status === 'active') {
-    if (!g.lathe.tailAligned) return 'The axle has to be parallel to 0.03 over 150 mm, so the end needs the tailstock centre — and the tailstock lined up first (Lathe → Restore → R4: test cut, measure both ends, set it over).';
-    return 'The axle: centre drill the 5/8 in bar, pull it out about 170, bring the centre up, turn Ø12 end to end, back the centre off and part off at 150.';
-  }
-  const metric = g.lathe.sim?.cond.metricTrain;
-  const mb = g.jobs.find((j) => j.key === 'mbolt'), fs = g.jobs.find((j) => j.key === 'feedscrew');
-  if (fs?.status === 'active') return 'The feed screw: ½ in bar 170 out with the tailstock centre in, turned to Ø11.9, then 110 mm of M12 × 1.75. Half-nut closed the whole time — run back in reverse. The lead has to be within 0.02 in 100: only the true 127 will do it.';
-  if (g.flags.metricStory && !metric) {
-    const p = g.gear;
-    if (!p) return 'Lindqvist’s Benelli is all metric. To cut metric you need a conversion gear: Lathe → Restore → Project.';
-    if (!p.plate || p.plate.rings.some((r) => r.angles.length < r.n)) return 'The dividing plate first (Lathe → Gear): an aluminium disc, the threading gears on 40 TPI, five holes by hand off the leadscrew dial, then carry on round.';
-    if (!p.cutter?.ready) return 'Grind the fly cutter to the template (Lathe → Gear).';
-    if (!p.gears.length && !p.cutting) return `Turn a blank on the lathe (Ø${(p.route === '127' ? 163.83 : 62.23).toFixed(2)}, ⅝ bore, ½ in wide), buy the vertical slide, then set up to cut the teeth (Lathe → Gear).`;
-    if (p.cutting) return 'Cut the first three teeth by hand: touch on, zero, in the whole depth, a pass on the vertical slide, next hole. Then carry on round.';
-    return 'Mesh the new gear by hand and put it on the banjo (Lathe → Gear).';
-  }
-  if (mb?.status === 'active' && metric) return 'The M10 stud: metric 1.5 on the gear chart (Setup), close the half-nut once and leave it; at the end of each pass stop, wind out, run back in reverse.';
-  const adj = g.jobs.find((j) => j.key === 'adjuster');
-  if (adj?.status === 'active') return 'The adjuster stud: ½ in bar, gears on 20 TPI (an even thread: any line on the dial picks it up), the 60° tool, top slide at 29½°. Thread 20 from the end and try the customer’s nut (Measure → nut), then part off at 40.';
-  const shaft = g.jobs.find((j) => j.key === 'shaft');
-  if (shaft?.status === 'active') return 'The magneto shaft: cut a 120 mm blank, face and centre drill both ends in the chuck, then put it between centres (Setup → Centres). Journal and body with the dog on one end; turn it round for the other journal.';
-  if (active(g) === 0) return 'Nothing on the bench. Take a job from the board, or end the day for new offers.';
-  return 'Take on work, improve the machine, and fill the tooling ledger.';
-}
 
 export function Shop() {
   const g = useGame();
@@ -67,7 +16,7 @@ export function Shop() {
 
       <div className="panel diorama">
         <header><h2>The shop</h2><span className="grow" /><span className="small muted">tap a station</span></header>
-        <Diorama lathe={lathe} stop={g.carriageStop.made} nut={g.lathe.nutInstalled} />
+        <Diorama lathe={lathe} stop={g.tooling['carriage-stop'].made} nut={g.lathe.nutInstalled} />
       </div>
 
       <div className="grid2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>

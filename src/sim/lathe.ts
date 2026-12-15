@@ -15,7 +15,7 @@ import {
 } from './physics';
 import {
   cloneWp, drillHole, flipWp, jawFace, shiftOut, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
-  massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, gripPose, poseOf, setPose, type Workpiece,
+  massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, gripPose, mostSetup, poseOf, setPose, type Workpiece,
 } from './workpiece';
 import { geomFromRadiusMap, lathePose, roundPartRays, translation, type Mat4, type PartGeom, type RayTable } from '../geom/history';
 
@@ -33,6 +33,8 @@ export interface LatheCond {
   bearing?: number;
   /** a metric conversion train on the banjo (the gear you made), if any */
   metricTrain?: MetricTrain | null;
+  /** the carriage stop's repeatability, 1σ mm (from how its contact face was made) */
+  stopRepeat?: number;
 }
 
 /** Bearings set right: about this much clearance. Looser and the spindle lifts under a cut. [BAL][VERIFY] */
@@ -63,6 +65,8 @@ export interface LatheState {
   carriageStop: boolean;
   /** carriage position the shop-made stop is clamped at (true z of the carriage), or null */
   stopZ: number | null;
+  /** where the carriage seats against the stop on this approach (it lands within the stop's repeatability) */
+  stopSeat?: number | null;
   /** tailstock drill chuck: drill fitted and the z of its tip */
   tail: { drill: { dia: number; label: string; oversize: number; centre?: { body: number; pilotLen: number } } | null; tip: number; centre?: { seated: boolean } | null };
   /** live manual-operation memory (lagged depth of cut, dwell timer, flags) */
@@ -77,6 +81,8 @@ export interface LatheState {
   chuckKind: 'three' | 'four' | 'centres';
   /** between centres: the dog clamped on the left end of the work (to z, out to radius r) */
   dog?: { z: number; r: number } | null;
+  /** between centres on the shop-made mandrel (bored work): its diameter */
+  onMandrel?: { dia: number } | null;
   /** anything cut since the work was chucked (a part with a history then gains a setting) */
   cutInSetup?: boolean;
   /** the four-jaw's hold on the current work (null in the three-jaw or with nothing chucked) */
@@ -135,7 +141,7 @@ export const trainFactor = (t: MetricTrain) => (t === '127' ? 1 : 47 / 37 / 1.27
 export const gearLabel = (st: LatheState) => (st.thread.metric ? `${st.thread.metric.pitch} mm pitch` : st.thread.tpi ? `${st.thread.tpi} TPI` : 'power feeds');
 
 export type MachineCommand =
-  | { kind: 'chuck'; wp?: Workpiece; flip?: boolean; grip?: number; stock?: { id: string; materialId: string; dia: number; length: number; boreDia?: number }; stickout: number }
+  | { kind: 'chuck'; wp?: Workpiece; flip?: boolean; grip?: number; stock?: { id: string; materialId: string; dia: number; length: number; boreDia?: number }; stickout: number; mandrel?: { dia: number; diaMax?: number; tir: number } }
   | { kind: 'unchuck' }
   /** loosen the chuck, pull the bar out `distance` mm (± sigma: by eye vs against a bar stop), re-tighten */
   | { kind: 'pullOut'; distance: number; sigma: number }
@@ -321,6 +327,15 @@ export function centreHole(wp: Workpiece, which: 'end' | 'start' = 'end'): { rFa
 
 /** Where the centre's point sits once it's in the hole (z of the tip). */
 export const centreSeatZ = (wp: Workpiece, rFace: number) => wp.zEnd - rFace / TAN30;
+
+/** On a mandrel the tailstock centre goes in the mandrel's end, which stands this far past the work. mm */
+export const MANDREL_STUB = 10;
+/** The hole the tailstock centre will sit in, and where its point ends up: the work's own, or the mandrel's. */
+export function tailHole(st: LatheState, wp: Workpiece): { seat: number } | null {
+  if (st.onMandrel) return { seat: wp.zEnd + MANDREL_STUB - 1.8 / TAN30 };
+  const h = centreHole(wp);
+  return h ? { seat: centreSeatZ(wp, h.rFace) } : null;
+}
 
 /** The work is held at the tailstock end by the centre. */
 export const tailSupported = (st: LatheState) => !!(st.wp && st.tail.centre?.seated);
@@ -713,6 +728,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
   // the first cut in a four-jaw chucking commits the jaws: adjusting them now would lose the setting
   if (out.events.some((e) => e.type === 'cut') && r0) { st.cutInSetup = true; if (st.four) st.four.cut = true; }
   if (cmd.kind === 'chuck' || cmd.kind === 'unchuck') st.cutInSetup = false;
+  if (cmd.kind === 'chuck' && !cmd.mandrel) st.onMandrel = null;
   if (cmd.kind === 'chuck' && st.tail.centre) { st.tail.centre.seated = false; st.tail.tip = (st.wp?.zEnd ?? 60) + 8; }
   return out;
 
@@ -726,7 +742,30 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       if (st.chuckKind === 'centres') {
         if (!cmd.wp) { events.push({ type: 'warn', message: 'Between centres takes a part with a centre hole in each end, not bar stock.' }); st.setup -= 1; break; }
         const w = cmd.flip ? flipWp(cmd.wp) : cloneWp(cmd.wp);
-        if (!centreHole(w, 'start') || !centreHole(w, 'end')) { events.push({ type: 'warn', message: 'It needs a centre hole in each end. Centre drill both ends in the chuck first.' }); st.setup -= 1; break; }
+        if (cmd.mandrel) {
+          // on the mandrel: it turns about its own bore, give or take the mandrel's runout and the slack of the fit
+          let bore = Infinity;
+          for (let i = 0; i < w.n; i++) if (solidAt(w, i)) bore = Math.min(bore, 2 * w.inner.r[i]);
+          if (!(bore > 0) || bore < cmd.mandrel.dia - 0.002) { events.push({ type: 'warn', message: 'It won’t go on the mandrel: the bore is too small (or there isn’t one right through).' }); st.setup -= 1; break; }
+          if (bore > cmd.mandrel.dia + 0.1) { events.push({ type: 'warn', message: 'It flops about on the mandrel: the bore is far too big for it.' }); st.setup -= 1; break; }
+          const k = mostSetup(w, 'inner');
+          const pb = k == null ? [0, 0] : poseOf(w, k);
+          const a1 = uniform(split(r, 'mandrel'), 0, 2 * Math.PI), a2 = uniform(split(r, 'fit'), 0, 2 * Math.PI);
+          // pressed on along the taper until it's tight: no slack if the bore falls in the mandrel's range
+          const slack = Math.max(0, bore - (cmd.mandrel.diaMax ?? cmd.mandrel.dia)) / 2;
+          setPose(w, st.setup, [pb[0] + (cmd.mandrel.tir / 2) * Math.cos(a1) + slack * Math.cos(a2), pb[1] + (cmd.mandrel.tir / 2) * Math.sin(a1) + slack * Math.sin(a2)]);
+          w.setup = st.setup; w.chuckE = 0; w.jawZ = 0; w.gripLength = 0;
+          if (w.thread) w.thread.phaseValid = false;
+          st.dog = { z: -1, r: 0 };       // the dog is on the mandrel, clear of the work
+          st.onMandrel = { dia: cmd.mandrel.dia };
+          st.wp = w;
+          timeCost = 240;
+          st.dialRefDia = null;
+          rapidToStart(st);
+          events.push({ type: 'info', message: `Pressed onto the mandrel between centres (${slack > 0.005 ? `${(2 * slack).toFixed(3)} mm of slack` : 'a snug fit'}). Bring the tailstock centre up.` });
+          break;
+        }
+        if (!centreHole(w, 'start') || !centreHole(w, 'end')) { events.push({ type: 'warn', message: 'It needs a centre hole in each end. Centre drill both ends in the chuck first — or, if it’s bored, put it on a mandrel.' }); st.setup -= 1; break; }
         w.setup = st.setup; w.chuckE = 0; w.jawZ = 0; w.gripLength = 0;
         if (w.thread) w.thread.phaseValid = false;
         // it turns about the line through its two centre holes, wherever it's been before
@@ -814,7 +853,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       break;
     }
     case 'unchuck': {
-      st.wp = null; st.four = null; st.dog = null; st.spindleOn = false; timeCost = 30;
+      st.wp = null; st.four = null; st.dog = null; st.onMandrel = null; st.spindleOn = false; timeCost = 30;
       if (st.tail.centre) { st.tail.centre.seated = false; st.tail.tip = 200; }
       break;
     }
@@ -956,7 +995,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         events.push({ type: 'crash', message: st.chuckKind === 'centres' ? 'That would run the tool into the dog — the feed was knocked off short of it.' : 'That would run the tool into the chuck jaws — the feed was knocked off 0.5 mm short. Check your Z zero.' });
       }
       const dIdeal = targetIdeal - toolZIdeal(st);
-      const sigma = st.carriageStop ? 0.01 : 0.08; // [BAL] disengaging the feed by eye vs against a stop
+      const sigma = st.carriageStop ? (st.cond.stopRepeat ?? 0.01) : 0.08; // [BAL] disengaging the feed by eye vs against a stop
       st.carriageIdeal += dIdeal;
       st.carriage += dIdeal + normal(r, 0, sigma);
       const zTo = toolZ(st);
@@ -1030,10 +1069,10 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       if (!st.tail.centre) { events.push({ type: 'warn', message: 'Put the live centre in the tailstock first.' }); break; }
       if (cmd.action === 'out') { st.tail.centre.seated = false; st.tail.tip = (wp?.zEnd ?? 60) + 8; timeCost = 10; break; }
       if (!needWork()) break;
-      const hole = centreHole(wp!);
+      const hole = tailHole(st, wp!);
       if (!hole) { events.push({ type: 'warn', message: 'The end has no centre hole for the point to sit in. Centre drill it first.' }); break; }
       if (!st.cond.tailLocks) { events.push({ type: 'warn', message: 'The tailstock slides back as soon as the centre takes any load — it won’t lock without its clamp stud (R3).' }); break; }
-      st.tail.tip = centreSeatZ(wp!, hole.rFace);
+      st.tail.tip = hole.seat;
       st.tail.centre.seated = true;
       timeCost = 30;
       events.push({ type: 'info', message: 'The centre’s in. Snug, not tight: the work should still turn by hand.' });

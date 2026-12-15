@@ -3,6 +3,7 @@
  * (TECHNICAL_ARCHITECTURE §5.5, task M2-16). No dependencies: tiny promise wrapper over IndexedDB.
  */
 import { SAVE_VERSION, STUD_BAR, upgradeToLatheOpening, type GameState } from '../game/state';
+import { newTooling } from '../game/tooling';
 
 export interface SaveEnvelope {
   saveVersion: number;
@@ -69,6 +70,17 @@ const migrations: Record<number, (g: any) => any> = {
     const sim = g.lathe?.sim;
     if (sim?.cond) sim.cond.bearing ??= 0.05;
     if (g.lathe) { g.lathe.bearingsAdjusted ??= false; g.lathe.bearingRunIn ??= false; g.lathe.bearingLift ??= null; }
+    return g;
+  },
+  // v8 → v9: shop-made tooling in one place (game/tooling.ts), each with how well it was made
+  8: (g) => {
+    const t = newTooling();
+    const cs = g.carriageStop, bs = g.barStop;
+    if (cs?.made) Object.assign(t['carriage-stop'], { made: true, how: 'quick', q: { repeat: 0.01 }, uses: cs.uses ?? 0, minutesSaved: cs.minutesSaved ?? 0 });
+    if (bs?.made) Object.assign(t['bar-stop'], { made: true, how: 'quick', q: { repeat: 0.01 }, uses: bs.uses ?? 0, minutesSaved: bs.minutesSaved ?? 0, setting: bs.setting ?? null });
+    g.tooling ??= t;
+    delete g.carriageStop; delete g.barStop;
+    if (g.lathe?.sim?.cond && t['carriage-stop'].made) g.lathe.sim.cond.stopRepeat ??= 0.01;
     return g;
   },
 };

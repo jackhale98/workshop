@@ -10,13 +10,14 @@
  * Hot path: `step` mutates the state it is given (the caller owns it). Deterministic for a given
  * sequence of (input, dt).
  */
+import { normal, split } from '../core/rng';
 import { material } from '../content/materials';
 import { SOUTHFIELD_9 } from '../content/equipment';
 import { clamp } from '../core/units';
 import { zeroContrib } from './errors';
 import {
   barCollision, cool, feedMm, heatStep, historyForPiece, maxOD, placeFour, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workComplianceFor,
-  centreHole, centreSeatZ, tailAxisOffset, tailSupported, spindleStiff, bearingRa,
+  tailHole, tailAxisOffset, tailSupported, spindleStiff, bearingRa,
   BUE_RADIAL, E_HSS, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
@@ -208,8 +209,14 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   if (st.spindleOn && inp.powerFeed === 'cross') dCross += (feedMm(st) * 0.5 * revPerSec * dt) / st.x.mmPerGrad;
 
   // carriage stop: the stop is a hard limit for the carriage moving towards the chuck
-  if (st.stopZ != null && dz < 0 && st.carriage + dz <= st.stopZ + 1e-9) {
-    dz = Math.min(0, st.stopZ - st.carriage);
+  // each approach seats a little differently: as repeatable as the stop's contact face
+  if (st.stopZ != null && st.carriage > st.stopZ + 1) st.stopSeat = null;
+  if (st.stopZ != null && st.stopSeat == null && dz < 0 && st.carriage + dz <= st.stopZ + 1) {
+    st.stopSeat = st.stopZ + normal(split(st.rng, `seat:${Math.round(st.t * 1000)}`), 0, st.cond.stopRepeat ?? 0.01);
+  }
+  const seat = st.stopSeat ?? st.stopZ;
+  if (seat != null && dz < 0 && st.carriage + dz <= seat + 1e-9) {
+    dz = Math.min(0, seat - st.carriage);
     rep.atStop = true;
     if (inp.powerFeed === 'long') rep.knockedOff = true;
     if (nutClosed) {
@@ -598,8 +605,8 @@ function stampBlade(wp: Workpiece, z: number, x: number, w: number, ra: number):
  */
 function seatCentre(st: LatheState, wp: Workpiece, from: number, rep: FrameReport) {
   const c = st.tail.centre!;
-  const hole = centreHole(wp);
-  const stopAt = hole ? centreSeatZ(wp, hole.rFace) : wp.zEnd;
+  const hole = tailHole(st, wp);
+  const stopAt = hole ? hole.seat : wp.zEnd;
   const say = (type: 'info' | 'warn', message: string) => {
     if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type, message }); st.live.lastWarnT = st.t; }
   };

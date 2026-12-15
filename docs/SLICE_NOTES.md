@@ -34,6 +34,13 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0t. Built to grow: component registry, tooling made to a drawing, story as data
+
+- **Machine components** (`game/machine.ts`): one entry per lathe part (ways, cross-slide nut, gib, tail stud, tailstock, bearings, headstock, chucks, banjo, motor) with its record line and whether it is done. The Restore tab and the ledger's machine record are built from it; a new restoration is an entry plus a card.
+- **Tooling is a made part** (`game/tooling.ts`): carriage stop, bar stop and the new **mandrel** each have a drawing. Make it the quick way (a fixed, middling result) or turn it yourself and fit the part you made: it is judged from its measured geometry, and those numbers become the machine's. A stop's repeatability follows its seat face finish (`cond.stopRepeat`, bar-stop sigma); the mandrel's diameter, taper and run-out are what a bore mounted on it gets. The R3 clamp stud's thread verdict sets how well the tailstock locks. Replace the worst piece of kit and the parts get better. Save v9 moves the old stop flags into `g.tooling`.
+- **Story as data** (`game/story.ts`): `BEATS` (when → jobs + notes + flag, idempotent, so old saves catch up) and `GOALS` (the shop's Next line: the first goal whose condition holds). A new customer arc is entries in those two lists and jobs in `jobs.ts`.
+- Not modelled: the conversion gear's tooth spacing does not change the lead (a spacing error averages out over a revolution; its effect is far under the job tolerance).
+
 ## 0s. The finale: metric threads and the 127 gear
 
 - **Metric on an inch lathe.** A conversion train on the banjo (`cond.metricTrain`) puts metric pitches on the gear chart. The 127 is exact; the 47/37 pair cuts 0.021 % long (47/37 = 1.27027). A metric pitch on an 8 TPI leadscrew has no thread-dial relation, so open the half-nut and the next pass lands out of the groove: the procedure is close it once, and at the end of each pass stop, wind out, **reverse** (new motor switch), run back, stop, wind in to the number, forward. Reversing with the tool in the cut drags it on its back: the spindle stops.

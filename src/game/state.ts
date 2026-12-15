@@ -6,7 +6,7 @@
 import { INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
 import { makeRng, normal, split, type RngState } from '../core/rng';
-import { apply, initLathe, placeFour, settingFor, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
+import { apply, centreHole, initLathe, placeFour, settingFor, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
 import { AXLE_STUD, CLAMP_STUD, evaluateNut, M10_STUD, M12_SCREW, tryNut, type NutFit, type StudFit } from '../sim/fit';
 import { maxOD, MAX_OUT_SUPPORTED } from '../sim/lathe';
@@ -21,8 +21,10 @@ import {
   startPlate, touchUp, turnLeadscrew, type GearProject,
 } from './gear';
 import type { MetricTrain } from '../sim/lathe';
+import { newTooling, TOOLING, type ToolingId, type ToolingState } from './tooling';
+import { runStory } from './story';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -61,8 +63,9 @@ export interface GameState {
   lathe: {
     owned: boolean; seized: boolean; sim: LatheState | null; nutInstalled: boolean; gibAdjusted: boolean;
     spindleSeconds: number; nutFit: NutFit | null;
-    /** R3: a new tailstock clamp stud holds the tailstock where you lock it */
+    /** R3: a new tailstock clamp stud holds the tailstock where you lock it — and how well it fits its nut (0–1) */
     tailLocked?: boolean;
+    tailLockQ?: number;
     /** R4: times the tailstock's been set over and locked; and whether it's now on the spindle axis (to ~0.02 mm) */
     tailSetovers?: number;
     tailAligned?: boolean;
@@ -73,9 +76,8 @@ export interface GameState {
   };
   jobs: Job[];
   rel: Record<CustomerId, number>;
-  carriageStop: { made: boolean; uses: number; minutesSaved: number };
-  /** shop-made bar stop: a rod in the spindle bore the bar is pulled out against */
-  barStop: { made: boolean; setting: number | null; uses: number; minutesSaved: number };
+  /** shop-made tooling (game/tooling.ts): stops, mandrels… each with what it was made to and how well */
+  tooling: Record<ToolingId, ToolingState>;
   flags: Record<string, number | boolean | string>;
   binderSeen: string[];
   notes: Note[];
@@ -102,8 +104,7 @@ export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
     hasTap: false, hasOil: true,
     lathe: { owned: true, seized: true, sim: initLathe(seed), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
     jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0 },
-    carriageStop: { made: false, uses: 0, minutesSaved: 0 },
-    barStop: { made: false, setting: null, uses: 0, minutesSaved: 0 },
+    tooling: newTooling(),
     flags: { tutStep: 0 }, binderSeen: [], notes: [], listings: [], readings: [], log: [],
     capability: { bestTol: 0.2, delivered: 0, latheParts: 0 },
     rng: makeRng(seed),
@@ -226,54 +227,7 @@ export const SHOP_ITEMS = [
 /* ---------------- story (D18) ---------------- */
 
 function storyCheck(g: GameState) {
-  const f = g.flags;
-  const done = (key: string) => g.jobs.some((j) => j.key === key && j.status === 'delivered');
-  if (f.lathefreed && f.firstCut && f.measured && !f.nutNote) {
-    f.nutNote = true;
-    note(g, 'Margin note, binder p.31', 'Cross-slide nut on this one is shot. Make a new one: bronze, 3/4 in body, tapped 1/2-10 Acme. You’ll have to make it on the same lathe.', 'backlash');
-    if (!g.jobs.some((j) => j.key === 'spacers')) g.jobs.push(keyJob('spacers', g.day));
-  }
-  if (g.lathe.owned && !g.lathe.seized && g.day >= 3 && !g.jobs.some((j) => j.key === 'pin')) g.jobs.push(keyJob('pin', g.day));
-  if ((g.lathe.tailLocked || done('bushing')) && !g.jobs.some((j) => j.key === 'eccentric')) {
-    g.jobs.push(keyJob('eccentric', g.day));
-    note(g, 'H. Lindqvist Restorations', 'I’ve an odd one for you: an eccentric for an oil pump. You’ll want a four-jaw for it — there’s a used one going in the market, and a long-travel dial indicator to set the throw.');
-  }
-  if (g.hasFourJaw && !g.jobs.some((j) => j.key === 'block')) {
-    g.jobs.push(keyJob('block', g.day));
-    note(g, 'Millbrook Makerspace', 'Heard you’ve got a four-jaw now. We need a round spigot on the end of a square block — no three-jaw will hold that.');
-  }
-  if (g.lathe.tailLocked && (done('eccentric') || done('block')) && !g.jobs.some((j) => j.key === 'axle')) {
-    g.jobs.push(keyJob('axle', g.day));
-    note(g, 'Millbrook Makerspace', 'Another one for the big printer: a long, thin axle. 150 mm of 12 mm shaft that has to be the same size end to end.');
-    note(g, 'Margin note, binder p.34', 'Long and thin: hold the end with the tailstock centre, or it springs away and comes out fat in the middle of nowhere. And if you hold it with the centre, the tailstock had better be on the spindle’s axis — this one isn’t.', 'tailstock');
-  }
-  if (g.lathe.tailLocked && !g.jobs.some((j) => j.key === 'adjuster')) {
-    g.jobs.push(keyJob('adjuster', g.day));
-    note(g, 'Spoke & Chain bikes', 'You can cut threads now? I’ve a track bike with a stripped chain adjuster. ½-20 — I’ll leave the nut with you.');
-  }
-  if (done('shaft') && !f.metricStory) {
-    f.metricStory = true;
-    if (!g.jobs.some((j) => j.key === 'mbolt')) g.jobs.push(keyJob('mbolt', g.day));
-    note(g, 'H. Lindqvist Restorations', 'I’ve gone and bought an Italian bike — a Benelli. Every thread on it is metric. Can the old Southfield cut metric? There’s no hurry on the stud.');
-    note(g, 'Margin note, binder p.41', 'Metric on this lathe needs a 127 in the train, and there isn’t one. Make it: a dividing plate, a blank, a fly cutter. It’s a week of evenings and the best thing you’ll make on her. (Lathe → Restore → Project.)', 'conversion-gear');
-  }
-  if (g.lathe.sim?.cond.metricTrain && !g.jobs.some((j) => j.key === 'feedscrew')) {
-    g.jobs.push(keyJob('feedscrew', g.day));
-    note(g, 'Millbrook Makerspace', 'Word is you can cut metric now. We need a feed screw for a milling table — and the lead matters.');
-  }
-  if (g.lathe.tailAligned && !f.bearingNote) {
-    f.bearingNote = true;
-    note(g, 'Margin note, binder p.36', 'Lever the chuck up with the indicator on it. If it lifts more than a hundredth, the headstock bearings want taking up — shims and cap nuts, a bit at a time, and feel it after a run. (R5)', 'bearings');
-  }
-  if (done('axle') && !g.jobs.some((j) => j.key === 'shaft')) {
-    g.jobs.push(keyJob('shaft', g.day));
-    note(g, 'H. Lindqvist Restorations', 'Your axle went down well at the makerspace. I’ve a shaft for you: two journals that have to run true to each other. Turn it end for end in a chuck and you’ll be chasing your tail.');
-    note(g, 'Margin note, binder p.35', 'Two diameters that must run true, with the work turned end for end? Put it between centres. It goes back on the same two holes every time, so the second end comes out on the same axis as the first.', 'centres');
-  }
-  if (g.capability.bestTol <= 0.05 && g.capability.latheParts > 0 && !g.jobs.some((j) => j.key === 'bushing')) {
-    g.jobs.push(keyJob('bushing', g.day));
-    note(g, 'Spoke & Chain bikes', 'I mentioned your spacers to Lindqvist, the bike restorer. Expect a call.');
-  }
+  runStory(g, { note, keyJob });
 }
 
 /* ---------------- jobs ---------------- */
@@ -475,43 +429,68 @@ export function setOverTailstock(g: GameState, movedMm: number): string | null {
   return null;
 }
 
-export function makeCarriageStop(g: GameState): string | null {
+/** Put a tool's numbers into the machine where the machine needs them. */
+function applyTooling(g: GameState, id: ToolingId) {
+  const t = g.tooling[id], sim = g.lathe.sim;
+  if (!sim || !t.made) return;
+  if (id === 'carriage-stop') { sim.carriageStop = true; sim.cond.stopRepeat = t.q.repeat ?? 0.01; }
+}
+
+/** Knock one up quickly from an offcut: an ordinary one. */
+export function makeToolingQuick(g: GameState, id: ToolingId): string | null {
+  const def = TOOLING[id], t = g.tooling[id];
   if (!g.lathe.sim || g.lathe.seized) return 'Free the lathe first.';
-  if (g.carriageStop.made) return 'Already made.';
-  const steel = g.stock.find((s) => s.materialId === 'steel-1018' && s.shape === 'round' && !s.wp && s.length >= 40);
-  if (!steel) return 'Needs a short piece of mild steel round bar.';
-  steel.length -= 35;
-  g.carriageStop.made = true;
-  g.lathe.sim.carriageStop = true;
-  spend(g, 55);
-  log(g, 'Made a carriage stop from steel offcut: repeatable shoulder and parting lengths. (Tooling ledger)');
+  if (t.made) return 'Already made.';
+  if (g.lathe.sim.wp) return 'Unchuck the work first — you need the lathe to make it.';
+  const steel = g.stock.find((s) => s.materialId === def.materialId && s.shape === 'round' && !s.wp && s.length >= def.quick.stockLen);
+  if (!steel) return `Needs a ${def.quick.stockLen} mm piece of ${def.materialId === 'steel-1018' ? 'mild steel' : 'bar'} round bar.`;
+  steel.length -= def.quick.stockLen - 15;
+  Object.assign(t, { made: true, how: 'quick', q: { ...def.quick.q } });
+  spend(g, def.quick.minutes);
+  applyTooling(g, id);
+  log(g, `Made a ${def.name.toLowerCase()} from an offcut: ${def.effect(t.q)}. (Tooling ledger)`);
+  return null;
+}
+
+/** What a part from the tray would make as this tool (without using it). */
+export function judgeTooling(g: GameState, id: ToolingId, partId: string) {
+  const p = g.parts.find((x) => x.id === partId);
+  return p ? TOOLING[id].judge(p.wp) : null;
+}
+
+/** Put a part you made to the drawing into service: its measurements set the tool's numbers. */
+export function fitTooling(g: GameState, id: ToolingId, partId: string): string | null {
+  const p = g.parts.find((x) => x.id === partId); if (!p) return 'No such part.';
+  const def = TOOLING[id], t = g.tooling[id];
+  if (p.materialId !== def.materialId) return `It wants to be ${def.materialId === 'steel-1018' ? 'mild steel' : def.materialId}.`;
+  const r = def.judge(p.wp);
+  if (!r.ok) return `Won’t do: ${r.notes.join(' ')}`;
+  const before = t.made ? def.effect(t.q) : null;
+  Object.assign(t, { made: true, how: 'drawing', q: r.q });
+  g.parts = g.parts.filter((x) => x !== p);
+  spend(g, 15);
+  applyTooling(g, id);
+  log(g, `Put the ${def.name.toLowerCase()} you made into service: ${def.effect(t.q)}${before ? ` (was: ${before})` : ''}. (Tooling ledger)`);
   return null;
 }
 
 /** A use of the carriage stop in manual work (the carriage came up against it). */
 export function noteStopUse(g: GameState) {
-  g.carriageStop.uses += 1;
-  g.carriageStop.minutesSaved += 1.5; // no measuring the shoulder / parting position [BAL]
+  const t = g.tooling['carriage-stop'];
+  t.uses += 1;
+  t.minutesSaved += 1.5; // no measuring the shoulder / parting position [BAL]
 }
 
-export function makeBarStop(g: GameState): string | null {
-  if (!g.lathe.sim || g.lathe.seized) return 'Free the lathe first.';
-  if (g.barStop.made) return 'Already made.';
-  if (g.lathe.sim.wp) return 'Unchuck the work first — you need the lathe to make it.';
-  const steel = g.stock.find((s) => s.materialId === 'steel-1018' && s.shape === 'round' && !s.wp && s.length >= 70);
-  if (!steel) return 'Needs a 70 mm piece of mild steel round bar.';
-  steel.length -= 55;
-  g.barStop.made = true;
-  spend(g, 45);
-  log(g, 'Made a bar stop: a steel rod with a screwed collar that sits in the spindle bore. Pull the bar out against it and every piece sticks out the same. (Tooling ledger)');
-  return null;
-}
+/** The old names, kept for scripts and tests. */
+export const makeCarriageStop = (g: GameState) => makeToolingQuick(g, 'carriage-stop');
+export const makeBarStop = (g: GameState) => makeToolingQuick(g, 'bar-stop');
 
 export function setBarStop(g: GameState): string | null {
   const wp = g.lathe.sim?.wp;
-  if (!g.barStop.made) return 'Make the bar stop first.';
+  const bs = g.tooling['bar-stop'];
+  if (!bs.made) return 'Make the bar stop first.';
   if (!wp || wp.origin) return 'Chuck the bar first.';
-  g.barStop.setting = wp.zEnd;
+  bs.setting = wp.zEnd;
   spend(g, 3);
   log(g, `Set the bar stop for ${wp.zEnd.toFixed(1)} mm out of the jaws.`);
   return null;
@@ -522,11 +501,12 @@ export function pullBar(g: GameState, mode: 'stop' | number): string | null {
   const sim = g.lathe.sim; const wp = sim?.wp;
   if (!sim || !wp) return 'Nothing in the chuck.';
   let distance: number, sigma: number;
+  const bs = g.tooling['bar-stop'];
   if (mode === 'stop') {
-    if (!g.barStop.made || g.barStop.setting == null) return 'Set the bar stop first.';
-    distance = g.barStop.setting - wp.zEnd;
+    if (!bs.made || bs.setting == null) return 'Set the bar stop first.';
+    distance = bs.setting - wp.zEnd;
     if (distance <= 0.5) return 'The bar is already out to the stop.';
-    sigma = 0.01; // against a stop [BAL]
+    sigma = bs.q.repeat ?? 0.01; // against the stop: as repeatable as its contact face [BAL]
   } else { distance = mode; sigma = 0.5; } // by eye against a rule [BAL]
   // the bar comes out towards the tool: it has to be wound clear first
   const tz = toolZ(sim), tx = toolX(sim);
@@ -536,7 +516,7 @@ export function pullBar(g: GameState, mode: 'stop' | number): string | null {
   if (warn && 'message' in warn) return warn.message;
   g.lathe.sim = r.state;
   spend(g, r.timeCost / 60);
-  if (mode === 'stop') { g.barStop.uses += 1; g.barStop.minutesSaved += 2; }
+  if (mode === 'stop') { bs.uses += 1; bs.minutesSaved += 2; }
   return null;
 }
 
@@ -582,11 +562,14 @@ export function chuckPart(g: GameState, partId: string, flip: boolean, grip: num
   if (len < 8) return 'Too short to grip safely.';
   const gr = Math.max(5, Math.min(grip, len - 3));
   const wp = { ...p.wp, origin: { kind: 'part' as const, id: p.id, label: p.label, tapped: p.tapped, madeDay: p.madeDay } };
-  const r = apply(sim, { kind: 'chuck', wp, flip, grip: sim.chuckKind === 'centres' ? undefined : gr, stickout: len - gr });
+  // between centres, bored work without centre holes goes on the shop-made mandrel
+  const md = g.tooling.mandrel;
+  const onMandrel = sim.chuckKind === 'centres' && md.made && !(centreHole(p.wp, 'start') && centreHole(p.wp, 'end'));
+  const r = apply(sim, { kind: 'chuck', wp, flip, grip: sim.chuckKind === 'centres' ? undefined : gr, stickout: len - gr, ...(onMandrel ? { mandrel: { dia: md.q.dia ?? 15.86, diaMax: md.q.diaMax, tir: md.q.tir ?? 0.05 } } : {}) });
   if (!r.state.wp) { const w = r.events.find((e) => e.type === 'warn'); return w && 'message' in w ? w.message : 'It won’t go in.'; }
   g.lathe.sim = r.state;
   g.parts = g.parts.filter((x) => x.id !== partId);
-  if (r.state.chuckKind === 'centres') { spend(g, r.timeCost / 60); log(g, `Put ${p.label} between centres, ${flip ? 'the other way round' : 'as it came off'}, with the dog on the left end.`); return null; }
+  if (r.state.chuckKind === 'centres') { spend(g, r.timeCost / 60); log(g, onMandrel ? `Put ${p.label} on the mandrel, between centres.` : `Put ${p.label} between centres, ${flip ? 'the other way round' : 'as it came off'}, with the dog on the left end.`); return null; }
   spend(g, r.timeCost / 60);
   if (r.state.four?.raysStale) refreshFourRays(g);
   log(g, `Chucked ${p.label} ${flip ? 'the other way round' : 'as it came off'} in the ${r.state.chuckKind === 'four' ? 'four' : 'three'}-jaw, ${gr.toFixed(0)} mm in the jaws.`);
@@ -634,7 +617,7 @@ export function latheCmd(g: GameState, cmd: MachineCommand): CmdOutcome {
     if (e.type === 'cut') {
       g.lathe.spindleSeconds += e.summary.timeS;
       g.flags.firstCut = true;
-      if (r.state.carriageStop && cmd.kind === 'feedZ') { g.carriageStop.uses += 1; g.carriageStop.minutesSaved += 1.5; }
+      if (r.state.carriageStop && cmd.kind === 'feedZ') noteStopUse(g);
       if (e.summary.chatter) flagBinder(g, 'chatter');
       if (e.summary.bue) flagBinder(g, 'bue');
       if (e.summary.workHardened) flagBinder(g, 'work-hardening');
@@ -817,7 +800,7 @@ export const STUD_BAR: StockItem = { id: 'stk-steel-half', materialId: 'steel-10
 /** Drilled holes run over size; less so once the tailstock locks (R3). [VERIFY] */
 export function drillOversize(g: GameState): number {
   const spread = ((g.day * 7 + g.parts.length * 3 + Math.round(g.minute)) % 5) * 0.012;
-  return g.lathe.tailLocked ? 0.015 + spread * 0.3 : 0.03 + spread;
+  return g.lathe.tailLocked ? 0.015 + spread * 0.3 + 0.03 * (1 - (g.lathe.tailLockQ ?? 1)) : 0.03 + spread;
 }
 
 /** Square bar as work: its radius map is the swept outside (half the diagonal); its true shape is its history's section. */
@@ -875,6 +858,8 @@ export function installStud(g: GameState, partId: string): StudFit | string {
   spend(g, 15);
   if (!r.installable) return `Won’t do: ${[r.feel, ...r.notes].join(' ')}`;
   g.lathe.tailLocked = true;
+  // how well the stud fits its nut decides how hard the tailstock locks: a sloppy thread lets it shift under the drill
+  g.lathe.tailLockQ = r.verdict === 'loose' ? 0.5 : r.verdict === 'snug' ? 0.95 : 1;
   if (g.lathe.sim) g.lathe.sim.cond.tailLocks = true;
   g.parts = g.parts.filter((x) => x.id !== partId);
   log(g, 'Fitted the new tailstock clamp stud. The tailstock locks solid now. (Restoration R3)');

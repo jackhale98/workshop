@@ -6,7 +6,7 @@ const tolText = (f: { plus: number; minus: number }) =>
   f.plus === f.minus ? `±${f.plus}` : `+${f.plus} / −${f.minus}`;
 
 /** Engineering drawing generated from the job's features (D9 / M3-15 lite), customer's units shown alongside. */
-export function Drawing({ job }: { job: Job }) {
+export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materialId' | 'qty' | 'units'> & { customer?: Job['customer'] } }) {
   const ink = '#1b1d21';
   const od = job.features.find((f) => f.kind === 'od') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
   const id = job.features.find((f) => f.kind === 'id') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
@@ -68,7 +68,7 @@ export function Drawing({ job }: { job: Job }) {
         <rect x="330" y="232" width="222" height="60" fill="none" stroke={ink} />
         <line x1="330" y1="252" x2="552" y2="252" stroke={ink} /><line x1="330" y1="272" x2="552" y2="272" stroke={ink} />
         <text x="336" y="246" fontWeight="700">{job.title.toUpperCase()}</text>
-        <text x="336" y="266">{CUSTOMERS[job.customer].name}</text>
+        <text x="336" y="266">{job.customer ? CUSTOMERS[job.customer].name : 'Shop tooling'}</text>
         <text x="336" y="286">{material(job.materialId).name} · QTY {job.qty} · mm · NTS</text>
       </g>
       {job.units === 'imperial' && od && (
