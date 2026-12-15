@@ -67,11 +67,25 @@ export function evaluateNut(part: Workpiece, slot = CROSS_NUT_SLOT): NutFit {
 
 /* ---------------- R3: the tailstock clamp stud (an outside 1/2-13 UNC thread) ---------------- */
 
+/** An outside thread and the nut it has to run into. `tpi` may be fractional for a metric pitch (25.4 / pitch). */
+export interface StudSpec {
+  tpi: number;
+  /** metric: the nominal pitch, mm */
+  metric?: number;
+  major: [number, number];
+  pd: [number, number];
+  nutPd: number;
+  nutMinor: number;
+  threadLen: number;
+  length: [number, number];
+  shank: [number, number];
+}
+
 /**
  * 1/2-13 UNC class 2A outside thread, and the old tailstock clamp nut it has to run into
  * (ASME B1.1 limits, converted; the nut is a worn-in 2B nut near the middle of its band) [VERIFY R-10].
  */
-export const CLAMP_STUD = {
+export const CLAMP_STUD: StudSpec = {
   tpi: 13,
   major: [12.344, 12.662] as [number, number],    // 0.4860–0.4985 in
   pd: [11.265, 11.392] as [number, number],       // 0.4435–0.4485 in
@@ -83,7 +97,7 @@ export const CLAMP_STUD = {
 };
 
 /** ½-20 UNF class 2A, and the customer's nut (2B, mid-band) [VERIFY R-10]. */
-export const AXLE_STUD: typeof CLAMP_STUD = {
+export const AXLE_STUD: StudSpec = {
   tpi: 20,
   major: [12.461, 12.667],                        // 0.4906–0.4987 in
   pd: [11.732, 11.841],                           // 0.4619–0.4662 in
@@ -92,6 +106,19 @@ export const AXLE_STUD: typeof CLAMP_STUD = {
   threadLen: 20,
   length: [39.7, 40.3],
   shank: [12.0, 12.75],
+};
+
+/** M10 × 1.5 6g, and the customer's 6H nut (ISO 965 limits) [VERIFY]. */
+export const M10_STUD: StudSpec = {
+  tpi: 25.4 / 1.5, metric: 1.5,
+  major: [9.732, 9.968], pd: [8.862, 8.994], nutPd: 9.10, nutMinor: 8.50, threadLen: 25,
+  length: [44.7, 45.3], shank: [9.7, 10.0],
+};
+/** M12 × 1.75 6g feed screw, and its 6H nut [VERIFY]. */
+export const M12_SCREW: StudSpec = {
+  tpi: 25.4 / 1.75, metric: 1.75,
+  major: [11.701, 11.966], pd: [10.679, 10.829], nutPd: 10.95, nutMinor: 10.25, threadLen: 110,
+  length: [149.5, 150.5], shank: [11.7, 12.0],
 };
 
 export type NutVerdict = 'none' | 'wrongPitch' | 'crossed' | 'wontStart' | 'binds' | 'snug' | 'good' | 'loose';
@@ -118,7 +145,9 @@ export function tryNut(wp: Workpiece, spec = CLAMP_STUD): StudFit {
   const p = 25.4 / spec.tpi;
   const base = { pd: null, major: null, minor: null, threadLen: 0, installable: false, turns: 0 };
   if (!tr) return { ...base, verdict: 'none', feel: 'There’s no thread to put a nut on.', notes: [] };
-  if (tr.tpi !== spec.tpi) return { ...base, verdict: 'wrongPitch', feel: `The nut won’t go past the first thread: this is ${tr.tpi} TPI, the nut is ${spec.tpi}.`, notes: [] };
+  const pThread = 25.4 / tr.tpi, pNut = 25.4 / spec.tpi;
+  const label = (tpi: number, m?: number) => (m ? `${m} mm pitch` : Number.isInteger(tpi) ? `${tpi} TPI` : `${(25.4 / tpi).toFixed(3)} mm pitch`);
+  if (Math.abs(pThread - pNut) > 0.003 * pNut) return { ...base, verdict: 'wrongPitch', feel: `The nut won’t go past the first thread: this is ${label(tr.tpi, tr.metric)}, the nut is ${label(spec.tpi, spec.metric)}.`, notes: [] };
   // how far from the end the thread form runs (root clearly below the crest)
   const ex0 = threadExtremes(wp, 0.5, 0.5 + 2 * p);
   let len = 0;

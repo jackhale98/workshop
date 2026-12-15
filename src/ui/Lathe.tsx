@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { act, getRoot, lathe, setUI, spindle, toast, useGame, useUI } from '../app/store';
 import * as G from '../game/state';
-import { centreHole, MAX_OUT_SUPPORTED, diaByDial, feedMm, maxOD, tool, toolX, toolZ, xDialGrads, zReadout } from '../sim/lathe';
+import { centreHole, gearLabel, METRIC_PITCHES, MAX_OUT_SUPPORTED, diaByDial, feedMm, maxOD, tool, toolX, toolZ, xDialGrads, zReadout } from '../sim/lathe';
 import { cuttingSpeed, spindleRpm, LUBE, type LubeMode } from '../sim/physics';
 import { DRILLS, INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
@@ -249,18 +249,19 @@ function SetupTab() {
 function ThreadSetup() {
   const g = useGame();
   const sim = g.lathe.sim!;
-  const [tpi, setTpi] = useState<string>(sim.thread.tpi ? String(sim.thread.tpi) : 'feeds');
-  const cur = sim.thread.tpi ? String(sim.thread.tpi) : 'feeds';
+  const cur = sim.thread.metric ? `m${sim.thread.metric.pitch}` : sim.thread.tpi ? String(sim.thread.tpi) : 'feeds';
+  const [tpi, setTpi] = useState<string>(cur);
   return (
     <>
       <h3 className="label">Change gears — threading</h3>
       <div className="row tight">
         <select aria-label="Change gears" value={tpi} onChange={(e) => setTpi(e.target.value)}>
           <option value="feeds">Power feeds</option>
-          {SOUTHFIELD_9.threadsTpi.map((t) => <option key={t} value={String(t)}>{t} TPI</option>)}
+          <optgroup label="Inch (the gear chart)">{SOUTHFIELD_9.threadsTpi.map((t) => <option key={t} value={String(t)}>{t} TPI</option>)}</optgroup>
+          {sim.cond.metricTrain && <optgroup label={`Metric (through the ${sim.cond.metricTrain} train)`}>{METRIC_PITCHES.map((p) => <option key={p} value={`m${p}`}>{p} mm pitch</option>)}</optgroup>}
         </select>
-        <button className="btn sm" data-coach="btn:gears" disabled={tpi === cur || sim.thread.halfNut !== 'open'} onClick={() => lathe({ kind: 'gears', tpi: tpi === 'feeds' ? null : +tpi })}>Change gears ({SOUTHFIELD_9.gearChangeMin} min)</button>
-        <span className="small muted">Now: {cur === 'feeds' ? 'power feeds' : `${cur} TPI`}</span>
+        <button className="btn sm" data-coach="btn:gears" disabled={tpi === cur || sim.thread.halfNut !== 'open'} onClick={() => lathe(tpi.startsWith('m') ? { kind: 'gears', tpi: null, metric: +tpi.slice(1) } : { kind: 'gears', tpi: tpi === 'feeds' ? null : +tpi })}>Change gears ({SOUTHFIELD_9.gearChangeMin} min)</button>
+        <span className="small muted">Now: {gearLabel(sim)}</span>
       </div>
       <h3 className="label">Top slide</h3>
       <div className="seg">
@@ -717,7 +718,8 @@ function MachineDeck() {
       </div>
 
       <div className="row">
-        <button data-coach="btn:spindle" className={`btn lever ${sim.spindleOn ? 'on' : 'primary'}`} disabled={g.lathe.seized} onClick={() => spindle(!sim.spindleOn)}>{sim.spindleOn ? '■ Stop spindle' : '▶ Start spindle'}</button>
+        <button data-coach="btn:spindle" className={`btn lever ${sim.spindleOn ? 'on' : 'primary'}`} disabled={g.lathe.seized} onClick={() => spindle(!sim.spindleOn)}>{sim.spindleOn ? '■ Stop spindle' : (sim.spindleDir ?? 1) < 0 ? '◀ Start in reverse' : '▶ Start spindle'}</button>
+        {sim.thread.tpi != null && <button className={`btn sm ${(sim.spindleDir ?? 1) < 0 ? 'on' : ''}`} title="Motor direction: reverse runs the carriage back on the leadscrew" onClick={() => lathe({ kind: 'spindle', rpm: sim.rpm, on: false, dir: (sim.spindleDir ?? 1) < 0 ? 1 : -1 })}>{(sim.spindleDir ?? 1) < 0 ? 'Reverse ✓' : 'Reverse'}</button>}
         <select aria-label="Spindle speed" value={sim.rpm} onChange={(e) => lathe({ kind: 'spindle', rpm: +e.target.value, on: sim.spindleOn })}>
           {SPEEDS.map((r) => <option key={r} value={r}>{r} rpm</option>)}
         </select>

@@ -147,12 +147,14 @@ export const PHASE_TOL = 0.03;
 function engageThread(st: LatheState, wp: Workpiece, phase: number, rep: FrameReport) {
   const tpi = st.thread.tpi!;
   const pitch = MM_PER_INCH / tpi;
+  const metric = st.thread.metric?.pitch;
   const tr = wp.thread;
-  if (!tr) { wp.thread = { tpi, phase, phaseValid: true, crossed: false, passes: 1 }; return; }
+  const name = (t: number, m?: number) => (m ? `${m} mm pitch` : `${t} TPI`);
+  if (!tr) { wp.thread = { tpi, phase, phaseValid: true, crossed: false, passes: 1, ...(metric ? { metric } : {}) }; return; }
   tr.passes += 1;
-  if (tr.tpi !== tpi) {
+  if (Math.abs(tr.tpi - tpi) > 1e-9) {
     tr.crossed = true;
-    rep.events.push({ type: 'warn', message: `The gears are on ${tpi} TPI but this thread was started at ${tr.tpi} — that pass ruins it.` });
+    rep.events.push({ type: 'warn', message: `The gears are on ${name(tpi, metric)} but this thread was started at ${name(tr.tpi, tr.metric)} — that pass ruins it.` });
     return;
   }
   if (!tr.phaseValid) {
@@ -165,7 +167,9 @@ function engageThread(st: LatheState, wp: Workpiece, phase: number, rep: FrameRe
   const off = Math.min(d, pitch - d);
   if (off > PHASE_TOL) {
     tr.crossed = true;
-    rep.events.push({ type: 'warn', message: `Cross-threaded: the half-nut dropped in ${off.toFixed(2)} mm out of step with the first pass. Check the thread-dial chart for ${tpi} TPI.` });
+    rep.events.push({ type: 'warn', message: metric
+      ? `Cross-threaded: the half-nut dropped in ${off.toFixed(2)} mm out of step. On a metric thread the dial can’t find the groove again — never open the half-nut; stop, wind out and run back in reverse.`
+      : `Cross-threaded: the half-nut dropped in ${off.toFixed(2)} mm out of step with the first pass. Check the thread-dial chart for ${tpi} TPI.` });
   }
 }
 
@@ -182,11 +186,12 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
 
   // ---- 0. Spindle angle, change gears, leadscrew (threading) ----
   const th = st.thread;
-  const dRev = revPerSec * dt;
+  const dir = st.spindleDir ?? 1;
+  const dRev = revPerSec * dt * dir;
   const rev0 = th.rev;
   const D0 = threadDial(st);
   const pitch = threadPitch(st);
-  if (dRev > 0) { th.rev += dRev; if (th.tpi) th.ls += (dRev * SOUTHFIELD_9.leadscrewTpi) / th.tpi; }
+  if (dRev !== 0) { th.rev += dRev; if (th.tpi) th.ls += (dRev * SOUTHFIELD_9.leadscrewTpi) / th.tpi; }
   const nutClosed = th.halfNut === 'closed' && pitch != null;
 
   // ---- 1. Motions requested this frame ----
@@ -199,7 +204,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
       rep.events.push({ type: 'info', message: 'The half-nut is closed — the leadscrew has the carriage. Open it to move the carriage by hand.' });
       st.live.lastWarnT = st.t;
     }
-  } else if (st.spindleOn && inp.powerFeed === 'long') dz -= feedMm(st) * revPerSec * dt;
+  } else if (st.spindleOn && inp.powerFeed === 'long') dz -= feedMm(st) * revPerSec * dt * dir;
   if (st.spindleOn && inp.powerFeed === 'cross') dCross += (feedMm(st) * 0.5 * revPerSec * dt) / st.x.mmPerGrad;
 
   // carriage stop: the stop is a hard limit for the carriage moving towards the chuck
@@ -267,6 +272,14 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     Object.assign(st, saved);
     rep.blocked = true;
     if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: againstFace ? 'info' : 'crash', message: msg }); st.live.lastWarnT = st.t; }
+    return rep;
+  }
+  // running backwards: the tool would drag on its back (and on a thread, on the flank it just cut)
+  if (dir < 0 && st.spindleOn && cuttingNow && !retracting && penetration(st, wp, z1, x1) > 0.01) {
+    Object.assign(st, saved);
+    rep.blocked = true;
+    if (nutClosed) { st.spindleOn = false; rep.stall = true; }
+    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: 'The spindle’s in reverse and the tool is in the work — it drags on its back. Wind it out before you run back.' }); st.live.lastWarnT = st.t; }
     return rep;
   }
   if (t.kind === 'parting' && cuttingNow && tailSupported(st) && x1 < x0) {

@@ -89,7 +89,7 @@ export function runoutAt(wp: Workpiece, i: number, setup: number): number {
   return 2 * Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-export interface ThreadRec { tpi: number; phase: number; phaseValid: boolean; crossed: boolean; passes: number }
+export interface ThreadRec { tpi: number; phase: number; phaseValid: boolean; crossed: boolean; passes: number; /** metric: the pitch the chart was set for, mm */ metric?: number }
 
 export const jawFace = (wp: Workpiece) => wp.jawZ ?? 0;
 

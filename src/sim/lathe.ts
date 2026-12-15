@@ -31,6 +31,8 @@ export interface LatheCond {
   tailLocks?: boolean;
   /** clearance in the headstock's plain bearings, mm (as found 0.05; adjusted ~0.01) */
   bearing?: number;
+  /** a metric conversion train on the banjo (the gear you made), if any */
+  metricTrain?: MetricTrain | null;
 }
 
 /** Bearings set right: about this much clearance. Looser and the spindle lifts under a cut. [BAL][VERIFY] */
@@ -79,6 +81,8 @@ export interface LatheState {
   cutInSetup?: boolean;
   /** the four-jaw's hold on the current work (null in the three-jaw or with nothing chucked) */
   four: FourJaw | null;
+  /** the motor's direction: 1 forward, −1 reversed (for running back on the leadscrew with the half-nut in) */
+  spindleDir?: 1 | -1;
 }
 
 /**
@@ -118,7 +122,17 @@ export interface ThreadingState {
   halfNut: 'open' | 'closing' | 'closed';
   /** helix phase of the current engagement (mm), valid while closed */
   phase: number;
+  /** metric through a conversion train: the pitch the chart says, and which train ('127' exact; '47/37' a hair long) */
+  metric?: { pitch: number; train: MetricTrain } | null;
 }
+
+export type MetricTrain = '127' | '47/37';
+/** Metric pitches on the conversion chart, mm. */
+export const METRIC_PITCHES = [0.5, 0.75, 0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
+/** What a conversion train really cuts per mm the chart asks for: 127/100 is exact (127 = 5 × 25.4); 47/37 = 1.27027… */
+export const trainFactor = (t: MetricTrain) => (t === '127' ? 1 : 47 / 37 / 1.27);
+/** The pitch label for the gears as set: "13 TPI" or "M 1.5" */
+export const gearLabel = (st: LatheState) => (st.thread.metric ? `${st.thread.metric.pitch} mm pitch` : st.thread.tpi ? `${st.thread.tpi} TPI` : 'power feeds');
 
 export type MachineCommand =
   | { kind: 'chuck'; wp?: Workpiece; flip?: boolean; grip?: number; stock?: { id: string; materialId: string; dia: number; length: number; boreDia?: number }; stickout: number }
@@ -132,14 +146,14 @@ export type MachineCommand =
   | { kind: 'face' }
   | { kind: 'drill'; dia: number; depth: number; label: string }
   | { kind: 'partOff'; partId: string }
-  | { kind: 'spindle'; rpm: number; on: boolean }
+  | { kind: 'spindle'; rpm: number; on: boolean; dir?: 1 | -1 }
   | { kind: 'feed'; idx: number }
   | { kind: 'lube'; mode: LubeMode }
   | { kind: 'tool'; toolId: string }
   | { kind: 'touchOff'; axis: 'x' | 'z' }
   | { kind: 'wait'; seconds: number }
-  /** swap the change gears: threading at `tpi`, or back to the power feeds */
-  | { kind: 'gears'; tpi: number | null }
+  /** swap the change gears: threading at `tpi`, or back to the power feeds; `metric` = a pitch in mm through the conversion train */
+  | { kind: 'gears'; tpi: number | null; metric?: number }
   /** swing the top slide: 0 = parallel to the bed, 60.5 = set over 29½° for threading */
   | { kind: 'compound'; deg: number }
   /** take one chuck off the spindle nose and put the other on */
@@ -1064,7 +1078,8 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         events.push({ type: 'warn', message: `${out.toFixed(0)} mm of Ø${maxOD(wp).toFixed(1)} hanging out of the chuck with nothing at the end — it would whip. Bring the tailstock centre up first.` });
         break;
       }
-      st.rpm = cmd.rpm; st.spindleOn = cmd.on; timeCost = 5; break;
+      if (cmd.dir === -1 && !st.thread.tpi) { events.push({ type: 'warn', message: 'Reverse is for running back on the leadscrew with the half-nut in. Put the threading gears on first.' }); break; }
+      st.rpm = cmd.rpm; st.spindleOn = cmd.on; if (cmd.dir) st.spindleDir = cmd.dir; timeCost = 5; break;
     }
     case 'feed': st.feedIdx = clamp(cmd.idx, 0, SOUTHFIELD_9.feedsIn.length - 1); timeCost = 10; break;
     case 'lube': st.lube = cmd.mode; timeCost = 5; break;
@@ -1094,9 +1109,24 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     }
     case 'gears': {
       if (st.thread.halfNut !== 'open') { events.push({ type: 'warn', message: 'Open the half-nut before touching the gears.' }); break; }
+      if (cmd.metric != null) {
+        const train = st.cond.metricTrain;
+        if (!train) { events.push({ type: 'warn', message: 'Metric pitches need a conversion gear on the banjo — a 127, or the 47/37 pair. You haven’t got one.' }); break; }
+        if (!METRIC_PITCHES.includes(cmd.metric)) { events.push({ type: 'warn', message: `The conversion chart has no ${cmd.metric} mm.` }); break; }
+        if (st.thread.metric?.pitch === cmd.metric) break;
+        st.thread.metric = { pitch: cmd.metric, train };
+        st.thread.tpi = MM_PER_INCH / (cmd.metric * trainFactor(train));
+        st.thread.ls = uniform(split(st.rng, `gears:${st.t}:m${cmd.metric}`), 0, SOUTHFIELD_9.threadDialTeeth);
+        st.spindleOn = false; st.spindleDir = 1;
+        timeCost = SOUTHFIELD_9.gearChangeMin * 60 * 1.5;
+        events.push({ type: 'info', message: `Gears set for ${cmd.metric} mm through the ${train} train. The thread dial means nothing now: keep the half-nut closed and run back in reverse.` });
+        break;
+      }
       if (cmd.tpi != null && !SOUTHFIELD_9.threadsTpi.includes(cmd.tpi)) { events.push({ type: 'warn', message: `The gear chart has no ${cmd.tpi} TPI.` }); break; }
-      if (cmd.tpi === st.thread.tpi) break;
+      if (cmd.tpi === st.thread.tpi && !st.thread.metric) break;
       st.thread.tpi = cmd.tpi;
+      st.thread.metric = null;
+      if (cmd.tpi == null) st.spindleDir = 1;
       // re-meshing the train puts the leadscrew at some new angle to the spindle
       st.thread.ls = uniform(split(st.rng, `gears:${st.t}:${cmd.tpi}`), 0, SOUTHFIELD_9.threadDialTeeth);
       st.spindleOn = false;

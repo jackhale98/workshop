@@ -1,7 +1,7 @@
 import { act, toast } from '../app/store';
 import * as G from '../game/state';
 import { SOUTHFIELD_9 } from '../content/equipment';
-import { threadDial, type LatheState } from '../sim/lathe';
+import { gearLabel, threadDial, type LatheState } from '../sim/lathe';
 
 /**
  * The thread dial on the apron and the half-nut lever. The dial's worm wheel rides the leadscrew, so
@@ -38,12 +38,14 @@ export function ThreadingControls({ sim }: { sim: LatheState }) {
         <path d="M-6,-54 L6,-54 L0,-45 Z" fill="#b3261e" />
       </svg>
       <div className="stack" style={{ gap: 4, minWidth: 0 }}>
-        <div className="small"><b>{sim.thread.tpi} TPI</b> · thread dial</div>
+        <div className="small"><b>{gearLabel(sim)}</b> · thread dial{sim.thread.metric ? ' (no use for metric)' : ''}</div>
         <button data-coach="btn:halfnut" className={`btn lever ${hn === 'closed' ? 'on' : hn === 'closing' ? '' : 'primary'}`}
           onClick={() => act((g) => { const r = G.halfNut(g, hn === 'open'); if (r) toast(r, 'warn'); })}>
           {hn === 'open' ? 'Close half-nut' : hn === 'closing' ? 'Dropping in… (tap to lift)' : 'Half-nut closed · open'}
         </button>
-        <p className="small muted" style={{ margin: 0 }}>Chart: even TPI — any line · odd — any numbered line · ½ threads — 1 or 3 · 8, 16, 32 — anywhere. Key: H.</p>
+        {sim.thread.metric
+          ? <p className="small muted" style={{ margin: 0 }}>Metric on an inch leadscrew: close the half-nut once and leave it. At the end of a pass stop, wind out, run back in reverse, stop, wind in to your number, forward.</p>
+          : <p className="small muted" style={{ margin: 0 }}>Chart: even TPI — any line · odd — any numbered line · ½ threads — 1 or 3 · 8, 16, 32 — anywhere. Key: H.</p>}
       </div>
     </div>
   );
