@@ -16,6 +16,7 @@ import { LatheScene } from '../render/latheScene';
 import { evaluateNut, CLAMP_STUD, tryNut } from '../sim/fit';
 import { ThreadingControls } from './ThreadDial';
 import { FourJawPanel } from './FourJaw';
+import { GearTab } from './GearTab';
 import { ensureGeom } from '../app/geom';
 import { getWasm } from '../geom/wasm';
 import { spindleFrameMesh } from '../geom/solid';
@@ -96,7 +97,7 @@ export function LatheStation() {
         <SheetHandle />
         <Coach where="lathe" />
         <div className="tabs" role="tablist">
-          {(['setup', 'machine', 'measure', 'restore'] as const).map((t) => (
+          {(g.gear ? ['setup', 'machine', 'measure', 'restore', 'gear'] as const : ['setup', 'machine', 'measure', 'restore'] as const).map((t) => (
             <button key={t} data-coach={`tab:${t}`} role="tab" aria-selected={ui.latheTab === t} className={ui.latheTab === t ? 'on' : ''} onClick={() => setUI({ latheTab: t })}>{t}</button>
           ))}
         </div>
@@ -106,6 +107,7 @@ export function LatheStation() {
           {ui.latheTab === 'machine' && <MachineDeck />}
           {ui.latheTab === 'measure' && <MeasureTab />}
           {ui.latheTab === 'restore' && <RestoreTab />}
+          {ui.latheTab === 'gear' && <GearTab />}
         </div>
       </div>
     </div>
@@ -455,6 +457,7 @@ function RestoreTab() {
       <StudCard />
       <TailstockCard />
       <BearingsCard />
+      {g.flags.metricStory && <ProjectCard />}
       <div className="card">
         <div className="title">Tooling · carriage stop</div>
         <p className="small">A shop-made stop clamped to the bed: power-fed shoulders and parting positions repeat to ±0.01 mm.</p>
@@ -499,6 +502,23 @@ function StudCard() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** The finale: a metric conversion gear. Pick the way: the true 127, or the 47/37 pair. */
+function ProjectCard() {
+  const g = useGame();
+  return (
+    <div className="card">
+      <div className="title">Project · Metric conversion gear</div>
+      <p className="small">An inch leadscrew cuts metric through a 127-tooth gear (127 = 5 × 25.4). There isn’t one in the box, and 127 is prime: the bull gear’s 60 holes can’t divide it. Make a dividing plate, a blank, a fly cutter, then the gear. Or the quick way: a 47 and a 37 — fewer teeth, smaller blanks, threads 0.021 % long.</p>
+      {g.gear ? <p className="small">On it: {g.gear.route === '127' ? 'the 127' : 'the 47/37 pair'}. <button className="btn sm" onClick={() => setUI({ latheTab: 'gear' })}>Open the project →</button></p> : (
+        <div className="row tight">
+          <button className="btn primary" onClick={() => { act((d) => G.startGearProject(d, '127')); setUI({ latheTab: 'gear' }); }}>The true 127</button>
+          <button className="btn" onClick={() => { act((d) => G.startGearProject(d, '47/37')); setUI({ latheTab: 'gear' }); }}>The 47/37 pair</button>
+        </div>
+      )}
     </div>
   );
 }

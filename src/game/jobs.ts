@@ -2,7 +2,13 @@
  * game/jobs — customers, key jobs, template jobs, inspection reports and pay (GAME_DESIGN §14; ECONOMY §5).
  */
 import { next, pick, uniform, type RngState } from '../core/rng';
-import { AXLE_STUD, tryNut } from '../sim/fit';
+import { AXLE_STUD, M10_STUD, M12_SCREW, tryNut, type StudSpec } from '../sim/fit';
+
+export const THREAD_SPECS: Record<'axle-stud' | 'm10' | 'm12-screw', StudSpec> = { 'axle-stud': AXLE_STUD, m10: M10_STUD, 'm12-screw': M12_SCREW };
+/** How far `over` mm of thread cut at `tpi` (25.4 / pitch) is from the same length at the nominal pitch, mm. */
+export const leadError = (tpi: number, nominalPitch: number, over: number) => over * Math.abs(25.4 / tpi / nominalPitch - 1);
+
+export const THREAD_NAMES = { 'axle-stud': '½-20 UNF', m10: 'M10 × 1.5', 'm12-screw': 'M12 × 1.75' } as const;
 import { flipWp, idxFromEnd, poseOf, solidAt, zoneStats, type Workpiece } from '../sim/workpiece';
 import { buildSolid, contoursAt } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
@@ -26,7 +32,7 @@ export type Feature =
   /** runout: the outside over [s0, s1] turned on the datum zone [r0, r1] (in V-blocks), total indicated */
   | { kind: 'tir'; label: string; s0: number; s1: number; r0: number; r1: number; max: number }
   /** an outside thread from the end, tried in the customer's nut */
-  | { kind: 'thread'; label: string; spec: 'axle-stud' };
+  | { kind: 'thread'; label: string; spec: 'axle-stud' | 'm10' | 'm12-screw'; /** lead: how far N pitches may be off over this length, mm */ lead?: { over: number; max: number } };
 
 export interface Job {
   id: string;
@@ -108,15 +114,23 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       continue;
     }
     if (f.kind === 'thread') {
-      const spec = AXLE_STUD;
+      const spec = THREAD_SPECS[f.spec];
       const r = tryNut(part, spec);
       const pdOk = r.pd != null && r.pd >= spec.pd[0] - 1e-9 && r.pd <= spec.pd[1] + 1e-9;
       const fits = r.verdict === 'good' || r.verdict === 'snug';
       const lenOk = r.threadLen >= spec.threadLen - 0.5;
       const ok = fits && lenOk;
       worst = Math.max(worst, ok ? (pdOk ? 0.5 : 0.95) : 2);
-      checks.push({ label: `${f.label} — the nut`, spec: `½-20 UNF, ${spec.threadLen} long, runs on by hand`, actual: r.feel, ok });
+      checks.push({ label: `${f.label} — the nut`, spec: `${THREAD_NAMES[f.spec]}, ${spec.threadLen} long, runs on by hand`, actual: r.feel, ok });
       if (r.pd != null) checks.push({ label: `${f.label} pitch Ø`, spec: `${fmt(spec.pd[0], 3)}–${fmt(spec.pd[1], 3)}`, actual: fmt(r.pd, 3), ok: pdOk || fits });
+      if (f.lead && part.thread) {
+        // the customer's check: a long nut and an indicator along the screw, or a known length of thread on a vernier
+        const pitch = 25.4 / part.thread.tpi, nominal = spec.metric ?? 25.4 / spec.tpi;
+        const err = leadError(part.thread.tpi, nominal, f.lead.over);
+        const lok = err <= f.lead.max + 1e-9;
+        worst = Math.max(worst, err / f.lead.max);
+        checks.push({ label: `${f.label} lead over ${f.lead.over} mm`, spec: `within ${fmt(f.lead.max, 3)}`, actual: `${fmt(err, 3)} ${pitch > nominal ? 'long' : 'short'}`, ok: lok });
+      }
       continue;
     }
     if (f.kind === 'tir') {
@@ -305,6 +319,22 @@ export function keyJob(key: string, day: number): Job {
           { kind: 'length', label: 'Length', nominal: 40.0, plus: 0.3, minus: 0.3 },
         ],
         pay: 60, refHours: 1.5, deadlineDay: day + 4 };
+    case 'mbolt':
+      return { ...base, customer: 'restorer', title: 'Metric axle stud M10 × 1.5', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'The Benelli’s rear brake anchor stud: M10 × 1.5, 45 long, threaded 25 from one end. Everything on that bike is metric and nobody near here has a metric lathe. Here’s a nut.',
+        features: [
+          { kind: 'thread', label: 'Thread', spec: 'm10' },
+          { kind: 'length', label: 'Length', nominal: 45.0, plus: 0.3, minus: 0.3 },
+        ],
+        pay: 120, refHours: 2.0, deadlineDay: day + 14 };
+    case 'feedscrew':
+      return { ...base, customer: 'makerspace', title: 'Metric feed screw M12 × 1.75', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'For the little milling table we’re building: an M12 × 1.75 feed screw, 150 long, threaded 110. Its dial reads in hundredths, so the lead has to be right — within 0.02 over 100 mm. The nut’s here.',
+        features: [
+          { kind: 'thread', label: 'Thread', spec: 'm12-screw', lead: { over: 100, max: 0.02 } },
+          { kind: 'length', label: 'Length', nominal: 150.0, plus: 0.5, minus: 0.5 },
+        ],
+        pay: 220, refHours: 4.0, deadlineDay: day + 10 };
     case 'pin':
       return { ...base, customer: 'makerspace', title: 'Hinge pin for the laser-cutter lid', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
         brief: 'Our laser-cutter lid hinge pin sheared. Needs to be 12 mm, 45 long. Not fussy, but it has to slide into the hinge.',

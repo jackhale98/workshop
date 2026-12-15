@@ -2,6 +2,7 @@ import { test, expect, fresh, coachTitle, takeMeThere, crank, wheelText, num } f
 
 test('guided first job: from the shop to the first pass, by hand on the wheels', async ({ page, errors }) => {
   void errors;
+  test.setTimeout(180_000);   // the longest playthrough; slow when it shares two cores with the others
   await fresh(page);
   await expect.poll(() => coachTitle(page)).toBe('Read the job');
   await takeMeThere(page);

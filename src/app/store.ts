@@ -21,7 +21,7 @@ export interface UIState {
   toast: { text: string; kind: 'info' | 'warn' | 'bad' | 'good'; id: number } | null;
   captions: { text: string; id: number; kind: string }[];
   modal: { kind: 'report'; jobId: string } | { kind: 'note'; id: string } | { kind: 'deliver'; jobId: string } | { kind: 'job'; jobId: string } | { kind: 'text'; title: string; body: string } | null;
-  latheTab: 'setup' | 'machine' | 'measure' | 'restore';
+  latheTab: 'setup' | 'machine' | 'measure' | 'restore' | 'gear';
   view: '2d' | '3d';
   measureS: number;
   anim: CutAnim | null;
@@ -79,6 +79,17 @@ export function act<T>(fn: (g: GameState) => T): T {
   scheduleSave();
   if (typeof out === 'string' && out) toast(out, 'warn');
   return out;
+}
+
+/**
+ * A small, frequent change in place (a handwheel being turned on a side project): no copy of the whole
+ * game per event, just a new top-level reference so the screen updates, and a save soon after.
+ */
+export function nudge(fn: (g: GameState) => void) {
+  fn(root.game);
+  root = { ...root, game: { ...root.game } };
+  emit();
+  scheduleSave();
 }
 
 /* ---------------- lathe commands with animation, audio and captions ---------------- */

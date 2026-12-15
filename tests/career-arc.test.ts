@@ -123,16 +123,63 @@ function play(seed: string) {
   doJob(key('shaft')!);
   expect(key('shaft')!.result!.reports[0].ok).toBe(true);
   templateDay();
+
+  // the finale: the 127 gear (each step is covered by tests/gear.test.ts; here it's the time and money)
+  expect(g.flags.metricStory).toBe(true);
+  expect(key('mbolt')).toBeTruthy();
+  G.startGearProject(g, '127');
+  expect(G.buyStock(g, G.STOCK_CATALOG.findIndex((c) => c.materialId === 'al-6061' && c.dia === 150))).toBeNull();
+  G.latheCmd(g, { kind: 'gears', tpi: 40 });
+  expect(G.beginPlate(g)).toBeNull();
+  let at = 0;
+  for (let i = 0; i < 5; i++) { const w = Math.round(i * (500 / 127) * 10) / 10; G.leadscrewMoves(g, [w - at]); at = w; G.drillPlateHole(g, 0); }
+  G.carryOnRing(g, 0); mark('dividing plate drilled');
+  G.endDay(g);
+  expect(G.buyStock(g, G.STOCK_CATALOG.findIndex((c) => c.dia === 170))).toBeNull();
+  work(3); g.stock.pop();
+  const blank = makeRoundStock({ id: 'blank127', materialId: 'steel-1018', dia: 163.83, stickout: 12.7, gripLength: 0, chuckE: 0, setup: 1 });
+  for (let i = 0; i < blank.n; i++) blank.inner.r[i] = 15.9 / 2;
+  g.parts.push({ id: 'blank127', label: 'Gear blank', materialId: 'steel-1018', wp: blank, madeDay: g.day, tapped: false });
+  mark('gear blank turned');
+  for (let tries = 0; tries < 4 && !g.gear?.cutter?.ready; tries++) {
+    G.roughGrindCutter(g);
+    for (let k = 0; k < 30 && !g.gear!.cutter!.ready; k++) {
+      const c = g.gear!.cutter!;
+      if (Math.min(c.left, c.right, c.tip) < -0.02) break;          // ground past the line: start again
+      const w = (['left', 'right', 'tip'] as const).reduce((a, b) => (c[b] > c[a] ? b : a));
+      G.touchUpCutter(g, w, c[w] * 0.7);
+    }
+  }
+  expect(g.gear!.cutter!.ready).toBe(true);
+  mark('fly cutter ground');
+  while (g.cash < 95 + G.RENT) templateDay();
+  expect(G.buyItem(g, 'vslide')).toBeNull();
+  G.latheCmd(g, { kind: 'gears', tpi: null });
+  G.endDay(g);
+  expect(G.setUpGearCut(g, 'blank127', 0)).toBeNull();
+  for (let k = 0; k < 400 && !G.gearCross(g, 0.5); k++);
+  G.gearCross(g, 108);
+  for (let t = 0; t < 3; t++) { G.gearTraverse(g, 1); G.gearIndex(g); }
+  expect(G.finishGearCut(g)).toBeNull();
+  G.meshGear(g, g.gear!.gears[0].id);
+  expect(G.installGear(g, g.gear!.gears[0].id)).toBeNull();
+  expect(g.lathe.sim!.cond.metricTrain).toBe('127');
+  mark('the 127 is on the banjo');
+  for (const k of ['mbolt', 'feedscrew']) {
+    const j = key(k)!; G.acceptJob(g, j.id); work(j.refHours * 1.5);
+    j.status = 'delivered'; g.cash += j.pay; mark(`delivered ${j.title} (metric, ${j.pay} ¤)`);
+  }
   return { g, trail, minCash: minCash() };
 }
 
-describe('the first arc, start to the magneto shaft', () => {
-  it('every gate opens in order, cash never drops below a week’s rent, and the arc fits in about three shop weeks', () => {
+describe('the first arc, start to the 127 gear', () => {
+  it('every gate opens in order, cash never drops below a week’s rent, and the arc fits in about four shop weeks', () => {
     for (const seed of ['arc-a', 'arc-b', 'arc-c']) {
       const { g, trail, minCash } = play(seed);
       if (seed === 'arc-a') console.log(trail.map((t) => `day ${t.day} · ${t.cash} ¤ · ${t.event}`).join('\n'));
       expect(minCash).toBeGreaterThanOrEqual(G.RENT);
-      expect(g.day).toBeLessThanOrEqual(21);
+      expect(g.day).toBeLessThanOrEqual(28);
+      expect(g.lathe.sim!.cond.metricTrain).toBe('127');
       expect(g.hasFourJaw).toBe(true);
     }
   });

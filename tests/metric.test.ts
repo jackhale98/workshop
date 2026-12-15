@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { apply, initLathe, threadPitch, toolX, toolZ, trainFactor, type LatheState, type MetricTrain } from '../src/sim/lathe';
 import { step, type ManualInput } from '../src/sim/manual';
 import { M10_STUD, tryNut } from '../src/sim/fit';
+import { keyJob, leadError } from '../src/game/jobs';
 
 const DT = 1 / 120;
 const idle = (): ManualInput => ({ dCarriage: 0, dCross: 0, dTop: 0, dQuill: 0, powerFeed: 'off' });
@@ -62,6 +63,12 @@ describe('metric threads on the Southfield', () => {
     expect(threadPitch(a)!).toBeCloseTo(1.5, 9);
     expect(threadPitch(b)! / 1.5 - 1).toBeCloseTo(trainFactor('47/37') - 1, 9);
     expect((threadPitch(b)! / 1.5 - 1) * 100).toBeCloseTo(0.0213, 3);
+    // the makerspace's feed screw: lead within 0.02 over 100 mm — the 127 passes, 47/37 is just over
+    const spec = keyJob('feedscrew', 1).features.find((f) => f.kind === 'thread') as { lead: { over: number; max: number } };
+    expect(leadError(25.4 / 1.75, 1.75, spec.lead.over)).toBeLessThan(1e-9);
+    const cheat = leadError(25.4 / (1.75 * trainFactor('47/37')), 1.75, spec.lead.over);
+    expect(cheat).toBeGreaterThan(spec.lead.max);
+    expect(cheat).toBeLessThan(0.025);
   });
 
   it('half-nut kept closed, back in reverse: one clean M10 × 1.5 that the nut runs onto', () => {

@@ -34,6 +34,18 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0s. The finale: metric threads and the 127 gear
+
+- **Metric on an inch lathe.** A conversion train on the banjo (`cond.metricTrain`) puts metric pitches on the gear chart. The 127 is exact; the 47/37 pair cuts 0.021 % long (47/37 = 1.27027). A metric pitch on an 8 TPI leadscrew has no thread-dial relation, so open the half-nut and the next pass lands out of the groove: the procedure is close it once, and at the end of each pass stop, wind out, **reverse** (new motor switch), run back, stop, wind in to the number, forward. Reversing with the tool in the cut drags it on its back: the spindle stops.
+- **The project** (unlocked once the magneto shaft is delivered; Lathe → Restore → Project, then its own Gear tab). Route: the true 127, or the 47/37 pair (a plate with two rings, two smaller gears).
+  1. *Dividing plate*: an aluminium disc on the faceplate, threading gears on (40 TPI: 500 leadscrew divisions per spindle turn), the leadscrew turned by hand (wheel, 100 divisions), 0.6 division of lash in the train. Drill five holes by hand, then *carry on round*: if your average step is within 0.02 division of the true one you're carrying the fraction and it continues from the first hole (no drift); if you've been rounding, it carries your constant step on and the error piles up (the last space short, or the holes run right round past the first).
+  2. *Blank*: turned on the lathe from a Ø170 × 25 disc: face, drill, bore ⅝ in, outside to (N+2)/20 in, part off, face the back to ½ in. Checked for bore, width, outside, and outside-to-bore runout (from the setting poses).
+  3. *Fly cutter*: rough it out, then hold it to the template: each flank and the tip shows metal proud or light; grind a side by 0.01/0.03/0.06 (±⅓). Past the line you start again.
+  4. *Teeth*: vertical slide (market, 95 ¤). Blank and plate on the arbor; touch the cutter on (the cross-slide reports the first mark), zero, wind in the whole depth (108 thou), two turns of the vertical slide for a pass, next hole. Three by hand, then the rest at the last depth.
+  5. *Mesh test*: tooth thickness from depth (2·Δ·tan 14½°), worst spacing at the pitch line, runout and form error decide: binds / rattles / tight spot / gritty / sweet. Anything but *binds* goes on the banjo.
+- **The last two jobs**: Lindqvist's M10 × 1.5 brake anchor stud (either train), and the makerspace's M12 × 1.75 feed screw, 150 long with 110 of thread, lead within 0.02 over 100 mm. The 47/37 train is 0.0213 over 100 — just out. The screw is long and thin: tailstock centre, R4.
+- Balancing playthrough now ends at the feed screw: an ideal player is done on day 10 with cash to spare.
+
 ## 0r. A customer's thread
 
 - **The adjuster stud** (Spoke & Chain, offered once R3 is done): ½-20 UNF, 20 long from the end of a 40 mm stud, inspected the way the customer would — with their nut (`tryNut` against the ½-20 2A/2B spec, `AXLE_STUD`). 20 TPI is even, so the half-nut picks up on any line; the test closes on whatever line comes round next and gets one clean thread.

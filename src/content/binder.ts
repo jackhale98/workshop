@@ -67,6 +67,11 @@ const entries: BinderEntry[] = [
     margin: 'Oil the cups every morning. A dry plain bearing is a ruined one.', sources: [],
   },
   {
+    id: 'conversion-gear', title: 'Metric on an inch lathe: the 127 gear',
+    body: 'An inch is 25.4 mm, and 25.4 × 5 = 127, so a 127-tooth gear in the train turns inches into millimetres exactly. Nobody sells one for this machine; make it. A dividing plate first: a disc on the faceplate, the threading gears on, the half-nut in, and turn the leadscrew by hand — the spindle creeps round a fraction at a time. Work out how many divisions a hole is and keep the fraction: hole 1 at 3.9, hole 2 at 7.9, hole 3 at 11.8… not 4, 8, 12, or the error walks right round the plate. Then a blank, ⅝ bore, faced to ½ in, the outside to (N + 2) ÷ 20 in. A fly cutter ground to the tooth space against a template. Blank and plate on an arbor on the vertical slide, cutter in the chuck: touch on, zero, in the whole depth (0.108 in), pass, next hole. With the 127 on, metric threads are exact — but the dial can’t find them again: close the half-nut once, and run back in reverse.',
+    margin: 'A 47 and a 37 will do at a pinch: 47/37 is 1.2703, near enough for a nut. Not for a leadscrew.', sources: ['ASME/AGMA 20 DP gear proportions: addendum 1/P, whole depth 2.157/P'],
+  },
+  {
     id: 'deflection', title: 'Stickout and deflection',
     body: 'Work held only in the chuck is a cantilever: the cutting force pushes it away from the tool, and the further from the jaws, the more it springs — it goes up with the cube of the length. The free end comes out oversize. Keep stickout short: past about three diameters it starts to show, past five you need support or very light cuts.',
     sources: ['Cooper & DeRuntz (2007), L/D and surface roughness', 'beam tables: δ = F·L³/(3EI)'],

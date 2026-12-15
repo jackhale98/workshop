@@ -33,6 +33,19 @@ function objective(g: GameState): string {
     if (!g.lathe.tailAligned) return 'The axle has to be parallel to 0.03 over 150 mm, so the end needs the tailstock centre — and the tailstock lined up first (Lathe → Restore → R4: test cut, measure both ends, set it over).';
     return 'The axle: centre drill the 5/8 in bar, pull it out about 170, bring the centre up, turn Ø12 end to end, back the centre off and part off at 150.';
   }
+  const metric = g.lathe.sim?.cond.metricTrain;
+  const mb = g.jobs.find((j) => j.key === 'mbolt'), fs = g.jobs.find((j) => j.key === 'feedscrew');
+  if (fs?.status === 'active') return 'The feed screw: ½ in bar 170 out with the tailstock centre in, turned to Ø11.9, then 110 mm of M12 × 1.75. Half-nut closed the whole time — run back in reverse. The lead has to be within 0.02 in 100: only the true 127 will do it.';
+  if (g.flags.metricStory && !metric) {
+    const p = g.gear;
+    if (!p) return 'Lindqvist’s Benelli is all metric. To cut metric you need a conversion gear: Lathe → Restore → Project.';
+    if (!p.plate || p.plate.rings.some((r) => r.angles.length < r.n)) return 'The dividing plate first (Lathe → Gear): an aluminium disc, the threading gears on 40 TPI, five holes by hand off the leadscrew dial, then carry on round.';
+    if (!p.cutter?.ready) return 'Grind the fly cutter to the template (Lathe → Gear).';
+    if (!p.gears.length && !p.cutting) return `Turn a blank on the lathe (Ø${(p.route === '127' ? 163.83 : 62.23).toFixed(2)}, ⅝ bore, ½ in wide), buy the vertical slide, then set up to cut the teeth (Lathe → Gear).`;
+    if (p.cutting) return 'Cut the first three teeth by hand: touch on, zero, in the whole depth, a pass on the vertical slide, next hole. Then carry on round.';
+    return 'Mesh the new gear by hand and put it on the banjo (Lathe → Gear).';
+  }
+  if (mb?.status === 'active' && metric) return 'The M10 stud: metric 1.5 on the gear chart (Setup), close the half-nut once and leave it; at the end of each pass stop, wind out, run back in reverse.';
   const adj = g.jobs.find((j) => j.key === 'adjuster');
   if (adj?.status === 'active') return 'The adjuster stud: ½ in bar, gears on 20 TPI (an even thread: any line on the dial picks it up), the 60° tool, top slide at 29½°. Thread 20 from the end and try the customer’s nut (Measure → nut), then part off at 40.';
   const shaft = g.jobs.find((j) => j.key === 'shaft');

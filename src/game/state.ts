@@ -8,7 +8,7 @@ import { material } from '../content/materials';
 import { makeRng, normal, split, type RngState } from '../core/rng';
 import { apply, initLathe, placeFour, settingFor, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
-import { AXLE_STUD, CLAMP_STUD, evaluateNut, tryNut, type NutFit, type StudFit } from '../sim/fit';
+import { AXLE_STUD, CLAMP_STUD, evaluateNut, M10_STUD, M12_SCREW, tryNut, type NutFit, type StudFit } from '../sim/fit';
 import { maxOD, MAX_OUT_SUPPORTED } from '../sim/lathe';
 import { cloneWp, makeRoundStock, type Workpiece } from '../sim/workpiece';
 import { lathePose, squareSection, translation, type PartGeom } from '../geom/history';
@@ -16,6 +16,11 @@ import { buildSolid, contoursAt, ownAxisMap, raysFromSolid } from '../geom/solid
 import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
+import {
+  carryOnPlate, checkBlank, checkRing, depthNow, drillHole as drillPlateAt, finishGear, gearSize, meshTest, newGearProject, ROUTES, roughCutter,
+  startPlate, touchUp, turnLeadscrew, type GearProject,
+} from './gear';
+import type { MetricTrain } from '../sim/lathe';
 
 export const SAVE_VERSION = 8;
 export const DAY_MINUTES = 480;
@@ -48,6 +53,10 @@ export interface GameState {
   hasTap: boolean;
   /** a four-jaw independent chuck in the drawer */
   hasFourJaw?: boolean;
+  /** a vertical milling slide for the cross-slide (gear cutting) */
+  hasVSlide?: boolean;
+  /** the finale: making a metric conversion gear */
+  gear?: GearProject;
   hasOil: boolean;
   lathe: {
     owned: boolean; seized: boolean; sim: LatheState | null; nutInstalled: boolean; gibAdjusted: boolean;
@@ -195,6 +204,10 @@ export const STOCK_CATALOG = [
   { materialId: 'ss-304', dia: 25.4, length: 100 },
   // sawn blocks of square bar, for the four-jaw
   { materialId: 'steel-1018', dia: 25.4, length: 45, shape: 'square' as const },
+  // for the conversion gear: blanks, and a disc for the dividing plate
+  { materialId: 'steel-1018', dia: 170, length: 25 },
+  { materialId: 'steel-1018', dia: 70, length: 40 },
+  { materialId: 'al-6061', dia: 150, length: 6 },
 ];
 
 export const SHOP_ITEMS = [
@@ -207,6 +220,7 @@ export const SHOP_ITEMS = [
   { id: 'fourjaw', label: 'Four-jaw independent chuck, 6 in (used, fits the Southfield)', price: 120, kind: 'fourjaw' as const },
   { id: 'carbide-rh', label: TOOLS['carbide-rh'].name, price: 12, kind: 'tool' as const },
   { id: 'tap', label: '1/2-10 Acme LH tap (for the cross-slide nut)', price: 40, kind: 'tap' as const },
+  { id: 'vslide', label: 'Vertical milling slide, with a ⅝ in arbor (bolts to the cross-slide)', price: 95, kind: 'vslide' as const },
 ];
 
 /* ---------------- story (D18) ---------------- */
@@ -236,6 +250,16 @@ function storyCheck(g: GameState) {
   if (g.lathe.tailLocked && !g.jobs.some((j) => j.key === 'adjuster')) {
     g.jobs.push(keyJob('adjuster', g.day));
     note(g, 'Spoke & Chain bikes', 'You can cut threads now? I’ve a track bike with a stripped chain adjuster. ½-20 — I’ll leave the nut with you.');
+  }
+  if (done('shaft') && !f.metricStory) {
+    f.metricStory = true;
+    if (!g.jobs.some((j) => j.key === 'mbolt')) g.jobs.push(keyJob('mbolt', g.day));
+    note(g, 'H. Lindqvist Restorations', 'I’ve gone and bought an Italian bike — a Benelli. Every thread on it is metric. Can the old Southfield cut metric? There’s no hurry on the stud.');
+    note(g, 'Margin note, binder p.41', 'Metric on this lathe needs a 127 in the train, and there isn’t one. Make it: a dividing plate, a blank, a fly cutter. It’s a week of evenings and the best thing you’ll make on her. (Lathe → Restore → Project.)', 'conversion-gear');
+  }
+  if (g.lathe.sim?.cond.metricTrain && !g.jobs.some((j) => j.key === 'feedscrew')) {
+    g.jobs.push(keyJob('feedscrew', g.day));
+    note(g, 'Millbrook Makerspace', 'Word is you can cut metric now. We need a feed screw for a milling table — and the lead matters.');
   }
   if (g.lathe.tailAligned && !f.bearingNote) {
     f.bearingNote = true;
@@ -324,6 +348,7 @@ export function buyItem(g: GameState, id: string): string | null {
   if (it.kind === 'instrument') { if (g.instruments.includes(id)) return 'Already owned.'; g.instruments.push(id); }
   if (it.kind === 'tool') { if (g.tools.includes(id)) return 'Already owned.'; g.tools.push(id); if (g.lathe.sim) g.lathe.sim.wear[id] = 0; }
   if (it.kind === 'tap') { if (g.hasTap) return 'Already owned.'; g.hasTap = true; }
+  if (it.kind === 'vslide') { if (g.hasVSlide) return 'Already owned.'; g.hasVSlide = true; }
   if (it.kind === 'fourjaw') {
     if (g.hasFourJaw) return 'Already owned.';
     g.hasFourJaw = true;
@@ -822,6 +847,8 @@ export function halfNut(g: GameState, close: boolean): string | null {
 /** Which nut on the bench fits this thread: the customer's ½-20 when there's one to try, else the old clamp nut. */
 export function nutFor(g: GameState, wp: Workpiece | null | undefined): { spec: typeof CLAMP_STUD; name: string } {
   if (wp?.thread?.tpi === 20 && g.jobs.some((j) => j.key === 'adjuster')) return { spec: AXLE_STUD, name: 'the customer’s ½-20 nut' };
+  if (wp?.thread?.metric === 1.5) return { spec: M10_STUD, name: 'the M10 nut' };
+  if (wp?.thread?.metric === 1.75) return { spec: M12_SCREW, name: 'the M12 nut' };
   return { spec: CLAMP_STUD, name: 'the clamp nut' };
 }
 
@@ -875,3 +902,168 @@ export function flagBinder(g: GameState, id: string) {
 }
 
 export const latheDef = SOUTHFIELD_9;
+
+
+/* ---------------- the finale: a metric conversion gear (see game/gear.ts) ---------------- */
+
+/** Take the project on (or switch route before anything's made). */
+export function startGearProject(g: GameState, route: MetricTrain): string | null {
+  if (g.gear?.plate || g.gear?.gears.length) { if (g.gear.route !== route) return 'You’ve started on the other way — finish or scrap that first.'; return null; }
+  g.gear = newGearProject(route);
+  log(g, route === '127' ? 'Started on a 127-tooth conversion gear.' : 'Started on a 47/37 conversion pair.');
+  flagBinder(g, 'conversion-gear');
+  return null;
+}
+
+/** A disc on the faceplate, a drill in a holder on the toolpost, the leadscrew to do the dividing. */
+export function beginPlate(g: GameState): string | null {
+  const p = g.gear, sim = g.lathe.sim; if (!p || !sim) return 'Start the project first.';
+  if (sim.wp) return 'Take the work out of the chuck first: the disc goes on the faceplate.';
+  if (!sim.thread.tpi || sim.thread.metric) return 'Put the threading gears on (Setup → Change gears): the leadscrew does the dividing. 40 TPI gives the finest steps.';
+  const disc = g.stock.find((s) => s.materialId === 'al-6061' && s.dia >= 140 && s.length <= 10);
+  if (!disc) return 'You need an aluminium disc for the plate (Market).';
+  g.stock = g.stock.filter((s) => s !== disc);
+  startPlate(p);
+  g.flags.plateTpi = sim.thread.tpi;
+  spend(g, 45);
+  log(g, `Set up to drill the dividing plate: disc on the faceplate, gears on ${sim.thread.tpi} TPI, the half-nut in.`);
+  return null;
+}
+
+/** The leadscrew handwheel, turned by hand: a list of moves in divisions (direction changes matter — lash). */
+export function leadscrewMoves(g: GameState, moves: number[]) {
+  const p = g.gear; if (!p?.index) return;
+  for (const d of moves) turnLeadscrew(p, d);
+}
+
+export function drillPlateHole(g: GameState, ring: number): string | null {
+  const p = g.gear, sim = g.lathe.sim; if (!p?.plate || !sim) return 'No plate set up.';
+  if (sim.thread.tpi !== g.flags.plateTpi) return 'The gears have been changed since you started: the plate has lost its count. Start a new disc.';
+  const r = p.plate.rings[ring];
+  if (r.angles.length >= r.n) return `That ring has all ${r.n} holes.`;
+  drillPlateAt(p, ring, sim.thread.tpi!, g.rng, r.angles.length);
+  spend(g, 2);
+  return null;
+}
+
+export function carryOnRing(g: GameState, ring: number): string {
+  const p = g.gear, sim = g.lathe.sim; if (!p?.plate || !sim) return 'No plate set up.';
+  const r = p.plate.rings[ring];
+  const before = r.angles.length;
+  const msg = carryOnPlate(p, ring, sim.thread.tpi!, g.rng);
+  spend(g, 2 * (r.angles.length - before));
+  if (r.angles.length === r.n) log(g, `Drilled the ${r.n}-hole ring: ${checkRing(r).text}`);
+  return msg;
+}
+
+export function scrapPlate(g: GameState) { if (g.gear) { g.gear.plate = null; g.gear.index = null; } }
+
+/** Grind the fly cutter: rough it out first, then touch up a side at a time against the template. */
+export function roughGrindCutter(g: GameState): string | null {
+  const p = g.gear; if (!p) return 'Start the project first.';
+  const n = (g.flags.cutters as number | undefined ?? 0) + 1; g.flags.cutters = n;
+  p.cutter = roughCutter(g.rng, `${n}`);
+  spend(g, 25);
+  return null;
+}
+export function touchUpCutter(g: GameState, where: 'left' | 'right' | 'tip', amount: number): string | null {
+  const p = g.gear; if (!p?.cutter) return 'Rough it out first.';
+  touchUp(p.cutter, where, amount, g.rng);
+  spend(g, 5);
+  return null;
+}
+
+/** Blank and plate on the arbor, the arbor on the vertical slide, the fly cutter in the chuck. */
+export function setUpGearCut(g: GameState, blankId: string, ring: number): string | null {
+  const p = g.gear, sim = g.lathe.sim; if (!p || !sim) return 'Start the project first.';
+  if (!g.hasVSlide) return 'You need the vertical slide (Market).';
+  if (sim.wp) return 'Take the work out of the chuck: the fly cutter goes in it.';
+  if (!p.plate) return 'Make the dividing plate first.';
+  const r = p.plate.rings[ring];
+  if (!r || r.angles.length < r.n) return 'That ring of holes isn’t finished.';
+  if (!p.cutter) return 'Grind the fly cutter first.';
+  const part = g.parts.find((x) => x.id === blankId); if (!part) return 'No such blank.';
+  const chk = checkBlank(part.wp, r.n);
+  if (chk.bore < 15.87 || chk.bore > 15.95) return 'The blank has to slide onto the ⅝ in arbor: bore it Ø15.88–15.95 first.';
+  g.parts = g.parts.filter((x) => x !== part);
+  p.cutting = { blankId, teeth: r.n, ring, hole: 0, dial: 0, touchAt: 30 + 25 * Math.abs(normal(split(g.rng, `touch:${blankId}`), 0, 1)) % 25, touched: false, traverse: 0, cut: [], runout: chk.runout };
+  g.flags.gearDialZero = 0;
+  spend(g, 60);
+  log(g, `Set up to cut ${r.n} teeth: blank on the arbor with the plate, vertical slide on the cross-slide, fly cutter in the chuck.`);
+  return null;
+}
+
+/** Cross-slide (depth) while gear cutting, divisions; reports when the cutter first marks the blank. */
+export function gearCross(g: GameState, d: number): string | null {
+  const c = g.gear?.cutting; if (!c) return null;
+  c.dial += d;
+  if (!c.touched && c.dial >= c.touchAt) { c.touched = true; return 'The cutter just marks the blank.'; }
+  return null;
+}
+
+/** One pass on the vertical slide: a fraction of the way across the face. A full pass cuts the space at this hole. */
+export function gearTraverse(g: GameState, frac: number): string | null {
+  const c = g.gear?.cutting; if (!c || frac <= 0) return null;
+  c.traverse += frac;
+  if (c.traverse < 1) return null;
+  c.traverse = 0;
+  const depth = depthNow(c, g.rng);
+  if (depth <= 0) return 'The cutter went past without touching: wind the cross-slide in.';
+  const prev = c.cut.find((t) => t.hole === c.hole);
+  if (prev) prev.depth = Math.max(prev.depth, depth); else c.cut.push({ depth, hole: c.hole });
+  spend(g, 3);
+  return `Cut the space at hole ${c.hole + 1}, ${depth.toFixed(2)} mm deep.`;
+}
+
+/** Pull the plunger, turn to the next hole, drop it in. */
+export function gearIndex(g: GameState, step = 1) {
+  const c = g.gear?.cutting; if (!c) return;
+  const n = g.gear!.plate!.rings[c.ring].n;
+  c.hole = (c.hole + step + n) % n;
+  spend(g, 1);
+}
+
+/** The rest of the teeth at the last tooth's depth. */
+export function finishGearCut(g: GameState): string | null {
+  const p = g.gear, c = p?.cutting; if (!p || !c || !p.plate || !p.cutter) return 'Nothing set up.';
+  if (c.cut.length < 3) return 'Cut the first few by hand — at least three — so the depth is settled.';
+  const left = c.teeth - c.cut.length;
+  const gm = finishGear(c, p.plate, `gear-${c.teeth}-${p.gears.length + 1}`, p.cutter);
+  p.gears.push(gm);
+  p.cutting = null;
+  spend(g, left * 4 + 30);
+  log(g, `Cut the ${c.teeth}-tooth gear (${left} teeth at the same settings).`);
+  return null;
+}
+
+/** Mesh it by hand against the train. */
+export function meshGear(g: GameState, id: string): string {
+  const gm = g.gear?.gears.find((x) => x.id === id); if (!gm) return 'No such gear.';
+  const r = meshTest(gm);
+  gm.verdict = r.verdict;
+  spend(g, 5);
+  return r.text;
+}
+
+/** Put the conversion train on the banjo: the 127, or the 47 and 37 together. */
+export function installGear(g: GameState, id: string): string | null {
+  const p = g.gear, sim = g.lathe.sim; if (!p || !sim) return 'No gear.';
+  const gm = p.gears.find((x) => x.id === id); if (!gm) return 'No such gear.';
+  const r = meshTest(gm);
+  if (!r.installable) return 'It binds — it won’t run in the train.';
+  gm.installed = true;
+  let train: MetricTrain | null = null;
+  if (gm.teeth === 127) train = '127';
+  else if (ROUTES['47/37'].every((n) => p.gears.some((x) => x.teeth === n && x.installed))) train = '47/37';
+  spend(g, 20);
+  if (!train) { log(g, `Put the ${gm.teeth} on the banjo. It wants its partner.`); return null; }
+  sim.cond.metricTrain = train;
+  log(g, train === '127' ? 'The 127 is on the banjo: true metric threads on an inch lathe. (The end of the first arc.)' : 'The 47 and 37 are on the banjo: metric threads, 0.021 % long.');
+  storyCheck(g);
+  return null;
+}
+
+/** For the UI: the blank a gear wants, from its tooth count. */
+export const gearFor = (teeth: number) => gearSize(teeth);
+export const blankCheck = (wp: Workpiece, teeth: number) => checkBlank(wp, teeth);
+export const ringCheck = checkRing;

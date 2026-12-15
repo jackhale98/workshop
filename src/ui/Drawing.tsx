@@ -1,5 +1,5 @@
 import type { Feature, Job } from '../game/jobs';
-import { CUSTOMERS } from '../game/jobs';
+import { CUSTOMERS, THREAD_NAMES, THREAD_SPECS } from '../game/jobs';
 import { material } from '../content/materials';
 
 const tolText = (f: { plus: number; minus: number }) =>
@@ -15,7 +15,8 @@ export function Drawing({ job }: { job: Job }) {
   const steps = job.features.filter((f): f is Extract<Feature, { kind: 'od' | 'id' }> => f.kind === 'od' && !!f.span);
   const tir = job.features.find((f) => f.kind === 'tir') as Extract<Feature, { kind: 'tir' }> | undefined;
   const thr = job.features.find((f) => f.kind === 'thread') as Extract<Feature, { kind: 'thread' }> | undefined;
-  const L = len?.nominal ?? 20, D = steps.length >= 2 ? Math.max(...steps.map((f) => f.nominal)) : od?.nominal ?? (thr ? 12.7 : 20), d = id?.nominal ?? 0;
+  const ts = thr ? THREAD_SPECS[thr.spec] : null;
+  const L = len?.nominal ?? 20, D = steps.length >= 2 ? Math.max(...steps.map((f) => f.nominal)) : od?.nominal ?? (ts ? ts.major[1] : 20), d = id?.nominal ?? 0;
   const scale = Math.min(300 / L, 150 / D);
   const x0 = 120, cy = 130, w = L * scale, h = D * scale, hb = d * scale;
   const inch = (mm: number) => (mm / 25.4).toFixed(4);
@@ -53,12 +54,12 @@ export function Drawing({ job }: { job: Job }) {
         <text x={x0 + w + 42} y={cy - h / 2 - 28} fontSize="13" fontFamily="var(--mono)">Ø{d.toFixed(2)} {tolText(id)} THRU</text>
       </>}
       {od?.raMax != null && <text x={x0 + w / 2} y={cy - h / 2 - 10} fontSize="12" textAnchor="middle">√Ra {od.raMax}</text>}
-      {thr && <>
+      {thr && ts && <>
         {/* the thread: minor diameter dashed over its length, from the right-hand end */}
-        <line x1={x0 + w - 20 * scale} y1={cy - h / 2 + 1.4 * scale * 0.5} x2={x0 + w} y2={cy - h / 2 + 1.4 * scale * 0.5} stroke={ink} strokeDasharray="4 3" />
-        <line x1={x0 + w - 20 * scale} y1={cy + h / 2 - 1.4 * scale * 0.5} x2={x0 + w} y2={cy + h / 2 - 1.4 * scale * 0.5} stroke={ink} strokeDasharray="4 3" />
-        <line x1={x0 + w - 10 * scale} y1={cy - h / 2} x2={x0 + w + 30} y2={cy - h / 2 - 30} stroke={ink} strokeWidth=".8" />
-        <text x={x0 + w + 32} y={cy - h / 2 - 32} fontSize="13" fontFamily="var(--mono)">½-20 UNF-2A × 20</text>
+        <line x1={x0 + w - ts.threadLen * scale} y1={cy - h / 2 + 1.4 * scale * 0.5} x2={x0 + w} y2={cy - h / 2 + 1.4 * scale * 0.5} stroke={ink} strokeDasharray="4 3" />
+        <line x1={x0 + w - ts.threadLen * scale} y1={cy + h / 2 - 1.4 * scale * 0.5} x2={x0 + w} y2={cy + h / 2 - 1.4 * scale * 0.5} stroke={ink} strokeDasharray="4 3" />
+        <line x1={x0 + w - (ts.threadLen / 2) * scale} y1={cy - h / 2} x2={Math.min(x0 + w + 30, 400)} y2={cy - h / 2 - 30} stroke={ink} strokeWidth=".8" />
+        <text x={Math.min(x0 + w + 32, 402)} y={cy - h / 2 - 32} fontSize="13" fontFamily="var(--mono)">{THREAD_NAMES[thr.spec]}{ts.metric ? '-6g' : '-2A'} × {ts.threadLen}{thr.lead ? `, lead ±${thr.lead.max}/${thr.lead.over}` : ''}</text>
       </>}
       {tir && <text x={x0} y={cy + h / 2 + 72} fontSize="13" fontFamily="var(--mono)">↗ {tir.label}: runout ≤ {tir.max.toFixed(2)} TIR</text>}
       {ecc && <text x={x0} y={cy + h / 2 + 72} fontSize="13" fontFamily="var(--mono)">⌖ {od?.label ?? 'Outside'} centre {ecc.nominal.toFixed(2)} ±{ecc.plus} from the bore’s axis</text>}
