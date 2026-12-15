@@ -15,29 +15,11 @@
  */
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import { DZ, solidAt, type Workpiece } from '../sim/workpiece';
-import { invertRigid, type LatheCut, type PartGeom, type RayTable } from './history';
+import { settingFor, type LatheState } from '../sim/lathe';
+import { geomFromRadiusMap, halfSection, invertRigid, simplifyRun, type LatheCut, type PartGeom, type Pt, type RayTable } from './history';
+export { geomFromRadiusMap, halfSection };
 
 export type Wasm = ManifoldToplevel;
-type Pt = [number, number];
-
-/**
- * The part's half-section (r, z) as one closed polygon: along the outside from the chuck end to the
- * free end, then back along the bore (or the axis). Runs of samples that change by less than `tol`
- * collapse to their end points first, so a turned diameter is two points, not two hundred.
- */
-export function halfSection(wp: Workpiece, tol = 0.002): Pt[] {
-  const outer: Pt[] = [], inner: Pt[] = [];
-  for (let i = 0; i < wp.n; i++) {
-    if (!solidAt(wp, i)) continue;
-    const z = Math.min((i + 0.5) * DZ, wp.zEnd);
-    outer.push([wp.outer.r[i], z]);
-    inner.push([Math.max(wp.inner.r[i], 0), z]);
-  }
-  if (!outer.length) return [];
-  const o = simplifyRun(outer, tol), n = simplifyRun(inner, tol);
-  // flat faces at the chuck end (z = 0) and the free end
-  return [[n[0][0], 0], [o[0][0], 0], ...o, [o[o.length - 1][0], wp.zEnd], [n[n.length - 1][0], wp.zEnd], ...n.reverse()];
-}
 
 /** Revolve a radius map into a solid about its own axis (+Z). */
 export function toSolid(w: Wasm, wp: Workpiece, segments = 96): Manifold {
@@ -129,20 +111,6 @@ function boreProfile(cut: Workpiece): Pt[] {
   const s = simplifyRun(pts);
   return [[0, s[0][1]], ...s, [0, cut.zEnd + 1]];
 }
-function simplifyRun(pts: Pt[], tol = 0.002): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    const n = out.length;
-    if (n >= 2) {
-      const [ra, za] = out[n - 2], [rb, zb] = out[n - 1];
-      const cross = Math.abs((rb - ra) * (p[1] - za) - (p[0] - ra) * (zb - za)) / Math.max(Math.hypot(p[0] - ra, p[1] - za), 1e-9);
-      if (cross < tol) out.pop();
-    }
-    out.push(p);
-  }
-  return out;
-}
-
 /** Inspection on a solid: distance between the part's own axis and the bore's centre at z, and the bore Ø. */
 export function boreAt(solid: Manifold, z: number): { cx: number; cy: number; dia: number } | null {
   const cs = solid.slice(z);
@@ -179,11 +147,6 @@ export function meshOf(solid: Manifold): { positions: Float32Array; indices: Uin
 /* ================= part history → solid, and what machines and instruments need from it ================= */
 
 
-/** Start a part's history from its round, own-axis radius map. */
-export function geomFromRadiusMap(wp: Workpiece): PartGeom {
-  return { base: halfSection(wp), length: wp.zEnd, settings: [] };
-}
-
 /** One lathe setting's cuts, applied to a solid already in the spindle frame. */
 export function applyLatheCut(w: Wasm, solid: Manifold, cut: LatheCut, segments = 128): Manifold {
   const outerPts: Pt[] = [], innerPts: Pt[] = [];
@@ -194,7 +157,12 @@ export function applyLatheCut(w: Wasm, solid: Manifold, cut: LatheCut, segments 
     innerPts.push([Math.max(cut.inner[i], 0), z]);
   }
   const big = 1000;
-  const keep = w.Manifold.revolve(new w.CrossSection([[[0, -big], [big, -big], [big, 0], ...simplifyRun(outerPts), [big, cut.zEnd], [big, big], [0, big]]]), segments);
+  const z0 = cut.z0 ?? 0;
+  // keep what's inside the outside profile, between the work's ends (a faced or parted end trims the solid);
+  // below z = 0 is the chuck end of the work: nothing was cut there
+  const prof = simplifyRun(outerPts.filter(([, z]) => z >= z0));
+  const keepPoly: Pt[] = z0 > 0 ? [[0, z0], ...prof, [0, cut.zEnd]] : [[0, -big], [big, -big], [big, 0], ...prof, [0, cut.zEnd]];
+  const keep = w.Manifold.revolve(new w.CrossSection([keepPoly]), segments);
   let out = solid.intersect(keep);
   keep.delete();
   const bore = simplifyRun(innerPts.filter(([r]) => r > 1e-6));
@@ -216,7 +184,7 @@ export function buildSolid(w: Wasm, g: PartGeom, segments = 96): Manifold {
   for (const st of g.settings) {
     const m = s.transform(st.pose as Parameters<Manifold['transform']>[0]); s.delete();
     const cut = applyLatheCut(w, m, st.cut); m.delete();
-    s = cut.transform(invertRigid(st.pose) as Parameters<Manifold['transform']>[0]); cut.delete();
+    s = cut.transform((st.after ?? invertRigid(st.pose)) as Parameters<Manifold['transform']>[0]); cut.delete();
   }
   if (solidCache.size > 6) { const [k, v] = solidCache.entries().next().value as [string, Manifold]; v.delete(); solidCache.delete(k); }
   solidCache.set(key, s);
@@ -288,4 +256,20 @@ function circleOf(p: Pt[]): Circleish {
     a2 += c; cx += (xj + xi) * c; cy += (yj + yi) * c;
   }
   return { cx: cx / (3 * a2), cy: cy / (3 * a2), dia: 2 * Math.sqrt(Math.abs(a2 / 2) / Math.PI) };
+}
+
+/**
+ * The work as it sits in the chuck now, as triangles in the spindle frame (z along the lathe axis):
+ * its history, posed in this chucking, with what this chucking has cut so far. Null for plain round work
+ * (the radius map draws that).
+ */
+export function spindleFrameMesh(w: Wasm, st: LatheState): { positions: Float32Array; indices: Uint32Array; tris: number } | null {
+  const ctx = settingFor(st); const wp = st.wp;
+  if (!ctx || !wp) return null;
+  const posed = buildSolid(w, ctx.prior).transform(ctx.pose as Parameters<Manifold['transform']>[0]);
+  const now = st.cutInSetup ? applyLatheCut(w, posed, { n: wp.n, zEnd: wp.zEnd, outer: wp.outer.r.slice(0, wp.n), inner: wp.inner.r.slice(0, wp.n) }) : posed;
+  const m = meshOf(now);
+  if (now !== posed) now.delete();
+  posed.delete();
+  return m;
 }

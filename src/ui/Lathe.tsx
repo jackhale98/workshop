@@ -17,6 +17,8 @@ import { evaluateNut, CLAMP_STUD, tryNut } from '../sim/fit';
 import { ThreadingControls } from './ThreadDial';
 import { FourJawPanel } from './FourJaw';
 import { ensureGeom } from '../app/geom';
+import { getWasm } from '../geom/wasm';
+import { spindleFrameMesh } from '../geom/solid';
 import { startThreadGuide } from '../game/tutorial';
 import type { MeasureTarget } from '../sim/measure';
 
@@ -122,8 +124,32 @@ function Scene3D() {
     window.addEventListener('resize', onR);
     return () => { window.removeEventListener('resize', onR); sceneRef.current?.dispose(); sceneRef.current = null; };
   }, []);
+  // off-centre work: rebuild its solid a few times a second at most (a boolean on a phone is ~10 ms)
+  const solidRef = useRef<{ key: string; at: number; solid: { key: string; positions: Float32Array; indices: Uint32Array } | null }>({ key: '', at: 0, solid: null });
+  const [, kick] = useState(0);
   useEffect(() => {
-    sceneRef.current?.update({ wp: sim.wp, toolZ: toolZ(sim), toolX: toolX(sim), toolKind: tool(sim).kind, spindleOn: sim.spindleOn, rpm: sim.rpm });
+    const wp = sim.wp;
+    const w = getWasm();
+    const f = sim.four;
+    const wants = !!wp && !!w && (!!f?.offAxis || !!wp.geom);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (!wants) solidRef.current = { key: '', at: 0, solid: null };
+    else {
+      const key = `${wp!.id}:${wp!.zEnd.toFixed(3)}:${f ? `${f.ex.toFixed(3)},${f.ey.toFixed(3)}` : ''}:${wp!.outer.r.reduce((a, b, i) => a + b * ((i % 7) + 1), 0).toFixed(3)}:${wp!.inner.r.reduce((a, b) => a + b, 0).toFixed(3)}`;
+      const now = performance.now();
+      if (key !== solidRef.current.key) {
+        if (now - solidRef.current.at > 250) {
+          const m = spindleFrameMesh(w!, sim);
+          solidRef.current = { key, at: now, solid: m ? { key, positions: m.positions, indices: m.indices } : null };
+        } else timer = setTimeout(() => kick((k) => k + 1), 260);
+      }
+    }
+    const gripR = f ? (f.base.outer.r[Math.max(0, Math.floor((f.base.jawZ ?? 0) / 0.05) - 1)] || f.base.stockDia / 2) : 0;
+    sceneRef.current?.update({
+      wp: sim.wp, toolZ: toolZ(sim), toolX: toolX(sim), toolKind: tool(sim).kind, spindleOn: sim.spindleOn, rpm: sim.rpm,
+      solid: solidRef.current.solid, chuckKind: sim.chuckKind, four: f ? { ex: f.ex, ey: f.ey, gripR } : null,
+    });
+    return () => { if (timer) clearTimeout(timer); };
   });
   return <canvas ref={ref} aria-label="3D view of the lathe (drag to orbit)" />;
 }

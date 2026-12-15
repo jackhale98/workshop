@@ -39,6 +39,47 @@ function shop() {
 }
 
 describe('four-jaw chuck', () => {
+  it('parting off an eccentric: the piece keeps its history, and so does the bar left in the chuck', () => {
+    const g = shop();
+    const L = (c: Parameters<typeof G.latheCmd>[1]) => G.latheCmd(g, c);
+    const sim = () => g.lathe.sim!;
+    expect(G.mountChuck(g, 'four')).toBeNull();
+    expect(G.chuckStock(g, 'stk-steel-2', 40)).toBeNull();
+    const zInd = sim().wp!.zEnd - 20;
+    dialTo(g, zInd, 0, 1.5);                                    // throw 1.5 mm towards jaw 2
+    L({ kind: 'spindle', rpm: 270, on: true });
+    L({ kind: 'touchOff', axis: 'z' }); L({ kind: 'dial', axis: 'top', grads: 10 }); L({ kind: 'face' });   // facing trims the end too
+    L({ kind: 'zero', axis: 'z' }); L({ kind: 'jogZ', delta: 3 });
+    L({ kind: 'jogZ', delta: -(toolZ(sim()) - (sim().wp!.zEnd - 2)) }); L({ kind: 'touchOff', axis: 'x' }); L({ kind: 'jogZ', delta: 6 });
+    const rTouch = sim().wp!.outer.r[Math.floor((sim().wp!.zEnd - 2) / 0.05)];
+    let togo = Math.round((rTouch - 8.0) / 0.0254);
+    while (togo > 0) { const d = Math.min(togo, 30); L({ kind: 'dial', axis: 'x', grads: d }); L({ kind: 'feedZ', to: -10 }); L({ kind: 'jogZ', delta: 13 }); togo -= d; }
+    const zEndFaced = sim().wp!.zEnd;
+    // part off 18 mm from the end with the blade
+    L({ kind: 'tool', toolId: 'parting' });
+    L({ kind: 'jogZ', delta: (zEndFaced - 18 - 2) - toolZ(sim()) });
+    L({ kind: 'partOff', partId: 'ecc-piece' });
+    const piece = g.parts.find((p) => p.id === 'ecc-piece');
+    expect(piece).toBeTruthy();
+    expect(piece!.wp.geom).toBeTruthy();
+    expect(piece!.wp.zEnd).toBeCloseTo(18, 0);
+    const solid = buildSolid(W, piece!.wp.geom!);
+    const boss = contoursAt(solid, piece!.wp.zEnd - 5).outside!, flange = contoursAt(solid, piece!.wp.zEnd - 15).outside!;
+    console.log('piece: boss Ø', boss.dia.toFixed(3), 'flange Ø', flange.dia.toFixed(3), 'throw', Math.hypot(boss.cx - flange.cx, boss.cy - flange.cy).toFixed(3));
+    expect(boss.dia).toBeCloseTo(16.0, 0);
+    expect(flange.dia).toBeCloseTo(25.4, 0);
+    expect(Math.hypot(boss.cx - flange.cx, boss.cy - flange.cy)).toBeCloseTo(1.5, 1);
+    expect(Math.hypot(flange.cx, flange.cy)).toBeLessThan(0.02);        // the piece's own axis is the bar's
+    // the bar left in the chuck: shorter, still round, its history trimmed at the parted face
+    L({ kind: 'spindle', rpm: 270, on: false });
+    G.unchuck(g);
+    const bar = g.stock.find((s) => s.wp?.geom);
+    expect(bar).toBeTruthy();
+    expect(bar!.wp!.zEnd).toBeLessThan(zEndFaced - 18);
+    const bs = buildSolid(W, bar!.wp!.geom!);
+    expect(contoursAt(bs, bar!.wp!.zEnd + 1).outside).toBeNull();        // nothing past its end
+  });
+
   it('rays for a round part off-centre: coverage and swing are what geometry says', () => {
     const t = roundPartRays(10, () => ({ R: 12.7, rb: 0 }), 2, 0);
     expect(coverage(t, 5, 14.6)).toBeLessThan(0.15);           // just under the high side

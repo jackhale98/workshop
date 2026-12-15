@@ -15,7 +15,7 @@ import { SOUTHFIELD_9 } from '../content/equipment';
 import { clamp } from '../core/units';
 import { zeroContrib } from './errors';
 import {
-  barCollision, cool, feedMm, heatStep, maxOD, placeFour, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workCompliance,
+  barCollision, cool, feedMm, heatStep, historyForPiece, maxOD, placeFour, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workCompliance,
   BUE_RADIAL, E_HSS, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
@@ -240,13 +240,6 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   const m = material(wp.materialId);
 
   // ---- 3. Guards: stopped spindle, boring bar into solid, parting blade sideways ----
-  // parting off work that isn't round about this axis (held off-centre, or with a history): not yet
-  if (t.kind === 'parting' && (st.four?.offAxis || wp.geom) && wouldCut(st, wp, z1, x1)) {
-    Object.assign(st, saved);
-    rep.blocked = true;
-    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'warn', message: 'Part off in a plain round setting — a blade into an off-centre part hammers itself to bits. (Parting parts with an off-centre history isn’t in yet.)' }); st.live.lastWarnT = st.t; }
-    return rep;
-  }
   const cuttingNow = wouldCut(st, wp, z1, x1);
   const retracting = Math.abs(z1 - z0) < 1e-9 && (t.kind === 'boring' ? x1 < x0 : x1 > x0);
   // a bar that already collides where it stands may still move if the move makes it no worse
@@ -433,7 +426,10 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
       if (solidAt(wp, i) && wp.outer.r[i] > wp.inner.r[i] + 0.02) { through = false; break; }
     }
     if (through) {
+      // work that isn't round about this axis: the piece takes its history with it
+      const pieceGeom = historyForPiece(st, z1 + (t.width ?? 2));
       const piece = partOff(wp, z1, t.width ?? 2, `part-${Math.round(st.t * 1000)}`);
+      if (piece && pieceGeom) { piece.geom = pieceGeom; piece.geomFlip = false; }
       if (piece) rep.events.push({ type: 'parted', piece });
     }
   }

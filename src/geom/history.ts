@@ -13,9 +13,17 @@
 export type Mat4 = number[]; // column-major, 16 numbers
 export type Pt = [number, number];
 
-/** What one lathe chucking cut, in the spindle frame: outside and bore radius per 0.05 mm sample. */
-export interface LatheCut { n: number; zEnd: number; outer: number[]; inner: number[] }
-export interface Setting { machine: 'lathe'; pose: Mat4; cut: LatheCut }
+/**
+ * What one lathe chucking left, in the spindle frame: outside and bore radius per 0.05 mm sample from
+ * z = 0, and the work's extent z0…zEnd (facing moves zEnd in; parting a piece off keeps z0…zEnd of it).
+ */
+export interface LatheCut { n: number; zEnd: number; z0?: number; outer: number[]; inner: number[] }
+/**
+ * pose: part frame → machine frame while held. after: machine frame → the part's frame from then on
+ * (the frame it was held in, with its own axis back on the axis; for a parted-off piece, from its new face).
+ * Old saves have no `after`: it was the inverse of the pose.
+ */
+export interface Setting { machine: 'lathe'; pose: Mat4; cut: LatheCut; after?: Mat4 }
 // later: | { machine: 'mill'; pose: Mat4; cut: MillCut }
 
 export interface PartGeom {
@@ -27,6 +35,7 @@ export interface PartGeom {
 }
 
 export const identity = (): Mat4 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+export const translation = (x: number, y: number, z: number): Mat4 => { const m = identity(); m[12] = x; m[13] = y; m[14] = z; return m; };
 
 /**
  * Pose of a part held in a lathe chuck: its own axis offset (ex, ey) from the spindle axis, measured in
@@ -101,4 +110,46 @@ export function surfaceAt(t: RayTable, z: number, theta: number): number {
   const f = (((theta / (2 * Math.PI)) % 1) + 1) % 1 * t.nRays;
   const k0 = Math.floor(f) % t.nRays, k1 = (k0 + 1) % t.nRays, u = f - Math.floor(f);
   return t.rout[iz * t.nRays + k0] * (1 - u) + t.rout[iz * t.nRays + k1] * u;
+}
+
+/* ---------------- half-sections (pure) ---------------- */
+
+/** Drop the middle of every three points that lie on a line within tol. */
+export function simplifyRun(pts: Pt[], tol = 0.002): Pt[] {
+  const out: Pt[] = [];
+  for (const p of pts) {
+    const n = out.length;
+    if (n >= 2) {
+      const [ra, za] = out[n - 2], [rb, zb] = out[n - 1];
+      const cross = Math.abs((rb - ra) * (p[1] - za) - (p[0] - ra) * (zb - za)) / Math.max(Math.hypot(p[0] - ra, p[1] - za), 1e-9);
+      if (cross < tol) out.pop();
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+/** The minimum a radius map needs to be (anything with outer/inner radius arrays and an extent). */
+export interface RadiusMapLike { n: number; zEnd: number; outer: { r: number[] }; inner: { r: number[] } }
+const DZ_MAP = 0.05;
+/**
+ * The part's half-section (r, z) as one closed polygon: the outside from the chuck end to the free end,
+ * back along the bore (or the axis). Collinear runs collapse, so a turned diameter is two points.
+ */
+export function halfSection(wp: RadiusMapLike, tol = 0.002): Pt[] {
+  const outer: Pt[] = [], inner: Pt[] = [];
+  for (let i = 0; i < wp.n; i++) {
+    const z = Math.min((i + 0.5) * DZ_MAP, wp.zEnd);
+    if ((i + 0.5) * DZ_MAP > wp.zEnd || !(wp.outer.r[i] > wp.inner.r[i] + 1e-9)) continue;
+    outer.push([wp.outer.r[i], z]);
+    inner.push([Math.max(wp.inner.r[i], 0), z]);
+  }
+  if (!outer.length) return [];
+  const o = simplifyRun(outer, tol), n = simplifyRun(inner, tol);
+  return [[n[0][0], 0], [o[0][0], 0], ...o, [o[o.length - 1][0], wp.zEnd], [n[n.length - 1][0], wp.zEnd], ...n.reverse()];
+}
+
+/** Start a part's history from its round, own-axis radius map. */
+export function geomFromRadiusMap(wp: RadiusMapLike): PartGeom {
+  return { base: halfSection(wp), length: wp.zEnd, settings: [] };
 }

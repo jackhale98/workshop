@@ -17,7 +17,7 @@ import {
   cloneWp, drillHole, flipWp, jawFace, shiftOut, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
   massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, type Workpiece,
 } from './workpiece';
-import { roundPartRays, type RayTable } from '../geom/history';
+import { geomFromRadiusMap, lathePose, roundPartRays, translation, type Mat4, type PartGeom, type RayTable } from '../geom/history';
 
 export interface LatheCond {
   backlashX: number;      // mm
@@ -526,6 +526,41 @@ export function placeFour(st: LatheState) {
   st.wp = w;
 }
 
+/**
+ * What this chucking becomes in a part's history, if anything: work held off its own axis in the
+ * four-jaw, or a part that already has a history, cut in either chuck. The prior history (or a fresh
+ * one from the round part), and the pose it's held in.
+ */
+export function settingFor(st: LatheState): { prior: PartGeom; pose: Mat4; ex: number; ey: number } | null {
+  const wp = st.wp; if (!wp) return null;
+  const f = st.four;
+  let base: Workpiece, ex = 0, ey = 0;
+  if (f?.offAxis) { base = f.base; ex = f.ex; ey = f.ey; }
+  else if (wp.geom) base = wp;
+  else return null;
+  const prior = base.geom ?? geomFromRadiusMap(base);
+  // a part with no history yet: its frame is the way it went in, so no flip in the pose
+  const pose = lathePose(ex, ey, base.geom ? !!base.geomFlip : false, prior.length);
+  return { prior, pose, ex, ey };
+}
+
+/**
+ * Parting off work that isn't round about this axis: the piece takes the history up to now plus this
+ * chucking (only its own length of it), in a frame that starts at its parted face.
+ */
+export function historyForPiece(st: LatheState, zRight: number): PartGeom | null {
+  const ctx = settingFor(st); const wp = st.wp;
+  if (!ctx || !wp) return null;
+  const g: PartGeom = structuredClone(ctx.prior);
+  g.settings.push({
+    machine: 'lathe', pose: ctx.pose,
+    cut: { n: wp.n, zEnd: wp.zEnd, z0: zRight, outer: wp.outer.r.slice(0, wp.n), inner: wp.inner.r.slice(0, wp.n) },
+    after: translation(-ctx.ex, -ctx.ey, -zRight),
+  });
+  g.length = wp.zEnd - zRight;
+  return g;
+}
+
 /* ---------------- apply ---------------- */
 
 export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
@@ -816,8 +851,8 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     case 'partOff': {
       if (!needWork() || !needSpindle()) break;
       if (st.toolId !== 'parting') { events.push({ type: 'warn', message: 'Fit the parting blade first.' }); break; }
-      if (st.four?.offAxis || wp!.geom) { events.push({ type: 'warn', message: 'Part off in a plain round setting. (Parting parts with an off-centre history isn’t in yet.)' }); break; }
       const zLeft = toolZ(st);
+      const pieceGeom = historyForPiece(st, zLeft + (tool(st).width ?? 2));
       const m = material(wp!.materialId);
       const t = tool(st);
       const cw = workCompliance(wp!, m)(zLeft + 1) + 1 / st.cond.spindleK;
@@ -827,6 +862,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       const blim = chatterLimit(kEff, ZETA, kc);
       const chatter = (t.width ?? 2) > blim * 1.6; // parting: full blade width engaged [APPROX]
       const piece = partOff(wp!, zLeft, t.width ?? 2, cmd.partId);
+      if (piece && pieceGeom) { piece.geom = pieceGeom; piece.geomFlip = false; }
       const r0 = maxOD(st.wp!) / 2 || 10;
       const sum = emptySummary(st, 'part');
       sum.f = f; sum.chatter = chatter; sum.blim = blim; sum.apMax = t.width ?? 2;

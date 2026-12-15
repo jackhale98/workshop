@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { solidAt, zAt, FLAG_CHATTER, FLAG_BUE, type Workpiece } from '../sim/workpiece';
 import { material } from '../content/materials';
 
@@ -13,6 +14,11 @@ export interface SceneInput {
   wp: Workpiece | null;
   toolZ: number; toolX: number; toolKind: string;
   spindleOn: boolean; rpm: number;
+  /** work that isn't round about the spindle: its triangles in the spindle frame (z along the axis) */
+  solid?: { key: string; positions: Float32Array; indices: Uint32Array } | null;
+  chuckKind?: 'three' | 'four';
+  /** four-jaw: where the work's own axis sits, and the radius the jaws grip */
+  four?: { ex: number; ey: number; gripR: number } | null;
 }
 
 export class LatheScene {
@@ -26,6 +32,9 @@ export class LatheScene {
   private raf = 0;
   private input: SceneInput | null = null;
   private lastKey = '';
+  private steel: THREE.Material | null = null;
+  private jawKind: 'three' | 'four' | null = null;
+  private solidKey = '';
   private disposed = false;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -68,20 +77,47 @@ export class LatheScene {
     const chuck = new THREE.Mesh(new THREE.CylinderGeometry(42, 42, 28, 48), steel);
     chuck.rotation.z = Math.PI / 2; chuck.position.x = -38;
     this.spindle.add(chuck);
-    for (let k = 0; k < 3; k++) {
-      const jaw = new THREE.Mesh(new THREE.BoxGeometry(22, 14, 12), steel);
-      const a = (k * 2 * Math.PI) / 3;
-      jaw.position.set(-12, Math.cos(a) * 24, Math.sin(a) * 24);
-      jaw.rotation.x = -a;
-      jaw.userData.angle = a;
-      jaw.name = 'jaw';
-      this.spindle.add(jaw);
-    }
+    this.steel = steel;
+    this.buildJaws('three');
     // tailstock
     const ts = new THREE.Mesh(new THREE.BoxGeometry(70, 70, 60), castGreen);
     ts.position.set(380, -45, 0); this.scene.add(ts);
     const quill = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 40, 24), steel);
     quill.rotation.z = Math.PI / 2; quill.position.set(330, 0, 0); this.scene.add(quill);
+  }
+
+  /** Three jaws at 120°, or four at 90° (jaw 1 at the chuck frame's +x, which the solid maps to scene −Z). */
+  private buildJaws(kind: 'three' | 'four') {
+    if (this.jawKind === kind) return;
+    this.jawKind = kind;
+    for (const c of [...this.spindle.children]) if (c.name === 'jaw') this.spindle.remove(c);
+    const n = kind === 'four' ? 4 : 3;
+    for (let k = 0; k < n; k++) {
+      const jaw = new THREE.Mesh(new THREE.BoxGeometry(22, 14, 12), this.steel!);
+      const a = kind === 'four' ? (k * Math.PI) / 2 - Math.PI / 2 : (k * 2 * Math.PI) / 3;
+      jaw.position.set(-12, Math.cos(a) * 24, Math.sin(a) * 24);
+      jaw.rotation.x = -a;
+      jaw.userData.angle = a;
+      jaw.userData.chuckAngle = (k * Math.PI) / 2;
+      jaw.name = 'jaw';
+      this.spindle.add(jaw);
+    }
+  }
+
+  /** Off-centre work (or work with an off-centre history): the real solid, spinning about the spindle axis. */
+  private buildSolidWork(wp: Workpiece, s: NonNullable<SceneInput['solid']>) {
+    if (this.work) { this.spindle.remove(this.work); this.work.geometry.dispose(); (this.work.material as THREE.Material).dispose(); }
+    const g0 = new THREE.BufferGeometry();
+    g0.setAttribute('position', new THREE.BufferAttribute(s.positions, 3));
+    g0.setIndex(new THREE.BufferAttribute(s.indices, 1));
+    const geo = toCreasedNormals(g0, Math.PI / 6);
+    g0.dispose();
+    const mat = new THREE.MeshStandardMaterial({ color: '#c3c7cc', metalness: 0.45, roughness: 0.35 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.y = Math.PI / 2; // spindle-frame z (the lathe axis) → scene X
+    mesh.position.x = -(wp.jawZ ?? 0);
+    this.work = mesh;
+    this.spindle.add(mesh);
   }
 
   private buildWork(wp: Workpiece) {
@@ -165,10 +201,21 @@ export class LatheScene {
   update(input: SceneInput) {
     this.input = input;
     const wpKey = input.wp ? `${input.wp.id}:${input.wp.zEnd}:${input.wp.outer.r.reduce((a, b, i) => a + b * ((i % 7) + 1), 0).toFixed(4)}:${input.wp.inner.r.reduce((a, b) => a + b, 0).toFixed(4)}` : 'none';
-    if (wpKey !== this.lastKey) {
-      this.lastKey = wpKey;
+    this.buildJaws(input.chuckKind ?? 'three');
+    if (input.wp && input.solid) {
+      if (input.solid.key !== this.solidKey) { this.solidKey = input.solid.key; this.lastKey = ''; this.buildSolidWork(input.wp, input.solid); }
+    } else if (wpKey !== this.lastKey) {
+      this.lastKey = wpKey; this.solidKey = '';
       if (input.wp) this.buildWork(input.wp);
       else if (this.work) { this.spindle.remove(this.work); this.work = null; }
+    }
+    // the four-jaw's jaws sit where they hold the work
+    if (input.four && this.jawKind === 'four') {
+      for (const c of this.spindle.children) if (c.name === 'jaw') {
+        const al = c.userData.chuckAngle as number, a = c.userData.angle as number;
+        const r = input.four.gripR + input.four.ex * Math.cos(al) + input.four.ey * Math.sin(al) + 7;
+        c.position.set(-10, Math.cos(a) * r, Math.sin(a) * r);
+      }
     }
     if (this.toolGroup.userData.kind !== input.toolKind) { this.buildTool(input.toolKind); this.toolGroup.userData.kind = input.toolKind; }
     // tool tip approaches from the operator side (+scene Z)

@@ -6,13 +6,13 @@
 import { INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
 import { makeRng, split, type RngState } from '../core/rng';
-import { apply, initLathe, placeFour, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
+import { apply, initLathe, placeFour, settingFor, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
 import { evaluateNut, tryNut, type NutFit, type StudFit } from '../sim/fit';
 import { maxOD } from '../sim/lathe';
 import { cloneWp, type Workpiece } from '../sim/workpiece';
-import { lathePose, type PartGeom } from '../geom/history';
-import { buildSolid, contoursAt, geomFromRadiusMap, ownAxisMap, raysFromSolid } from '../geom/solid';
+import { lathePose, translation, type PartGeom } from '../geom/history';
+import { buildSolid, contoursAt, ownAxisMap, raysFromSolid } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
@@ -503,6 +503,7 @@ export function latheCmd(g: GameState, cmd: MachineCommand): CmdOutcome {
 
 export function addPartedPiece(g: GameState, piece: Workpiece) {
   const m = material(piece.materialId);
+  if (piece.geom) { piece.chuckE = 0; rebuildOwnAxis(piece); }
   g.parts.push({ id: piece.id, label: `${m.name} part, ${piece.zEnd.toFixed(1)} mm long`, materialId: piece.materialId, wp: piece, madeDay: g.day, tapped: false });
   log(g, `Parted off a ${m.name} piece ${piece.zEnd.toFixed(1)} mm long.`);
   flagBinder(g, 'parting');
@@ -620,31 +621,33 @@ export function refreshFourRays(g: GameState): boolean {
 function commitSetting(g: GameState): Workpiece | null {
   const sim = g.lathe.sim; const wp = sim?.wp;
   if (!sim || !wp || !sim.cutInSetup) return null;
-  const f = sim.four;
-  let base: Workpiece, ex = 0, ey = 0;
-  if (f?.offAxis) { base = f.base; ex = f.ex; ey = f.ey; }
-  else if (wp.geom) base = wp;
-  else return null;
-  const prior = base.geom;
-  const geom: PartGeom = prior ? structuredClone(prior) : geomFromRadiusMap(base);
-  // a part with no history: its frame is the way it went in
-  const pose = lathePose(ex, ey, prior ? !!base.geomFlip : false, geom.length);
-  geom.settings.push({ machine: 'lathe', pose, cut: { n: wp.n, zEnd: wp.zEnd, outer: wp.outer.r.slice(0, wp.n), inner: wp.inner.r.slice(0, wp.n) } });
-  const part = cloneWp(base);
+  const ctx = settingFor(sim);
+  if (!ctx) return null;
+  const geom: PartGeom = structuredClone(ctx.prior);
+  // from now on the part's frame is the way it was held, with its own axis back on the axis
+  geom.settings.push({ machine: 'lathe', pose: ctx.pose, cut: { n: wp.n, zEnd: wp.zEnd, outer: wp.outer.r.slice(0, wp.n), inner: wp.inner.r.slice(0, wp.n) }, after: translation(-ctx.ex, -ctx.ey, 0) });
+  geom.length = wp.zEnd;
+  const part = cloneWp(wp);
   part.geom = geom;
   part.geomFlip = false;
   part.chuckE = 0;
-  part.jawZ = wp.jawZ;
-  const w = getWasm();
-  if (w) {
-    const solid = buildSolid(w, geom);
-    const own = ownAxisMap(solid, part.n, part.zEnd);
-    for (let i = 0; i < part.n; i++) { part.outer.r[i] = own.outer[i]; part.inner.r[i] = own.inner[i]; part.outer.pass[i] = -4; }
-    // the map is in the history's frame now; the faces' records follow it
-    if (base.geomFlip) { const e = part.endFace; part.endFace = part.startFace ?? e; part.startFace = e; }
+  part.thread = undefined;
+  if (!rebuildOwnAxis(part) && sim.four?.offAxis) {
+    // no geometry library yet: show it as it went in until it loads
+    const b = sim.four.base;
+    for (let i = 0; i < part.n && i < b.n; i++) { part.outer.r[i] = b.outer.r[i]; part.inner.r[i] = b.inner.r[i]; }
   }
-  if (f?.offAxis) log(g, `Took the work out of the four-jaw: an off-centre setting (${Math.hypot(ex, ey).toFixed(2)} mm) is now part of its shape.`);
+  if (sim.four?.offAxis) log(g, `Took the work out of the four-jaw: an off-centre setting (${Math.hypot(ctx.ex, ctx.ey).toFixed(2)} mm) is now part of its shape.`);
   return part;
+}
+
+/** A part with a history: its own-axis radius map from its solid (for views, labels, chucking). */
+export function rebuildOwnAxis(part: Workpiece): boolean {
+  const w = getWasm();
+  if (!w || !part.geom) return false;
+  const own = ownAxisMap(buildSolid(w, part.geom), part.n, part.zEnd);
+  for (let i = 0; i < part.n; i++) { part.outer.r[i] = own.outer[i]; part.inner.r[i] = own.inner[i]; }
+  return true;
 }
 
 /** True value for a measurement on a part that isn't round any more (from its solid), or undefined. */
