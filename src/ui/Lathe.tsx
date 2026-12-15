@@ -7,6 +7,7 @@ import { DRILLS, INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
 import { ProfileView } from './ProfileView';
 import { Wheel } from './Wheel';
+import { Coach } from './Coach';
 import { hands, startLive, stopLive } from '../app/live';
 import { liveCommit } from '../app/store';
 import { fitDrill, removeDrill } from '../sim/manual';
@@ -51,7 +52,7 @@ export function LatheStation() {
   const vc = wp ? cuttingSpeed(sim.rpm, Math.max(od, 1)) : 0;
   const dd = diaByDial(sim);
   return (
-    <div className="station">
+    <div className="station" data-sheet={ui.sheet}>
       <div className="stack">
         <div className="viewport">
           <div className="row tight" style={{ padding: 4, borderBottom: '1px solid var(--line)' }}>
@@ -84,9 +85,15 @@ export function LatheStation() {
         </div>
       </div>
       <div className="controls panel">
+        <div className="sheet-handle" role="toolbar" aria-label="Controls panel size">
+          <button aria-label="Pull the controls up" onClick={() => setUI({ sheet: ui.sheet === 'min' ? 'half' : 'full' })} disabled={ui.sheet === 'full'}>▲</button>
+          <span className="grip" onClick={() => setUI({ sheet: ui.sheet === 'full' ? 'half' : ui.sheet === 'half' ? 'min' : 'half' })} />
+          <button aria-label="Push the controls down" onClick={() => setUI({ sheet: ui.sheet === 'full' ? 'half' : 'min' })} disabled={ui.sheet === 'min'}>▼</button>
+        </div>
+        <Coach where="lathe" />
         <div className="tabs" role="tablist">
           {(['setup', 'machine', 'measure', 'restore'] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={ui.latheTab === t} className={ui.latheTab === t ? 'on' : ''} onClick={() => setUI({ latheTab: t })}>{t}</button>
+            <button key={t} data-coach={`tab:${t}`} role="tab" aria-selected={ui.latheTab === t} className={ui.latheTab === t ? 'on' : ''} onClick={() => setUI({ latheTab: t })}>{t}</button>
           ))}
         </div>
         <div className="body">
@@ -143,14 +150,14 @@ function SetupTab() {
           </select>
           {chosen && <div className="row"><span className="label">Stickout</span><input type="range" min={8} max={Math.min(120, chosen.length - 8)} value={Math.min(stick, chosen.length - 8)} onChange={(e) => setStick(+e.target.value)} style={{ flex: 1 }} /><span className="mono">{Math.min(stick, chosen.length - 8)} mm</span></div>}
           {chosen && <p className="small muted">L:D {(Math.min(stick, chosen.length - 8) / chosen.dia).toFixed(1)} — past ~3 the work springs away from the tool; past ~5 it chatters.</p>}
-          <button className="btn primary" disabled={!chosen} onClick={() => { const e = act((d) => G.chuckStock(d, stockId, Math.min(stick, (chosen?.length ?? 60) - 8))); if (!e) setUI({ latheTab: 'machine' }); }}>Chuck it (1 min)</button>
+          <button className="btn primary" data-coach="btn:chuck" disabled={!chosen} onClick={() => { const e = act((d) => G.chuckStock(d, stockId, Math.min(stick, (chosen?.length ?? 60) - 8))); if (!e) setUI({ latheTab: 'machine' }); }}>Chuck it (1 min)</button>
         </div>
       )}
       <h3 className="label">Tailstock drill chuck</h3>
       <TailstockSetup />
       <h3 className="label">Tool (lantern toolpost — 3 min to change)</h3>
       <div className="row tight">
-        {g.tools.map((t) => <button key={t} className={`btn sm ${sim.toolId === t ? 'on' : ''}`} onClick={() => lathe({ kind: 'tool', toolId: t })}>{TOOLS[t].name.replace(' (ground)', '')}</button>)}
+        {g.tools.map((t) => <button key={t} data-coach={`btn:tool-${t}`} className={`btn sm ${sim.toolId === t ? 'on' : ''}`} onClick={() => lathe({ kind: 'tool', toolId: t })}>{TOOLS[t].name.replace(' (ground)', '')}</button>)}
       </div>
       <h3 className="label">Spindle speed (belt &amp; back gear)</h3>
       <div className="row tight">
@@ -266,7 +273,7 @@ function MeasureTab() {
       </div>
       {kind !== 'length' && wp && <MeasureDial s={ui.measureS} max={wp.zEnd} />}
       <div className="row">
-        <button className="btn primary" disabled={!wp} onClick={() => {
+        <button className="btn primary" data-coach="btn:measure" disabled={!wp} onClick={() => {
           const r = act((d) => G.measureOnLathe(d, inst, target, part ? d.parts.find((x) => x.id === part.id) : undefined));
           if (typeof r !== 'string' && !r.ok && r.note) toast(r.note, 'warn');
         }}>Take reading ({INSTRUMENTS[inst].timeMin} min)</button>
@@ -323,12 +330,12 @@ function RestoreTab() {
       <div className="card">
         <div className="title">R0 · Free the seized carriage</div>
         <p className="small">Clean and oil the ways, leadscrews and oil cups; work everything free a little at a time. (~2½ h)</p>
-        <button className="btn primary" disabled={!g.lathe.seized} onClick={() => act((d) => G.freeLathe(d))}>{g.lathe.seized ? 'Free it' : 'Done ✓'}</button>
+        <button className="btn primary" data-coach="btn:free" disabled={!g.lathe.seized} onClick={() => act((d) => G.freeLathe(d))}>{g.lathe.seized ? 'Free it' : 'Done ✓'}</button>
       </div>
       <div className="card">
         <div className="title">Diagnose · lost motion on the cross-slide</div>
         <p className="small">Wind the handle in, then out, and count the divisions before the slide moves.</p>
-        <button className="btn" disabled={g.lathe.seized} onClick={() => { let m = ''; act((d) => { m = G.checkBacklash(d); }); setMsg(m); }}>Check backlash (3 min)</button>
+        <button className="btn" data-coach="btn:backlash" disabled={g.lathe.seized} onClick={() => { let m = ''; act((d) => { m = G.checkBacklash(d); }); setMsg(m); }}>Check backlash (3 min)</button>
         {msg && <p className="mono small">{msg}</p>}
       </div>
       <div className="card">
@@ -425,9 +432,9 @@ function MachineDeck() {
     <div className="stack">
       {!sim.wp && <p className="warn small">Chuck some stock first (Setup).</p>}
       <div className="wheels">
-        <Wheel label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={164}
-          reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'geared 6:1 at the work' : 'clockwise → right · anticlockwise → left'} accent={hands.geared} />
-        <Wheel label="Cross-slide" angle={xDialGrads(sim) * 3.6} grads={100} onTurn={(d) => { hands.crossDeg += d; }} size={164}
+        <Wheel coach="wheel:carriage" label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={164}
+          reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'slows 6:1 into the work' : 'clockwise → right · anticlockwise → left'} accent={hands.geared} />
+        <Wheel coach="wheel:cross" label="Cross-slide" angle={xDialGrads(sim) * 3.6} grads={100} onTurn={(d) => { hands.crossDeg += d; }} size={164}
           reading={`${xDialGrads(sim).toFixed(1)} div${dd != null ? ` · Ø${dd.toFixed(3)}` : ''}`} hint="clockwise = in · 0.001 in radius / div" />
       </div>
       <div className="wheels">
@@ -440,7 +447,7 @@ function MachineDeck() {
       </div>
 
       <div className="row">
-        <button className={`btn lever ${sim.spindleOn ? 'on' : 'primary'}`} disabled={g.lathe.seized} onClick={() => spindle(!sim.spindleOn)}>{sim.spindleOn ? '■ Stop spindle' : '▶ Start spindle'}</button>
+        <button data-coach="btn:spindle" className={`btn lever ${sim.spindleOn ? 'on' : 'primary'}`} disabled={g.lathe.seized} onClick={() => spindle(!sim.spindleOn)}>{sim.spindleOn ? '■ Stop spindle' : '▶ Start spindle'}</button>
         <select aria-label="Spindle speed" value={sim.rpm} onChange={(e) => lathe({ kind: 'spindle', rpm: +e.target.value, on: sim.spindleOn })}>
           {SPEEDS.map((r) => <option key={r} value={r}>{r} rpm · {cuttingSpeed(r, od).toFixed(0)} m/min</option>)}
         </select>
@@ -460,7 +467,7 @@ function MachineDeck() {
       <p className="small muted" style={{ margin: 0 }}>Knock the feed off yourself before the shoulder{sim.stopZ != null ? ' — or let the carriage stop do it' : ''}. Space toggles it.</p>
 
       <div className="row tight">
-        <button className="btn sm" onClick={() => { lathe({ kind: 'zero', axis: 'x', refDia: refDia ? +refDia : null }); toast(refDia ? `X dial zeroed at Ø${refDia}.` : 'X dial collar zeroed.', 'info'); }}>Zero X dial</button>
+        <button className="btn sm" data-coach="btn:zeroX" onClick={() => { lathe({ kind: 'zero', axis: 'x', refDia: refDia ? +refDia : null }); toast(refDia ? `X dial zeroed at Ø${refDia}.` : 'X dial collar zeroed.', 'info'); }}>Zero X dial</button>
         <input type="number" placeholder="Ø here (opt.)" value={refDia} onChange={(e) => setRefDia(e.target.value)} style={{ width: 130 }} aria-label="Diameter at the zero, optional" />
         <button className="btn sm" onClick={() => lathe({ kind: 'zero', axis: 'z' })}>Zero Z here</button>
         {g.carriageStop.made && (sim.stopZ == null

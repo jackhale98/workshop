@@ -11,6 +11,7 @@ import { instrumentBias, measure, type MeasureTarget, type Reading } from '../si
 import { evaluateNut, type NutFit } from '../sim/fit';
 import { maxOD } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
+import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
 
 export const SAVE_VERSION = 3;
@@ -75,7 +76,7 @@ export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
     lathe: { owned: true, seized: true, sim: initLathe(seed), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
     jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0 },
     carriageStop: { made: false, uses: 0, minutesSaved: 0 },
-    flags: {}, binderSeen: [], notes: [], listings: [], readings: [], log: [],
+    flags: { tutStep: 0 }, binderSeen: [], notes: [], listings: [], readings: [], log: [],
     capability: { bestTol: 0.2, delivered: 0, latheParts: 0 },
     rng: makeRng(seed),
     stats: { scrap: 0, jobsDone: 0, earned: 0 },
@@ -325,6 +326,7 @@ export function checkBacklash(g: GameState): string {
   spend(g, 3);
   const grads = g.lathe.sim.x.b / g.lathe.sim.x.mmPerGrad;
   g.flags.measured = true;
+  g.flags.backlashChecked = true;
   g.flags.firstCut = g.flags.firstCut || false;
   storyCheck(g);
   return `The dial turns about ${Math.round(grads)} divisions (${(g.lathe.sim.x.b / 25.4).toFixed(3)} in) before the slide moves.`;
@@ -366,6 +368,7 @@ export function latheCmd(g: GameState, cmd: MachineCommand): CmdOutcome {
   if (g.lathe.seized && cmd.kind !== 'tool') return { events: [{ type: 'warn', message: 'The lathe is seized. Free it first.' }], minutes: 0 };
   const r = apply(sim, cmd);
   g.lathe.sim = r.state;
+  if (cmd.kind === 'zero' && cmd.axis === 'x' && g.flags.tutTouched) g.flags.tutZeroed = true;
   for (const e of r.events) {
     if (e.type === 'cut') {
       g.lathe.spindleSeconds += e.summary.timeS;
@@ -410,6 +413,7 @@ export function measureOnLathe(g: GameState, instrumentId: string, target: Measu
   spend(g, reading.timeMin);
   if (g.lathe.sim?.wp && !part) g.lathe.sim = apply(g.lathe.sim, { kind: 'wait', seconds: reading.timeMin * 60 }).state;
   if (!part) { g.flags.measured = true; storyCheck(g); }
+  if (!part && reading.ok && target.kind === 'od' && coachIndex(g) >= MEASURE_STEP) g.flags.tutMeasured = true;
   if (reading.note?.includes('warm')) flagBinder(g, 'thermal');
   return reading;
 }

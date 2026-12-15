@@ -120,6 +120,29 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
         </g>
         {turnedSegs.map((d, i) => <path key={i} d={d.d} fill="none" stroke={d.chatter ? '#b3261e' : '#f7f3ea'} strokeWidth={2.4} />)}
       </>}
+      {/* drawing overlay: the active job's target diameter and where to part off (an assist) */}
+      {wpLive && (() => {
+        const job = g.jobs.find((j) => j.status === 'active' && j.materialId === wpLive.materialId);
+        if (!job) return null;
+        const od = job.features.find((f) => f.kind === 'od') as { s0: number; s1: number; nominal: number; minus: number } | undefined;
+        const len = job.features.find((f) => f.kind === 'length') as { nominal: number } | undefined;
+        if (!od && !len) return null;
+        const L = len?.nominal ?? od!.s1 + 1;
+        const zA = wpLive.zEnd - L, zB = wpLive.zEnd;
+        const rT = od ? (od.nominal - od.minus / 2) / 2 : 0;
+        return <g pointerEvents="none">
+          {od && <>
+            <line x1={X(zA)} y1={Y(rT)} x2={X(zB)} y2={Y(rT)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="7 4" />
+            <line x1={X(zA)} y1={Y(-rT)} x2={X(zB)} y2={Y(-rT)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="7 4" />
+            <text x={X(zB) - 4} y={Y(rT) - 4} fontSize="11" fill="#c06a00" textAnchor="end" fontFamily="var(--mono)">Ø{(2 * rT).toFixed(2)}</text>
+          </>}
+          {len && <>
+            <rect x={X(zA - 2)} y={Y(R)} width={Math.max(X(zA) - X(zA - 2), 1)} height={2 * R * s} fill="#c06a00" fillOpacity=".12" />
+            <line x1={X(zA)} y1={Y(R)} x2={X(zA)} y2={Y(-R)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="7 4" />
+            <text x={X(zA - 2) - 3} y={Y(-R) - 4} fontSize="11" fill="#c06a00" textAnchor="end">part here</text>
+          </>}
+        </g>;
+      })()}
       {/* measure marker */}
       {wpLive && ms >= 0 && ms <= wpLive.zEnd && <g>
         <line x1={X(wpLive.zEnd - ms)} y1={10} x2={X(wpLive.zEnd - ms)} y2={H - 10} stroke="#9a6a00" strokeDasharray="3 3" />

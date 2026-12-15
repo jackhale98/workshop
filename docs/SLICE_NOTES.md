@@ -17,6 +17,13 @@ Owner direction (2026-12-14): the main interaction is manual machining, not pres
 
 Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield is inherited and seized in the shop from minute one. The opening is: free it (R0) → Mrs. Okafor's gate hinge pin (Ø5/8 in +0/−0.15, 50 ± 0.5 mm, 1018), turned by hand and parted off → her inspection report → measure and do the lost-motion check → the cross-slide nut becomes the first restoration. The bench bracket, the drill jig and the lathe purchase are removed (`game/bench.ts` and the Bench screen deleted). The carriage stop is now the first tooling-ledger item. Saves migrate v2 → v3. Open question: does the drill-jig "clever moment" (D7) come back later as a lathe-side fixture job?
 
+## 0c. Guided first job and phone layout (2026-12-14)
+
+- `src/game/tutorial.ts` + `ui/Coach.tsx`: a skippable 16-step guide for the hinge pin. It advances only when the player actually does each thing (touch-off tick, zeroing, passes, measuring with the spindle stopped, the computed finishing cut, parting, delivery, then the backlash check). It highlights the control to use and scrolls it into view. It also reacts as you go: winding back into the backlash, feeding too fast, chatter, too much stickout, too-fast surface speed. You can turn it back on from Paperwork. The tests show that following the guide gives an in-spec pin.
+- Drawing overlay on the work: the active job's target diameter and the "part here" line are drawn on the 2D view, as an assist.
+- Phone: the lathe controls sit in a bottom sheet (min / half / full) under a fixed view, with the coach at the top of the sheet. Toasts move to the top on phones.
+- The carriage wheel slows down 6:1 only while cutting or closing in on the work, not when backing off to the right. Sliding back over a finished surface no longer counts as rubbing.
+
 ## 1. What was built
 
 A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHITECTURE.md with a pure, tested simulation core, and the D18 opening played end to end, through restoration R1 (cross-slide nut).

@@ -335,7 +335,9 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     const soften = T > SOFTEN_C[t.toolMaterial];
     const life = t.toolMaterial === 'hss' ? m.taylor.hss : m.taylor.carbide;
     const TL = taylorLife(Math.max(vc, 1) / LUBE[st.lube].life, life.n, life.C);
-    const isRub = f < 0.004 || h < H_MIN || ap < 0.01;
+    // rubbing: dwelling against the work, or skimming so little that the edge can't form a chip.
+    // Sliding back over an already-finished surface (nothing coming off) is not rubbing.
+    const isRub = pathLen < 1e-6 ? true : removedByTool > 1e-6 && (f < 0.004 || h < H_MIN || ap < 0.01);
     st.live.dwell = isRub ? st.live.dwell + dt : 0;
     // work hardening at the contact when rubbing (stainless!)
     if (isRub && m.workHardening > 0.3 && st.live.dwell > 0.4 && !isBore) {

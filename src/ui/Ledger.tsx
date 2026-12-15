@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { envelopeOf, exportSave, importSave, newCareer, setUI, toast, useGame } from '../app/store';
+import { act, envelopeOf, exportSave, importSave, newCareer, setUI, toast, useGame } from '../app/store';
 import { CUSTOMERS } from '../game/jobs';
 import * as G from '../game/state';
 
@@ -81,6 +81,7 @@ export function Ledger() {
             setTimeout(() => URL.revokeObjectURL(a.href), 2000);
           }}>Export save (.workshop)</button>
           <button className="btn" onClick={() => fileRef.current?.click()}>Import save…</button>
+          {(g.flags.tutStep === 'off' || g.flags.tutStep === 'done') && <button className="btn" onClick={() => act((d) => { d.flags.tutStep = 0; })}>Turn the first-job guide back on</button>}
           <input ref={fileRef} type="file" accept=".workshop,.json,application/json,application/gzip" hidden onChange={async (e) => {
             const f = e.target.files?.[0]; if (!f) return;
             try { await importSave(f); toast('Save loaded.', 'good'); } catch (err) { toast(`Couldn’t load: ${(err as Error).message}`, 'bad'); }

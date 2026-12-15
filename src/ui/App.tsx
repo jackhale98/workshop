@@ -8,6 +8,7 @@ import { LatheStation } from './Lathe';
 import { Binder } from './Binder';
 import { Ledger } from './Ledger';
 import { BINDER } from '../content/binder';
+import { Coach } from './Coach';
 
 const NAV: { id: Screen; label: string }[] = [
   { id: 'shop', label: 'Shop' },
@@ -60,7 +61,7 @@ export function App() {
       </div>
       <nav className="nav" aria-label="Stations">
         {NAV.map((n) => (
-          <button key={n.id} className={ui.screen === n.id || (n.id === 'ledger' && ui.screen === 'log') ? 'on' : ''} onClick={() => setUI({ screen: n.id })}>
+          <button key={n.id} data-coach={`nav:${n.id}`} className={ui.screen === n.id || (n.id === 'ledger' && ui.screen === 'log') ? 'on' : ''} onClick={() => setUI({ screen: n.id })}>
             {n.label}
             {n.id === 'jobs' && offered > 0 && <span className="dot" aria-label={`${offered} new offers`} />}
             {n.id === 'shop' && unread > 0 && <span className="dot" aria-label={`${unread} unread notes`} />}
@@ -68,7 +69,7 @@ export function App() {
           </button>
         ))}
       </nav>
-      <main>{screen}</main>
+      <main><Coach where="screen" />{screen}</main>
       <div className="footer-note">
         Autosaved {ui.lastSaved ? `at ${ui.lastSaved}` : '—'} · storage {ui.persisted ? 'persistent' : 'best-effort'} · seed {g.seed}
       </div>

@@ -26,6 +26,8 @@ export interface UIState {
   anim: CutAnim | null;
   live: import('../sim/manual').FrameReport | null;
   showAssists: boolean;
+  /** phone: how far the controls sheet is pulled up */
+  sheet: 'min' | 'half' | 'full';
   muted: boolean;
   units: 'metric' | 'imperial';
   lastSaved: string | null;
@@ -38,7 +40,7 @@ let root: Root = {
   game: G.newGame(),
   ui: {
     screen: 'shop', binderPage: null, toast: null, captions: [], modal: null, latheTab: 'setup', view: '2d', measureS: 8,
-    anim: null, live: null, showAssists: false, muted: false, units: 'metric', lastSaved: null, persisted: null,
+    anim: null, live: null, showAssists: false, sheet: 'half', muted: false, units: 'metric', lastSaved: null, persisted: null,
   },
 };
 const listeners = new Set<() => void>();

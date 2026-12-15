@@ -5,8 +5,8 @@ import { useRef } from 'react';
  * into the live loop, through the simulated leadscrew. Clockwise = the wheel's positive direction.
  * Mouse wheel and keys also turn it. `grads` draws a dial collar with that many divisions.
  */
-export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hint, accent }: {
-  label: string; angle: number; onTurn: (deg: number) => void; size?: number; grads?: number;
+export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hint, accent, coach }: {
+  coach?: string; label: string; angle: number; onTurn: (deg: number) => void; size?: number; grads?: number;
   reading?: string; hint?: string; accent?: boolean;
 }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -17,7 +17,7 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
   };
   const R = 56;
   return (
-    <div className="wheelbox" style={{ width: size + 8 }}>
+    <div className="wheelbox" data-coach={coach} style={{ width: size + 8 }}>
       <svg ref={ref} className="wheel" viewBox="-62 -62 124 124" width={size} height={size}
         onPointerDown={(e) => { (e.currentTarget as Element).setPointerCapture(e.pointerId); last.current = angleOf(e); e.preventDefault(); }}
         onPointerMove={(e) => {

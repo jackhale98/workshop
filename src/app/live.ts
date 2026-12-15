@@ -30,6 +30,7 @@ let engagedAcc = false;
 let wasEngaged = false;
 let wasChatter = false;
 let wasRub = false;
+let lastRemoved = 0;
 const lastCap: Record<string, number> = {};
 /** Onset captions at most every 4 s per kind, so a flickering condition doesn't churn the screen. */
 function onset(kind: string, text: string, level: string) {
@@ -79,7 +80,11 @@ function frame(now: number) {
   const kRel = 1 - Math.exp(-realDt / TAU);
   const take = (k: keyof typeof pending) => { const v = Math.abs(pending[k]) < 0.01 ? pending[k] : pending[k] * kRel; pending[k] -= v; return v; };
   // clockwise (+deg) moves the carriage to the right, towards the tailstock (+Z), as it reads on screen
-  const carriageMm = (take('carriage') / 360) * WHEEL.carriageMmPerRev * (near ? 1 / 6 : 1);
+  // gear down only while cutting or closing in on the work (moving left); backing off right is full speed
+  const cDeg = take('carriage');
+  const geared = lastRemoved > 1e-3 || (near && cDeg < 0);
+  hands.geared = near;
+  const carriageMm = (cDeg / 360) * WHEEL.carriageMmPerRev * (geared ? 1 / 6 : 1);
   const crossGrads = (take('cross') / 360) * WHEEL.crossGradsPerRev;
   const topGrads = (take('top') / 360) * WHEEL.topGradsPerRev;
   const quillMm = (take('quill') / 360) * WHEEL.quillMmPerRev;
@@ -99,7 +104,7 @@ function frame(now: number) {
       else if (e.type === 'crash') { toast(e.message, 'bad'); caption(`✕ ${e.message}`, 'bad'); }
       else if (e.type === 'warn') { toast(e.message, 'warn'); caption(`♪ ${e.message}`, 'warn'); }
     }
-    if (r.touch) { caption('♪ tick — the tool just marks the work. Zero the dial here if this is your reference.', 'info'); if (!root.ui.muted) audio.tick(); }
+    if (r.touch) { g.flags.tutTouched = true; caption('♪ tick — the tool just marks the work. Zero the dial here if this is your reference.', 'info'); if (!root.ui.muted) audio.tick(); }
     if (r.knockedOff) { hands.powerFeed = 'off'; caption('♪ clack — the feed knocked off against the stop', 'info'); }
     if (r.stall) { hands.powerFeed = 'off'; audio.motorOff(); }
     // a blocked move ends the hand motion: drop what's left of the drag instead of re-trying it
@@ -108,6 +113,7 @@ function frame(now: number) {
   }
   if (!rep) return;
   rep.removed = agg.removed;
+  lastRemoved = agg.removed;
   rep.engaged = agg.engaged;
 
   // captions on onsets (redundant cues for every sound, GAME_DESIGN §24)

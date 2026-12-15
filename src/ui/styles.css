@@ -207,3 +207,39 @@ details[open] > summary::before { content: '▾ '; }
 .station > *, .station .viewport, .station .controls { min-width: 0; }
 .station .viewport { overflow: hidden; }
 html, body { overflow-x: hidden; }
+
+/* ---- guided first job ---- */
+.coach { border: 2px solid var(--amber); background: #fff8e6; padding: 8px 10px; margin-bottom: 10px; }
+.coach.lathe { margin: 0; border-width: 0 0 2px 0; }
+.coach-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.coach-head b { font-size: 15px; }
+.coach-text { margin: 6px 0; font-size: 15px; line-height: 1.4; }
+.coach-hint { margin: 6px 0; padding: 6px 8px; border-left: 3px solid var(--red); background: #fdeceb; font-size: 14px; }
+.coach-target { outline: 3px solid var(--amber) !important; outline-offset: 2px; animation: coachpulse 1.4s ease-in-out infinite; position: relative; z-index: 2; }
+@keyframes coachpulse { 50% { outline-color: #f0c060; outline-offset: 5px; } }
+
+/* ---- phone: the lathe controls live in a bottom sheet under a fixed view (GAME_DESIGN §23) ---- */
+.sheet-handle { display: none; }
+@media (max-width: 979px) {
+  .station .controls { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; display: flex; flex-direction: column;
+    border: 0; border-top: 2px solid var(--ink); background: var(--paper); transition: height .18s ease; }
+  .station[data-sheet=min] .controls { height: 128px; }
+  .station[data-sheet=half] .controls { height: 52vh; }
+  .station[data-sheet=full] .controls { height: 88vh; }
+  .station[data-sheet=min] { padding-bottom: 128px; }
+  .station[data-sheet=half] { padding-bottom: 52vh; }
+  .station[data-sheet=full] { padding-bottom: 88vh; }
+  .station .controls > .body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .station[data-sheet=min] .controls > .body { display: none; }
+  .station .controls .coach { max-height: 32%; overflow-y: auto; flex: none; padding: 6px 10px; }
+  .station .controls .coach .coach-text, .station .controls .coach .coach-hint { font-size: 14px; margin: 4px 0; }
+  .station[data-sheet=min] .controls .coach .coach-text, .station[data-sheet=min] .controls .coach .coach-hint { display: none; }
+  .station .controls .tabs { flex: none; }
+  .sheet-handle { display: flex; align-items: center; justify-content: space-between; height: 26px; flex: none; background: var(--paper-2); border-bottom: 1px solid var(--line); }
+  .sheet-handle button { border: 0; background: none; width: 56px; height: 26px; font-size: 13px; cursor: pointer; }
+  .sheet-handle button:disabled { opacity: .25; }
+  .sheet-handle .grip { width: 56px; height: 5px; border-radius: 3px; background: var(--ink-3); cursor: pointer; }
+  .footer-note { display: none; }
+}
+
+@media (max-width: 979px) { .toast { top: 96px; bottom: auto; } }
