@@ -34,6 +34,10 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0f. Batch inspection report and install to home screen (2026-12-14)
+- Delivering a batch shows the set: every part's length against the tolerance band, filled dots for lengths pulled to the bar stop, the spread and the stacked length. All within 0.05 mm of each other is a matched set (+2 relationship when in spec). Per-part tables fold away.
+- The site is an installable app: manifest, handwheel icons, and a service worker generated at build time (vite.config.ts) that precaches the build and drops the previous one on each deploy. The page is network-first so updates arrive when online; assets are cache-first. Paperwork offers "Install Workshop" (Chrome/Android) or the Share → Add to Home Screen steps (iPhone).
+
 ## 0d. Batch spacers: shop-made tooling pays back (2026-12-14)
 - The bike-shop spacers (qty 4, length 12 ± 0.1) are now a batch job. The bar stays in the chuck: turn, drill, part off, then pull the bar out for the next one.
 - **Pulling out by eye** against a rule is ±½ mm, so lengths wander and each part needs facing back. **Bar stop** (make it on the free lathe from ≥70 mm of steel, 45 min): set it once at the current stick-out, then each pull lands within ~0.01 mm and saves 2 min.
@@ -81,7 +85,7 @@ A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHI
 
 ## 2. Not built yet (next, in plan order)
 
-PWA/service worker (M2-17), free play (M2-20), Playwright CI suite (M2-22 — a scripted playthrough exists in this session's tooling but not in the repo), single-point threading (M3-06, Q-6), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), **four-jaw dial-in + manifold CSG** (M3-11…M3-13), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
+free play (M2-20), Playwright CI suite (M2-22 — a scripted playthrough exists in this session's tooling but not in the repo), single-point threading (M3-06, Q-6), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), **four-jaw dial-in + manifold CSG** (M3-11…M3-13), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
 
 ## 3. Engineering content (status)
 
@@ -105,10 +109,12 @@ Every cutting constant in `src/content/materials.ts` (k_c1.1, m_c, Taylor C/n, B
 
 ## 4. Decisions needed from the owner
 
-- **D-1 Backlash under load.** SIMULATION.md §3.3 says the radial force pushes the slide back "by the remaining backlash". The slice instead holds the slide by gib friction and lets the load take up a fraction (1 − gib/0.7) of the slack, so a worn gib makes it worse. Consequence: with a careful inward approach a worn nut costs nothing (as machinists say) and the error appears when you reverse to correct an overshoot. The test-cut hook (D18) therefore relies on the **lost-motion check** (count the dead divisions), which is a real diagnostic.
-- **D-2 BUE sign.** The spec says "+0.01 to +0.05 mm on radius (the edge grows)". Read as "the edge grows into the work", which makes the part undersize; the code uses −0.02 mm on radius. Please confirm the intended sign.
-- **D-3 Profile representation.** See S1.
-- **D-4 Cross-slide nut thread.** The slice uses a bought 1/2-10 Acme tap only (Q-6 still open).
+Answered by the owner on 2026-12-14:
+
+- **D-1 Backlash under load — keep the slice's model.** The slide is held by gib friction and the load takes up a fraction (1 − gib/0.7) of the slack, so a careful one-direction approach on a worn nut costs nothing and the error shows when you reverse to correct an overshoot. The lost-motion check stays the diagnostic. SIMULATION.md §3.3 should be updated to match.
+- **D-2 BUE sign — the part comes out undersize.** The built-up edge protrudes past the cutting edge and cuts deeper: −0.02 mm on radius, as coded.
+- **D-3 Part geometry — two representations.** Work turned on centre stays a radius map sampled every 0.05 mm (S1): exact diameters, cheap on a phone. Off-centre turning (four-jaw), cross-drilling and milling are wanted, so a part converts to a true 3D solid (manifold CSG, M3-11…M3-13) the first time it leaves the spindle axis, and later cuts subtract from the solid. Inspection, drawings and the 3D view read either. Exact lines and arcs for turned profiles aren't needed. Threading will interpolate between samples where wire measurement needs it. Order: threading → four-jaw off-centre (first 3D use) → mill.
+- **D-4 Threading — in the MVP.** Single-point threading on the lathe (Q-6 answered yes); the bought tap stays as the early route for R1.
 
 ## 5. Shop-practice items for the machinist reviewer
 

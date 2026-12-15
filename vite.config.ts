@@ -1,9 +1,56 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import type { Plugin } from 'vite';
+
+/**
+ * Offline play / install to home screen: emit sw.js listing every file of this build, with a
+ * version hashed from those names, so each deploy gets a fresh cache and drops the old one.
+ */
+function serviceWorker(): Plugin {
+  return {
+    name: 'workshop-sw',
+    apply: 'build',
+    generateBundle(_o, bundle) {
+      const files = Object.keys(bundle);
+      const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [relative('public', join(d, e.name))]));
+      const pub = walk('public').map((f) => f.split('\\').join('/'));
+      const all = ['./', ...[...files, ...pub].filter((f) => !f.endsWith('.map'))];
+      const version = createHash('sha256').update(all.join('|')).digest('hex').slice(0, 12);
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: swSource(version, all) });
+    },
+  };
+}
+
+function swSource(version: string, files: string[]) {
+  return `// generated at build time — see vite.config.ts
+const CACHE = 'workshop-${version}';
+const FILES = ${JSON.stringify(files)};
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('workshop-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.mode === 'navigate') {
+    // the page itself: newest when online, the cached copy when not
+    e.respondWith(fetch(req).then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('./', copy)); return res; }).catch(() => caches.match('./')));
+    return;
+  }
+  // hashed assets never change: cache first
+  e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return res; })));
+});
+`;
+}
 
 export default defineConfig(({ mode }) => ({
-  plugins: mode === 'single' ? [react(), viteSingleFile()] : [react()],
+  plugins: mode === 'single' ? [react(), viteSingleFile()] : [react(), serviceWorker()],
   // relative asset paths so the build works under https://<user>.github.io/<repo>/
   base: './',
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist' },

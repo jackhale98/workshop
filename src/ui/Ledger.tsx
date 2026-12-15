@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { promptInstall, useInstall } from '../app/install';
 import { act, envelopeOf, exportSave, importSave, newCareer, setUI, toast, useGame } from '../app/store';
 import { CUSTOMERS } from '../game/jobs';
 import * as G from '../game/state';
@@ -71,6 +72,8 @@ export function Ledger() {
         <div className="body">{g.log.slice(0, 25).map((l, i) => <div key={i} className="small"><span className="mono muted">D{l.day} {String(8 + Math.floor(l.minute / 60)).padStart(2, '0')}:{String(Math.floor(l.minute % 60)).padStart(2, '0')}</span> {l.text}</div>)}</div>
       </div>
 
+      <InstallPanel />
+
       <div className="panel">
         <header><h2>Saves</h2></header>
         <div className="body row">
@@ -94,6 +97,22 @@ export function Ledger() {
           }}>Copy save as text</button>
           <button className="btn danger" onClick={() => { if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 3000); return; } setArmed(false); newCareer(); }}>{armed ? 'Tap again: start over' : 'New career'}</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Put the game on the home screen: full-screen, works offline, saves stay on this device. */
+function InstallPanel() {
+  const st = useInstall();
+  if (st === 'installed' || st === 'unavailable') return null;
+  return (
+    <div className="panel">
+      <header><h2>Play from your home screen</h2></header>
+      <div className="body">
+        <p className="small">Opens full-screen like an app and works without a connection. Your career stays on this device either way.</p>
+        {st === 'prompt' && <button className="btn primary" onClick={async () => { if (await promptInstall()) toast('Installed — find Workshop on your home screen.', 'good'); }}>Install Workshop</button>}
+        {st === 'ios' && <p className="small">In Safari, tap <b>Share</b> (the square with an arrow), then <b>Add to Home Screen</b>.</p>}
       </div>
     </div>
   );
