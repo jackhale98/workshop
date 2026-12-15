@@ -2,7 +2,7 @@
  * game/jobs — customers, key jobs, template jobs, inspection reports and pay (GAME_DESIGN §14; ECONOMY §5).
  */
 import { next, pick, uniform, type RngState } from '../core/rng';
-import { zoneStats, type Workpiece } from '../sim/workpiece';
+import { flipWp, zoneStats, type Workpiece } from '../sim/workpiece';
 import { buildSolid, contoursAt } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
 import { material } from '../content/materials';
@@ -21,7 +21,7 @@ export type Feature =
   | { kind: 'od' | 'id'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number; raMax?: number }
   | { kind: 'length'; label: string; nominal: number; plus: number; minus: number }
   /** throw: how far the outside's centre sits from the bore's centre at s from the end (an eccentric) */
-  | { kind: 'ecc'; label: string; s: number; nominal: number; plus: number; minus: number };
+  | { kind: 'ecc'; label: string; s: number; nominal: number; plus: number; minus: number; ref?: 'bore' | 'body'; sRef?: number };
 
 export interface Job {
   id: string;
@@ -56,8 +56,21 @@ export const MATCHED_SPREAD = 0.05;
 
 const fmt = (v: number, d = 3) => v.toFixed(d);
 
-/** Customer inspection: CMM-quality truth (SIMULATION.md §10.3). */
+/**
+ * Customer inspection: CMM-quality truth (SIMULATION.md §10.3). The inspector turns the part to match
+ * the drawing, so it's checked both ways round and the better fit is the report.
+ */
 export function inspectLathePart(part: Workpiece, job: Job): PartReport {
+  const a = inspectOneWay(part, job, false);
+  if (a.ok) return a;
+  const b = inspectOneWay(part, job, true);
+  return b.worstRatio < a.worstRatio ? b : a;
+}
+
+function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport {
+  // turned round: radius maps flip; a solid is measured from its other end
+  const part = turned && !part0.geom ? flipWp(part0) : part0;
+  const at = (s: number) => (turned && part0.geom ? s : part.zEnd - s);
   const checks: FeatureCheck[] = [];
   let worst = 0;
   for (const f of job.features) {
@@ -72,9 +85,13 @@ export function inspectLathePart(part: Workpiece, job: Job): PartReport {
     }
     if (f.kind === 'ecc') {
       const w = getWasm();
-      const c = w && part.geom ? contoursAt(buildSolid(w, part.geom), part.zEnd - f.s) : null;
+      const solid = w && part.geom ? buildSolid(w, part.geom) : null;
+      const c0 = solid ? contoursAt(solid, at(f.s)) : null;
+      // measured from the bore at the same height, or from the body's outside further along
+      const refC = solid && f.ref === 'body' ? contoursAt(solid, at(f.sRef ?? part.zEnd / 2)).outside : c0?.bore ?? null;
+      const c = c0 ? { outside: c0.outside, bore: refC } : null;
       if (!c?.outside || !c.bore) {
-        checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ±${f.plus}`, actual: c ? 'no bore to measure from' : 'not off-centre', ok: false });
+        checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ±${f.plus}`, actual: c ? 'nothing to measure from' : 'can’t measure (not off-centre)', ok: false });
         worst = Math.max(worst, 99);
         continue;
       }
@@ -85,7 +102,7 @@ export function inspectLathePart(part: Workpiece, job: Job): PartReport {
       checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ±${f.plus}`, actual: fmt(e, 3), ok });
       continue;
     }
-    const z = part.geom ? solidZone(part, f.s0, f.s1, f.kind) ?? zoneStats(part, f.s0, f.s1, f.kind) : zoneStats(part, f.s0, f.s1, f.kind);
+    const z = part.geom ? solidZone(part, f.s0, f.s1, f.kind, at) ?? zoneStats(part, f.s0, f.s1, f.kind) : zoneStats(part, f.s0, f.s1, f.kind);
     if (!z || (f.kind === 'id' && z.min <= 0)) {
       checks.push({ label: f.label, spec: `Ø${fmt(f.nominal, 2)}`, actual: 'missing', ok: false });
       worst = Math.max(worst, 99);
@@ -111,13 +128,13 @@ export function inspectLathePart(part: Workpiece, job: Job): PartReport {
 }
 
 /** A zone measured on a part that isn't round: the outside or bore contour's diameter at a few heights. */
-function solidZone(part: Workpiece, s0: number, s1: number, kind: 'od' | 'id') {
+function solidZone(part: Workpiece, s0: number, s1: number, kind: 'od' | 'id', at: (s: number) => number) {
   const w = getWasm(); if (!w || !part.geom) return null;
   const solid = buildSolid(w, part.geom);
   const ds: number[] = [];
   for (const s of [s0, (s0 + s1) / 2, s1]) {
-    const c = contoursAt(solid, part.zEnd - s);
-    const d = kind === 'od' ? c.outside?.dia : c.bore?.dia;
+    const c = contoursAt(solid, at(s));
+    const d = kind === 'od' ? c.outside?.width : c.bore?.width;
     if (d) ds.push(d);
   }
   if (!ds.length) return null;
@@ -203,6 +220,15 @@ export function keyJob(key: string, day: number): Job {
           { kind: 'length', label: 'Length', nominal: 16.0, plus: 0.1, minus: 0.1 },
         ],
         pay: 140, refHours: 3.0, deadlineDay: day + 7 };
+    case 'block':
+      return { ...base, customer: 'makerspace', title: 'Spigot block (four-jaw)', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'A mounting block for the big printer’s frame: a 1 in square steel block, 40 long, with a Ø16 spigot turned on one end to go into a bearing. The spigot has to be on the middle of the square or the frame twists. Sawn blocks are in the market.',
+        features: [
+          { kind: 'od', label: 'Spigot Ø', s0: 1.5, s1: 10.5, nominal: 16.0, plus: 0.0, minus: 0.05 },
+          { kind: 'ecc', label: 'Spigot on the square’s centre', s: 6, ref: 'body', sRef: 30, nominal: 0, plus: 0.1, minus: 0 },
+          { kind: 'length', label: 'Length', nominal: 40.0, plus: 0.2, minus: 0.2 },
+        ],
+        pay: 75, refHours: 2.0, deadlineDay: day + 5 };
     case 'pin':
       return { ...base, customer: 'makerspace', title: 'Hinge pin for the laser-cutter lid', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
         brief: 'Our laser-cutter lid hinge pin sheared. Needs to be 12 mm, 45 long. Not fussy, but it has to slide into the hinge.',

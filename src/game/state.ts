@@ -10,8 +10,8 @@ import { apply, initLathe, placeFour, settingFor, tool, toolX, toolZ, type Lathe
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
 import { evaluateNut, tryNut, type NutFit, type StudFit } from '../sim/fit';
 import { maxOD } from '../sim/lathe';
-import { cloneWp, type Workpiece } from '../sim/workpiece';
-import { lathePose, translation, type PartGeom } from '../geom/history';
+import { cloneWp, makeRoundStock, type Workpiece } from '../sim/workpiece';
+import { lathePose, squareSection, translation, type PartGeom } from '../geom/history';
 import { buildSolid, contoursAt, ownAxisMap, raysFromSolid } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
@@ -26,7 +26,8 @@ export const POWER_PER_SPINDLE_HOUR = 0.5;
 const BASE_PER_KG = 6; // ¤/kg for index 1.0 [BAL]
 
 export interface StockItem {
-  id: string; materialId: string; shape: 'round' | 'flat'; dia: number; length: number; label: string; wp?: Workpiece;
+  /** round: dia is the diameter; square: dia is the width across flats */
+  id: string; materialId: string; shape: 'round' | 'flat' | 'square'; dia: number; length: number; label: string; wp?: Workpiece;
 }
 export interface PartItem {
   id: string; label: string; materialId: string; wp: Workpiece; madeDay: number; tapped: boolean; reserved?: string;
@@ -168,9 +169,9 @@ export function endDay(g: GameState) {
   log(g, `Day ${g.day}. Shop opens at 08:00.`);
 }
 
-export function priceOfStock(materialId: string, dia: number, length: number, shape: 'round' | 'flat' = 'round') {
+export function priceOfStock(materialId: string, dia: number, length: number, shape: 'round' | 'flat' | 'square' = 'round') {
   const m = material(materialId);
-  const vol = shape === 'round' ? Math.PI * (dia / 2) ** 2 * length : 25 * 5 * length;
+  const vol = shape === 'round' ? Math.PI * (dia / 2) ** 2 * length : shape === 'square' ? dia * dia * length : 25 * 5 * length;
   const kg = vol * 1e-9 * m.density;
   return Math.max(1, Math.round(kg * m.priceIndexPerKg * BASE_PER_KG * PACING * 10) / 10);
 }
@@ -184,6 +185,8 @@ export const STOCK_CATALOG = [
   { materialId: 'brass-360', dia: 25.4, length: 100 },
   { materialId: 'bronze-932', dia: 25.4, length: 60 },
   { materialId: 'ss-304', dia: 25.4, length: 100 },
+  // sawn blocks of square bar, for the four-jaw
+  { materialId: 'steel-1018', dia: 25.4, length: 45, shape: 'square' as const },
 ];
 
 export const SHOP_ITEMS = [
@@ -212,6 +215,10 @@ function storyCheck(g: GameState) {
   if ((g.lathe.tailLocked || done('bushing')) && !g.jobs.some((j) => j.key === 'eccentric')) {
     g.jobs.push(keyJob('eccentric', g.day));
     note(g, 'H. Lindqvist Restorations', 'I’ve an odd one for you: an eccentric for an oil pump. You’ll want a four-jaw for it — there’s a used one going in the market, and a long-travel dial indicator to set the throw.');
+  }
+  if (g.hasFourJaw && !g.jobs.some((j) => j.key === 'block')) {
+    g.jobs.push(keyJob('block', g.day));
+    note(g, 'Millbrook Makerspace', 'Heard you’ve got a four-jaw now. We need a round spigot on the end of a square block — no three-jaw will hold that.');
   }
   if (g.capability.bestTol <= 0.05 && g.capability.latheParts > 0 && !g.jobs.some((j) => j.key === 'bushing')) {
     g.jobs.push(keyJob('bushing', g.day));
@@ -273,12 +280,14 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
 /* ---------------- shop / market ---------------- */
 
 export function buyStock(g: GameState, idx: number): string | null {
-  const c = STOCK_CATALOG[idx];
-  const price = priceOfStock(c.materialId, c.dia, c.length);
+  const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' };
+  const shape = c.shape ?? 'round';
+  const price = priceOfStock(c.materialId, c.dia, c.length, shape);
   if (g.cash < price) return 'Not enough cash.';
   g.cash -= price;
   const m = material(c.materialId);
-  g.stock.push({ id: `stk-${g.day}-${g.minute}-${g.stock.length}-${idx}`, materialId: c.materialId, shape: 'round', dia: c.dia, length: c.length, label: `${m.name} Ø${c.dia.toFixed(1).replace(/\.0$/, '')} × ${c.length} mm` });
+  const size = shape === 'square' ? `□${c.dia.toFixed(1).replace(/\.0$/, '')}` : `Ø${c.dia.toFixed(1).replace(/\.0$/, '')}`;
+  g.stock.push({ id: `stk-${g.day}-${g.minute}-${g.stock.length}-${idx}`, materialId: c.materialId, shape, dia: c.dia, length: c.length, label: `${m.name} ${size} × ${c.length} mm${shape === 'square' ? ' (sawn block)' : ''}` });
   log(g, `Bought ${m.name} bar for ${price} ¤.`);
   return null;
 }
@@ -292,6 +301,7 @@ export function buyItem(g: GameState, id: string): string | null {
   if (it.kind === 'fourjaw') {
     if (g.hasFourJaw) return 'Already owned.';
     g.hasFourJaw = true;
+    storyCheck(g);
     note(g, 'Margin note, binder p.40', 'A four-jaw: every jaw on its own screw. Centre work to a tenth of a thou — or put it off-centre on purpose. Indicator on the work, turn the chuck by hand, find the high jaw, tighten it half the difference. Same for the other pair. Again until the needle stops moving.', 'four-jaw');
   }
   g.cash -= it.price;
@@ -414,9 +424,12 @@ export function checkBacklash(g: GameState): string {
 export function chuckStock(g: GameState, stockId: string, stickout: number): string | null {
   const sim = g.lathe.sim; if (!sim) return 'No lathe.';
   const s = g.stock.find((x) => x.id === stockId); if (!s) return 'No such stock.';
-  if (s.shape !== 'round') return 'Only round bar goes in the three-jaw.';
-  const r = apply(sim, s.wp ? { kind: 'chuck', wp: s.wp, stickout } : { kind: 'chuck', stickout, stock: { id: s.id, materialId: s.materialId, dia: s.dia, length: s.length } });
+  if (s.shape === 'flat') return 'Flat bar doesn’t go in a lathe chuck.';
+  if (s.shape === 'square' && sim.chuckKind !== 'four') return 'A three-jaw won’t hold square bar — that’s what the four-jaw is for.';
+  const wp0 = s.wp ?? (s.shape === 'square' ? squareStock(s, stickout, sim.setup + 1) : undefined);
+  const r = apply(sim, wp0 ? { kind: 'chuck', wp: wp0, stickout } : { kind: 'chuck', stickout, stock: { id: s.id, materialId: s.materialId, dia: s.dia, length: s.length } });
   g.lathe.sim = r.state;
+  if (r.state.four?.raysStale) refreshFourRays(g);
   g.stock = g.stock.filter((x) => x.id !== stockId);
   g.flags.chuckedLength = s.length;
   g.flags.chuckedLabel = s.label;
@@ -658,7 +671,7 @@ function truthFromSolid(g: GameState, wp: Workpiece, target: MeasureTarget, inCh
   const geom = inChuck && f?.offAxis ? null : wp.geom;
   if (!geom) return undefined;
   const c = contoursAt(buildSolid(w, geom), Math.max(0.05, Math.min(wp.zEnd - 0.05, wp.zEnd - target.s)));
-  return target.kind === 'od' ? c.outside?.dia : c.bore?.dia;
+  return target.kind === 'od' ? c.outside?.width : c.bore?.width;
 }
 
 /* ---------------- threading (D-4) and R3, the tailstock clamp stud ---------------- */
@@ -670,6 +683,19 @@ export const STUD_BAR: StockItem = { id: 'stk-steel-half', materialId: 'steel-10
 export function drillOversize(g: GameState): number {
   const spread = ((g.day * 7 + g.parts.length * 3 + Math.round(g.minute)) % 5) * 0.012;
   return g.lathe.tailLocked ? 0.015 + spread * 0.3 : 0.03 + spread;
+}
+
+/** Square bar as work: its radius map is the swept outside (half the diagonal); its true shape is its history's section. */
+function squareStock(s: StockItem, stickout: number, setup: number): Workpiece {
+  // a sawn block is modelled whole, the part in the jaws included (like a part chucked for a second op)
+  const out = Math.min(stickout, s.length - 5, SOUTHFIELD_9.maxStickout);
+  const wp = makeRoundStock({ id: s.id, materialId: s.materialId, dia: s.dia * Math.SQRT2, stickout: s.length, gripLength: 0, chuckE: 0, setup });
+  wp.stockDia = s.dia;
+  wp.jawZ = s.length - out;
+  wp.geom = { base: [], profile: squareSection(s.dia), profileLength: s.length, length: s.length, settings: [] };
+  // a sawn block is a blank: it comes out to the parts tray, to be turned round and chucked again
+  wp.origin = { kind: 'part', id: `blk-${s.id}`, label: s.label, tapped: false, madeDay: 0 };
+  return wp;
 }
 
 /** Close or open the half-nut lever. Closing only drops it in where the leadscrew lines up (sim). */

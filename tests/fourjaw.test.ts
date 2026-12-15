@@ -25,6 +25,7 @@ function dialTo(g: G.GameState, z: number, tx: number, ty: number, rounds = 8) {
     const [j1, j2, j3, j4] = readJaws(g, z);
     const ex = (j1 - j3) / 2, ey = (j2 - j4) / 2;
     expect(adjustJaws(g.lathe.sim!, ex - tx, ey - ty)).toBeNull();
+    G.refreshFourRays(g);                                     // as the live loop does for work with a history
   }
 }
 
@@ -52,7 +53,7 @@ describe('four-jaw chuck', () => {
     L({ kind: 'zero', axis: 'z' }); L({ kind: 'jogZ', delta: 3 });
     L({ kind: 'jogZ', delta: -(toolZ(sim()) - (sim().wp!.zEnd - 2)) }); L({ kind: 'touchOff', axis: 'x' }); L({ kind: 'jogZ', delta: 6 });
     const rTouch = sim().wp!.outer.r[Math.floor((sim().wp!.zEnd - 2) / 0.05)];
-    let togo = Math.round((rTouch - 8.0) / 0.0254);
+    let togo = Math.round((rTouch - 7.985) / 0.0254);
     while (togo > 0) { const d = Math.min(togo, 30); L({ kind: 'dial', axis: 'x', grads: d }); L({ kind: 'feedZ', to: -10 }); L({ kind: 'jogZ', delta: 13 }); togo -= d; }
     const zEndFaced = sim().wp!.zEnd;
     // part off 18 mm from the end with the blade
@@ -87,6 +88,57 @@ describe('four-jaw chuck', () => {
     expect(coverage(t, 5, 12.7)).toBeGreaterThan(0.4);
     expect(coverage(t, 5, 12.7)).toBeLessThan(0.6);
   });
+
+  it('a square block: dial in on the flats, turn a spigot on centre, face it to length, pass inspection', () => {
+    const g = shop();
+    const L = (c: Parameters<typeof G.latheCmd>[1]) => G.latheCmd(g, c);
+    const sim = () => g.lathe.sim!;
+    const idx = G.STOCK_CATALOG.findIndex((c) => (c as { shape?: string }).shape === 'square');
+    expect(G.buyStock(g, idx)).toBeNull();
+    const block = g.stock.find((s) => s.shape === 'square')!;
+    expect(G.chuckStock(g, block.id, 30)).toMatch(/three-jaw won’t hold square/);
+    expect(G.mountChuck(g, 'four')).toBeNull();
+    expect(G.chuckStock(g, block.id, 30)).toBeNull();
+    expect(sim().four!.offAxis).toBe(true);                     // never round: always the solid's rays
+    const zInd = sim().wp!.zEnd - 20;
+    dialTo(g, zInd, 0, 0);                                      // the indicator rides the flats at the jaws
+    const sw = readJaws(g, zInd);
+    expect(Math.max(...sw) - Math.min(...sw)).toBeLessThan(0.02);
+    // face, then a Ø16 spigot 12 long: an interrupted cut on the corners until it runs round
+    L({ kind: 'spindle', rpm: 270, on: true });
+    L({ kind: 'touchOff', axis: 'z' }); L({ kind: 'dial', axis: 'top', grads: 10 }); L({ kind: 'face' });
+    L({ kind: 'zero', axis: 'z' }); L({ kind: 'jogZ', delta: 3 });
+    L({ kind: 'jogZ', delta: -(toolZ(sim()) - (sim().wp!.zEnd - 2)) }); L({ kind: 'touchOff', axis: 'x' }); L({ kind: 'jogZ', delta: 6 });
+    const rTouch = sim().wp!.outer.r[Math.floor((sim().wp!.zEnd - 2) / 0.05)];
+    let togo = Math.round((rTouch - 8.3) / 0.0254);
+    while (togo > 0) { const d = Math.min(togo, 30); L({ kind: 'dial', axis: 'x', grads: d }); L({ kind: 'feedZ', to: -12 }); L({ kind: 'jogZ', delta: 15 }); togo -= d; }
+    // measure (the spindle's stopped for it) and take the finishing pass by the difference
+    L({ kind: 'spindle', rpm: 270, on: false });
+    const rd = G.measureOnLathe(g, 'calipers', { kind: 'od', s: 6 });
+    const nowDia = typeof rd === 'string' ? 16.6 : rd.mm;
+    L({ kind: 'spindle', rpm: 270, on: true });
+    L({ kind: 'dial', axis: 'x', grads: Math.round(((nowDia - 15.975) / 2) / 0.0254) }); L({ kind: 'feedZ', to: -12 }); L({ kind: 'jogZ', delta: 15 });
+    L({ kind: 'spindle', rpm: 270, on: false });
+    G.unchuck(g);
+    const blank = g.parts.find((p) => p.wp.geom?.profile)!;
+    expect(blank).toBeTruthy();
+    // turn it round, grip the square behind the spigot, dial in again, face to 40
+    expect(G.chuckPart(g, blank.id, true, 15)).toBeNull();
+    dialTo(g, sim().wp!.zEnd - 5, 0, 0);
+    L({ kind: 'spindle', rpm: 270, on: true });
+    L({ kind: 'touchOff', axis: 'z' });
+    let over = Math.round((sim().wp!.zEnd - 40) / 0.0254);
+    while (over > 0) { const d = Math.min(over, 90); L({ kind: 'dial', axis: 'top', grads: d }); L({ kind: 'face' }); over -= d; }
+    L({ kind: 'spindle', rpm: 270, on: false });
+    G.unchuck(g);
+    const part = g.parts.find((p) => p.id === blank.id)!;
+    const job = g.jobs.find((j) => j.key === 'block')!;           // offered when the four-jaw arrived
+    G.acceptJob(g, job.id);
+    expect(G.deliverJob(g, job.id, [part.id])).toBeNull();
+    const rep = job.result!.reports[0];
+    console.log(rep.checks.map((k) => `${k.label}: ${k.actual}${k.ok ? '' : ' ✕'}`).join(' | '));
+    expect(rep.ok).toBe(true);
+  }, 120_000);
 
   it('dials work in to a few hundredths: then it is just runout', () => {
     const g = shop();
@@ -175,7 +227,7 @@ describe('four-jaw chuck', () => {
     // --- deliver
     const job = { ...keyJob('eccentric', g.day), status: 'active' as const };
     g.jobs.push(job);
-    G.deliverJob(g, job.id, [part.id]);
+    console.log('deliver:', G.deliverJob(g, job.id, [part.id]));
     const rep = job.result!.reports[0];
     console.log(rep.checks.map((k) => `${k.label}: ${k.actual}${k.ok ? '' : ' ✕'}`).join(' | '));
     expect(rep.checks.find((k) => k.label.startsWith('Throw'))!.ok).toBe(true);

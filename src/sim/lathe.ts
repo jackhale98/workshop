@@ -518,7 +518,7 @@ export function placeFour(st: LatheState) {
       const iz = Math.min(t.nz - 1, Math.floor(z / t.dz));
       let mx = 0, mn = Infinity, axisIn = false;
       for (let k = 0; k < t.nRays; k++) { mx = Math.max(mx, t.rout[iz * t.nRays + k]); const a = t.rin[iz * t.nRays + k]; if (a === 0) axisIn = true; mn = Math.min(mn, a); }
-      w.outer.r[i] = mx; w.inner.r[i] = axisIn ? 0 : mn;
+      w.outer.r[i] = t.rmax ? Math.max(t.rmax[iz], mx) : mx; w.inner.r[i] = axisIn ? 0 : mn;
     }
     // surfaces from earlier settings: older than this setup (they show the runout)
     w.outer.setup[i] = Math.min(w.outer.setup[i], st.setup - 1);

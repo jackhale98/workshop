@@ -25,7 +25,8 @@ export function FourJawPanel() {
   const travel = inst === 'dti' ? 0.5 : 10;               // DTI ±0.5 mm; plunger 10 mm of travel
   const ref = zero ?? r;
   const dev = r - ref;
-  const pegged = inst === 'dti' ? Math.abs(dev) > travel : dev < -0.2 || dev > travel;
+  // the plunger indicator is set with 2 mm of preload, so it reads both ways from where you zero it
+  const pegged = inst === 'dti' ? Math.abs(dev) > travel : dev < -2 || dev > travel - 2;
   const q = I ? Math.round(dev / (I.units === 'imperial' ? 25.4 : 1) / I.resolution) * I.resolution : 0;
   const shown = I ? (I.units === 'imperial' ? `${q >= 0 ? '+' : ''}${q.toFixed(4)} in` : `${q >= 0 ? '+' : ''}${q.toFixed(2)} mm`) : '—';
   const needle = Math.max(-170, Math.min(170, (dev / (inst === 'dti' ? 0.2 : 1)) * 360));

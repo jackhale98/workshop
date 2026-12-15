@@ -158,7 +158,7 @@ function SetupTab() {
   const g = useGame();
   const sim = g.lathe.sim!;
   const wp = sim.wp;
-  const round = g.stock.filter((s) => s.shape === 'round');
+  const round = g.stock.filter((s) => s.shape === 'round' || s.shape === 'square');
   const [pick, setPick] = useState(round[0]?.id ?? '');
   const [stick, setStick] = useState(40);
   const [flip, setFlip] = useState(true);
@@ -178,7 +178,7 @@ function SetupTab() {
         </div>
       )}
       {wp ? (
-        <div className="row"><span className="grow small">Chucked: {wp.origin ? `${wp.origin.label} — ` : ''}{material(wp.materialId).name}, Ø{maxOD(wp).toFixed(2)}, {(wp.zEnd - (wp.jawZ ?? 0)).toFixed(1)} mm out of the jaws.</span>
+        <div className="row"><span className="grow small">Chucked: {wp.origin ? `${wp.origin.label} — ` : ''}{material(wp.materialId).name}, {sim.four?.base.geom?.profile ? `□${sim.four.base.stockDia.toFixed(1)} square` : `Ø${(sim.four?.offAxis ? maxOD(sim.four.base) : maxOD(wp)).toFixed(2)}`}{sim.four?.offAxis ? ' (swinging off-centre)' : ''}, {(wp.zEnd - (wp.jawZ ?? 0)).toFixed(1)} mm out of the jaws.</span>
           <button className="btn" onClick={() => act((d) => G.unchuck(d))}>Unchuck</button></div>
       ) : null}
       {wp && !wp.origin && sim.chuckKind === 'three' && <BarControls />}

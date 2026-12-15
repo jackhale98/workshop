@@ -34,6 +34,13 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0m. Square stock in the four-jaw
+- Sawn 1 in square steel blocks (45 mm) in the Market. The three-jaw refuses them. In the four-jaw a block is modelled whole (like a part for a second op, `jawZ` = what's in the jaws) and comes out to the parts tray; its history's base is the square section extruded (`PartGeom.profile`), so it's never "round": the lathe always cuts against its solid's rays, and the indicator rides the flats at the jaws to dial it in.
+- Ray tables also carry the exact furthest material per slice (`rmax`, from the slice's vertices), so a square's corners (between rays) are in the swept outside and get cut, not trimmed for free.
+- Calipers on a solid read its width across (not an area-equivalent diameter), so a square reads across the flats.
+- Inspection checks a part both ways round and reports the better fit, as an inspector would turn it to the drawing. New `ecc` reference: `ref: 'body'` (concentric to the outside further along), for the makerspace's spigot block (Ø16 spigot on a 1 in square block, on centre within 0.10, 40 long), offered when the four-jaw arrives.
+- Test: block bought → refused by the three-jaw → four-jaw, dialled in on the flats → faced, spigot roughed, measured, finished → turned round, gripped on the square, dialled in, faced to 40 → passes (Ø15.971, on centre 0.000, 39.998).
+
 ## 0l. Balancing pass: the first arc (2026-12-15)
 `tests/career-arc.test.ts` plays the arc as a diligent player (machining is tested elsewhere; parts are made to the middle of each drawing and the time booked as 1.5× reference hours), on three seeds: hinge pin → R1 (tap) → spacers with stops → bushing unlocked → R3 → eccentric offered → micrometer → bushing → four-jaw + indicator.
 - **Gates all open in order** and nothing dead-ends. Bushing unlocks from an in-spec ±0.05 delivery (the spacers); if those fail, template work steps tolerances down (stretch jobs at 0.6×) until it does. The eccentric unlocks from R3 or the bushing.
@@ -131,7 +138,7 @@ A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHI
 
 ## 2. Not built yet (next, in plan order)
 
-free play (M2-20), metric threading and inside threads (M3-06 remainder), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), square/odd stock in the four-jaw, feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
+free play (M2-20), metric threading and inside threads (M3-06 remainder), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
 
 ## 3. Engineering content (status)
 

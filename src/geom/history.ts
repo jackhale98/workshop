@@ -29,6 +29,10 @@ export interface Setting { machine: 'lathe'; pose: Mat4; cut: LatheCut; after?: 
 export interface PartGeom {
   /** half-section (r, z) of the part, in its own frame, before the first off-axis setting */
   base: Pt[];
+  /** or, for stock that was never round: its cross-section (x, y), run the whole length along z */
+  profile?: Pt[];
+  /** how long that section runs (the part's length then; `length` follows the part as it gets faced and parted) */
+  profileLength?: number;
   /** part length along its own z */
   length: number;
   settings: Setting[];
@@ -71,7 +75,7 @@ export function invertRigid(m: Mat4): Mat4 {
  * starts (rin, 0 if the axis is in material) and ends (rout) along that ray. Enough to say how much of
  * each turn a tool at radius x is in the cut (interrupted cut), and what a dial indicator reads.
  */
-export interface RayTable { dz: number; nz: number; nRays: number; rin: number[]; rout: number[] }
+export interface RayTable { dz: number; nz: number; nRays: number; rin: number[]; rout: number[]; /** furthest material per z row, exactly (corners fall between rays) */ rmax?: number[] }
 export const RAYS = 36;
 
 /** Rays for a round part (own-axis radius map, outside R and bore rb per z) whose axis sits at (ex, ey). */
@@ -153,3 +157,6 @@ export function halfSection(wp: RadiusMapLike, tol = 0.002): Pt[] {
 export function geomFromRadiusMap(wp: RadiusMapLike): PartGeom {
   return { base: halfSection(wp), length: wp.zEnd, settings: [] };
 }
+
+/** A square bar's section, centred on its own axis, flats facing the jaws (±x, ±y). */
+export const squareSection = (side: number): Pt[] => { const h = side / 2; return [[-h, -h], [h, -h], [h, h], [-h, h]]; };

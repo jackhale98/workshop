@@ -32,11 +32,12 @@ export function Market() {
             <thead><tr><th>Bar</th><th>Size</th><th>Price</th><th></th></tr></thead>
             <tbody>
               {G.STOCK_CATALOG.map((c, i) => {
-                const p = G.priceOfStock(c.materialId, c.dia, c.length);
+                const shape = (c as { shape?: 'square' }).shape ?? 'round';
+                const p = G.priceOfStock(c.materialId, c.dia, c.length, shape);
                 return (
                   <tr key={i}>
                     <td>{material(c.materialId).name}</td>
-                    <td className="mono">Ø{(c.dia / 25.4).toFixed(c.dia === 25.4 ? 0 : 1)} in × {c.length}</td>
+                    <td className="mono">{shape === 'square' ? '□' : 'Ø'}{(c.dia / 25.4).toFixed(c.dia === 25.4 ? 0 : 1)} in × {c.length}{shape === 'square' ? ' block' : ''}</td>
                     <td className="num">{p.toFixed(1)} ¤</td>
                     <td><button className="btn sm" disabled={g.cash < p} onClick={() => act((d) => G.buyStock(d, i))}>Buy</button></td>
                   </tr>

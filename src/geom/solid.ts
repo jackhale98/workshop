@@ -180,7 +180,7 @@ export function buildSolid(w: Wasm, g: PartGeom, segments = 96): Manifold {
   const key = JSON.stringify(g);
   const hit = solidCache.get(key);
   if (hit) return hit;
-  let s = w.Manifold.revolve(new w.CrossSection([g.base]), segments);
+  let s = g.profile ? w.Manifold.extrude(new w.CrossSection([g.profile]), g.profileLength ?? g.length) : w.Manifold.revolve(new w.CrossSection([g.base]), segments);
   for (const st of g.settings) {
     const m = s.transform(st.pose as Parameters<Manifold['transform']>[0]); s.delete();
     const cut = applyLatheCut(w, m, st.cut); m.delete();
@@ -194,10 +194,11 @@ export function buildSolid(w: Wasm, g: PartGeom, segments = 96): Manifold {
 /** Rays (spindle frame) for a solid already placed in the chuck. */
 export function raysFromSolid(solid: Manifold, zEnd: number, nRays = 36, dz = 1): RayTable {
   const nz = Math.max(1, Math.ceil(zEnd / dz));
-  const rin: number[] = new Array(nz * nRays).fill(0), rout: number[] = new Array(nz * nRays).fill(0);
+  const rin: number[] = new Array(nz * nRays).fill(0), rout: number[] = new Array(nz * nRays).fill(0), rmax: number[] = new Array(nz).fill(0);
   for (let iz = 0; iz < nz; iz++) {
     const cs = solid.slice(Math.min((iz + 0.5) * dz, zEnd - 1e-3));
     const polys = cs.toPolygons(); cs.delete();
+    for (const p of polys) for (const [x, y] of p) rmax[iz] = Math.max(rmax[iz], Math.hypot(x, y));
     const axisIn = polys.length > 0 && pointInPolys(polys, [0, 0]);
     for (let k = 0; k < nRays; k++) {
       const th = (2 * Math.PI * k) / nRays, ux = Math.cos(th), uy = Math.sin(th);
@@ -217,7 +218,7 @@ export function raysFromSolid(solid: Manifold, zEnd: number, nRays = 36, dz = 1)
       rin[iz * nRays + k] = axisIn || !ts.length ? 0 : ts[0];
     }
   }
-  return { dz, nz, nRays, rin, rout };
+  return { dz, nz, nRays, rin, rout, rmax };
 }
 
 /** The part's own-axis radius map (furthest material, nearest hole) — for views, labels and chucking. */
@@ -237,7 +238,8 @@ export function ownAxisMap(solid: Manifold, n: number, zEnd: number, step = 0.25
   return { outer, inner };
 }
 
-export interface Circleish { cx: number; cy: number; dia: number }
+/** A contour: its centre (area centroid), equivalent diameter, and its width across x and y (what calipers span). */
+export interface Circleish { cx: number; cy: number; dia: number; width: number }
 /** The outside contour and the bore at height z (part frame): centres (area centroids) and equivalent diameters. */
 export function contoursAt(solid: Manifold, z: number): { outside: Circleish | null; bore: Circleish | null } {
   const cs = solid.slice(z); const polys = cs.toPolygons(); cs.delete();
@@ -255,7 +257,9 @@ function circleOf(p: Pt[]): Circleish {
     const c = xj * yi - xi * yj;
     a2 += c; cx += (xj + xi) * c; cy += (yj + yi) * c;
   }
-  return { cx: cx / (3 * a2), cy: cy / (3 * a2), dia: 2 * Math.sqrt(Math.abs(a2 / 2) / Math.PI) };
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return { cx: cx / (3 * a2), cy: cy / (3 * a2), dia: 2 * Math.sqrt(Math.abs(a2 / 2) / Math.PI), width: ((x1 - x0) + (y1 - y0)) / 2 };
 }
 
 /**
