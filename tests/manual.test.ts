@@ -141,3 +141,53 @@ describe('manual machining (real-time step)', () => {
     expect(run()).toEqual(run());
   });
 });
+
+describe('boring bar collision uses the real bar section', () => {
+  const drilled = (dia: number, depth = 25) => {
+    let st = setup('al-6061', 25.4, 40);
+    st = apply(st, { kind: 'spindle', rpm: 760, on: true }).state;
+    fitDrill(st, dia, 'drill', 0.05);
+    for (let i = 0; i < 5000 && st.wp!.zEnd - st.tail.tip < depth; i++) step(st, { ...idle(), dQuill: 0.1 * (760 / 60) * DT }, DT);
+    st.tail.drill = null; st.tail.tip = 200;
+    return apply(st, { kind: 'tool', toolId: 'hss-boring' }).state;
+  };
+  const events = (rs: ReturnType<typeof step>[]) => rs.flatMap((r) => r.events.map((e) => ('message' in e ? e.message : e.type)));
+
+  it('enters a 3/8 in hole, bores, and withdraws with no false hits', () => {
+    const st = drilled(9.525);
+    const rs: ReturnType<typeof step>[] = [];
+    for (let i = 0; i < 80; i++) rs.push(step(st, { ...idle(), dCarriage: -0.1 }, DT));   // in 8 mm
+    for (let i = 0; i < 40; i++) rs.push(step(st, { ...idle(), dCross: -0.5 }, DT));      // wind OUT 20 div: cut
+    for (let i = 0; i < 250; i++) rs.push(step(st, { ...idle(), dCarriage: -0.04 }, DT)); // feed 10 mm deeper
+    for (let i = 0; i < 300; i++) rs.push(step(st, { ...idle(), dCarriage: 0.08 }, DT));  // pull out
+    expect(rs.some((r) => r.blocked)).toBe(false);
+    expect(events(rs).filter((m) => /bar|solid/.test(String(m)))).toEqual([]);
+    // bored from 5 to 15 mm deep (the bar entered the first 5 mm without cutting)
+    expect(zoneStats(st.wp!, 6.5, 14, 'id')!.mean).toBeGreaterThan(9.525 + 0.7);
+  });
+
+  it('a 5/16 in hole is too small for the 8 mm bar: blocked, with the reason', () => {
+    const st = drilled(7.94);
+    const rs = Array.from({ length: 80 }, () => step(st, { ...idle(), dCarriage: -0.1 }, DT));
+    expect(rs.some((r) => r.blocked)).toBe(true);
+    expect(events(rs).join(' ')).toMatch(/far side|bigger drill/);
+  });
+
+  it('with no hole the bar stops at the face', () => {
+    let st = setup('al-6061', 25.4, 40);
+    st = apply(st, { kind: 'tool', toolId: 'hss-boring' }).state;
+    const rs = Array.from({ length: 80 }, () => step(st, { ...idle(), dCarriage: -0.1 }, DT));
+    expect(rs.some((r) => r.blocked)).toBe(true);
+    expect(events(rs).join(' ')).toMatch(/no hole/);
+  });
+
+  it('winding the tip towards the axis eventually puts the back of the bar into the far wall; winding back out is allowed', () => {
+    const st = drilled(10.32);
+    for (let i = 0; i < 60; i++) step(st, { ...idle(), dCarriage: -0.1 }, DT);
+    let hit = false;
+    for (let i = 0; i < 200 && !hit; i++) hit = step(st, { ...idle(), dCross: 1 }, DT).blocked;   // IN = towards the axis
+    expect(hit).toBe(true);
+    const back = step(st, { ...idle(), dCross: -5 }, DT);
+    expect(back.blocked).toBe(false);
+  });
+});

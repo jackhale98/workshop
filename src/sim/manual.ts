@@ -15,7 +15,7 @@ import { SOUTHFIELD_9 } from '../content/equipment';
 import { clamp } from '../core/units';
 import { zeroContrib } from './errors';
 import {
-  cool, feedMm, heatStep, maxOD, tool, toolOffset, toolTipKStiffness, toolX, toolZ, workCompliance,
+  barCollision, cool, feedMm, heatStep, maxOD, tool, toolOffset, toolTipKStiffness, toolX, toolZ, workCompliance,
   BUE_RADIAL, E_HSS, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
@@ -97,17 +97,6 @@ export function wouldCut(st: LatheState, wp: Workpiece, z: number, x: number): b
   return false;
 }
 
-/** Boring bar hits solid metal (no hole, or a hole smaller than the bar). */
-function boringCollides(st: LatheState, wp: Workpiece, z: number, x: number): boolean {
-  const t = tool(st);
-  if (t.kind !== 'boring') return false;
-  for (let zz = z; zz <= Math.min(wp.zEnd, z + 40); zz += DZ * 4) {
-    const i = idxAt(zz);
-    if (!solidAt(wp, i)) continue;
-    if (x < wp.outer.r[i] && (wp.inner.r[i] <= 0 || 2 * wp.inner.r[i] < (t.minBore ?? 9.5))) return true;
-  }
-  return false;
-}
 
 export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport {
   const rep = emptyReport(st);
@@ -156,11 +145,14 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   // ---- 3. Guards: stopped spindle, boring bar into solid, parting blade sideways ----
   const cuttingNow = wouldCut(st, wp, z1, x1);
   const retracting = Math.abs(z1 - z0) < 1e-9 && (t.kind === 'boring' ? x1 < x0 : x1 > x0);
+  // a bar that already collides where it stands may still move if the move makes it no worse
+  const barHit = barCollision(st, wp, z1, x1);
+  const barHitBefore = barHit ? barCollision(st, wp, z0, x0) : null;
   if ((!st.spindleOn && cuttingNow && !retracting) ||
-      boringCollides(st, wp, z1, x1) ||
+      (barHit && !barHitBefore) ||
       (t.kind === 'parting' && Math.abs(z1 - z0) > 1e-6 && (wouldCut(st, wp, z0, x0) || cuttingNow))) {
-    const msg = boringCollides(st, wp, z1, x1)
-      ? 'The boring bar would run into solid metal — drill a big enough hole first.'
+    const msg = barHit && !barHitBefore
+      ? barHit
       : t.kind === 'parting' && Math.abs(z1 - z0) > 1e-6
         ? 'A parting blade can’t cut sideways — wind it out before moving the carriage.'
         : 'The spindle is stopped — the tool just pushes against the work.';

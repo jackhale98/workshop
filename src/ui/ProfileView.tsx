@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getRoot, setUI, useGame, useUI } from '../app/store';
-import { tool, toolX, toolZ } from '../sim/lathe';
+import { BAR_TIP_PROUD, tool, toolX, toolZ } from '../sim/lathe';
 import { solidAt, zAt, FLAG_CHATTER, type Workpiece } from '../sim/workpiece';
 import { material } from '../content/materials';
 
@@ -86,7 +86,14 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
   const ms = ui.measureS;
   const toolShape = (() => {
     const P = (z: number, r: number) => `${X(z)},${Y(r)}`;
-    if (t.kind === 'boring') return <path d={`M${P(tz, tx)} L${P(tz + 1.2, tx - 1.5)} L${P(tz + 60, tx - 1.5)} L${P(tz + 60, tx - 8)} L${P(tz + 1, tx - 8)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
+    if (t.kind === 'boring') {
+      // same geometry the collision test uses: tip 0.8 mm proud of an 8 mm round bar
+      const top = tx - BAR_TIP_PROUD, bot = top - (t.diameter ?? 8);
+      return <g>
+        <path d={`M${P(tz + 1.6, top)} L${P(tz + 60, top)} L${P(tz + 60, bot)} L${P(tz + 1.6, bot)} Z`} fill="#1f4e79" fillOpacity=".55" stroke="#1b1d21" />
+        <path d={`M${P(tz, tx)} L${P(tz + 0.6, tx)} L${P(tz + 2.4, top)} L${P(tz + 1.0, top - 1.2)} Z`} fill="#1f4e79" stroke="#1b1d21" />
+      </g>;
+    }
     if (t.kind === 'parting') return <path d={`M${P(tz, tx)} L${P(tz + 2, tx)} L${P(tz + 2, tx + 30)} L${P(tz, tx + 30)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
     return <path d={`M${P(tz, tx + 0.4)} L${P(tz + 0.4, tx)} L${P(tz + 6, tx + 1.6)} L${P(tz + 14, tx + 7)} L${P(tz + 14, tx + 30)} L${P(tz + 2, tx + 30)} L${P(tz - 1.5, tx + 6)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
   })();

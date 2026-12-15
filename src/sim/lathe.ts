@@ -279,8 +279,9 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
       events.push({ type: 'crash', message: 'The boring bar hit solid material — drill a hole first.' });
       break;
     }
-    if (isBore && 2 * rOld < (t.minBore ?? 9.5)) {
-      events.push({ type: 'crash', message: `The bore is too small for the ${t.diameter} mm boring bar (needs ≥ ${t.minBore} mm).` });
+    const hit = isBore ? barCollision(st, wp, zt, xNom) : null;
+    if (hit) {
+      events.push({ type: 'crash', message: hit });
       break;
     }
     if (ap <= 1e-6) continue;
@@ -568,8 +569,9 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
           break;
         }
         if (eng === 'solid') {
+          const why = barCollision(st, wp, toolZ(st), toolX(st)) ?? 'The boring bar would hit the work.';
           st.carriage -= delta; st.carriageIdeal -= delta;
-          events.push({ type: 'crash', message: 'The boring bar would run into solid metal — drill a big enough hole first.' });
+          events.push({ type: 'crash', message: why });
           break;
         }
         if (eng) {
@@ -604,8 +606,9 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         break;
       }
       if (eng === 'solid') {
+        const why = barCollision(st, wp!, toolZ(st), toolX(st)) ?? 'The boring bar would hit the work.';
         st.carriageIdeal -= dIdeal; st.carriage = prev.carriage;
-        events.push({ type: 'crash', message: 'The boring bar would run into solid metal — drill a big enough hole first.' });
+        events.push({ type: 'crash', message: why });
         break;
       }
       if (eng) {
@@ -698,6 +701,31 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
   return { state: st, events, timeCost };
 }
 
+/**
+ * Boring-bar collision from its real cross-section (in the plane through the axis and the tip).
+ * The tip stands BAR_TIP_PROUD proud of an 8 mm round bar, so the bar body spans radially
+ * [x − proud − D, x − proud]. Material spans [r_in, r_out] on the tip side and [−r_out, −r_in] on the
+ * far side (solid through the axis when there is no hole). Only the body behind the cutting nose is
+ * checked: the nose itself cuts. Returns why it collides, or null.
+ */
+export const BAR_TIP_PROUD = 0.8;
+export function barCollision(st: LatheState, wp: Workpiece, z: number, x: number): string | null {
+  const t = tool(st);
+  if (t.kind !== 'boring') return null;
+  const D = t.diameter ?? 8;
+  const top = x - BAR_TIP_PROUD, bottom = top - D;
+  for (let zz = z + t.noseRadius + DZ; zz <= Math.min(wp.zEnd, z + 60); zz += DZ) {
+    const i = idxAt(zz);
+    if (!solidAt(wp, i)) continue;
+    const rin = wp.inner.r[i], rout = wp.outer.r[i];
+    if (bottom >= rout || top <= -rout) continue;            // the bar is clear of the work radially
+    if (rin < 1) return 'The boring bar would run into solid metal — there is no hole there yet. Drill one first.';
+    if (bottom < -rin) return `The back of the ${D} mm bar would hit the far side of the ${(2 * rin).toFixed(2)} mm bore. Move the tip out towards the wall you are cutting${2 * rin < D + BAR_TIP_PROUD + 0.5 ? ', or open the hole with a bigger drill first' : ''}.`;
+    if (top > rin) return 'The bar body would rub the bore wall behind the tip — take less depth per pass.';
+  }
+  return null;
+}
+
 /** Rapid the tool to a safe start: just past the end face, clear of the surface it will cut. */
 function rapidToStart(st: LatheState) {
   const wp = st.wp!;
@@ -708,9 +736,11 @@ function rapidToStart(st: LatheState) {
   const iEnd = Math.max(0, idxAt(wp.zEnd) - 1);
   if (t.kind === 'boring') {
     const rin = wp.inner.r[iEnd];
-    const tip = rin > 0 ? Math.max(rin - 0.8, 0) : 0;
+    const D = t.diameter ?? 8;
+    // centre the bar body in the hole, but keep the tip off the wall
+    const tip = rin > 0 ? Math.min(rin - 0.05, Math.max((D + BAR_TIP_PROUD * 2) / 2, rin - 0.3)) : 0;
     st.x = moveBy(st.x, tip - off.x - 3 - st.x.s).state;
-    st.x = moveBy(st.x, tip - off.x - st.x.s).state;
+    st.x = moveBy(st.x, tip - off.x + st.x.b - st.x.s).state; // approaching outward leaves the slide b behind the screw
   } else {
     const tip = maxOD(wp) / 2 + 2;
     st.x = moveBy(st.x, tip - off.x + 3 - st.x.s).state;
@@ -738,7 +768,7 @@ function engagedAlong(st: LatheState, zFrom: number, zTo: number): boolean | 'so
     const j = idxAt(z + t.noseRadius);
     if (!solidAt(wp, j)) continue;
     if (t.kind === 'boring') {
-      if (xt < wp.outer.r[j] && (wp.inner.r[j] <= 0 || 2 * wp.inner.r[j] < (t.minBore ?? 9.5))) return 'solid';
+      if (barCollision(st, wp, z, xt)) return 'solid';
       if (wp.inner.r[j] > 0 && xt > wp.inner.r[j]) return true;
     } else if (xt < wp.outer.r[j]) return true;
   }
