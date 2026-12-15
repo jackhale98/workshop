@@ -88,12 +88,12 @@ export const PIN_STEPS: CoachStep[] = [
   {
     id: 'pass', screen: 'lathe', tab: 'machine', target: 'wheel:carriage', title: 'Take the pass',
     text: () => 'Feed left: turn the carriage wheel anticlockwise steadily — or throw “◀ Carriage” on the power feed and knock it off yourself. Stop at the orange dashed line: 52 mm in, the pin plus the parting blade.',
-    done: ({ g }) => (odAt(g, 25) ?? 99) < 24.9,
+    done: ({ g }) => (odAt(g, 45) ?? 99) < 24.9,
   },
   {
     id: 'rough', screen: 'lathe', tab: 'machine', target: 'wheel:cross', title: 'Rough it down',
     text: ({ g }) => `Same again: carriage right past the end, wind in about 40 more, feed left to the line. Keep going until Ø by dial reads about 16.2 mm — leave a little for a finishing pass. (Ø by dial now: ${dialDia(g).toFixed(2)} mm.)`,
-    done: ({ g }) => (odAt(g, 25) ?? 99) < 16.6,
+    done: ({ g }) => (odAt(g, 45) ?? 99) < 16.6,
   },
   {
     id: 'measure', screen: 'lathe', tab: 'measure', target: 'btn:measure', title: 'Measure before the last pass',
@@ -108,7 +108,7 @@ export const PIN_STEPS: CoachStep[] = [
       const div = Math.max(0, (r.mm - TARGET_DIA) / MM_PER_DIV_DIA);
       return `The calipers read Ø${r.mm.toFixed(2)} mm. Aim for Ø${TARGET_DIA.toFixed(2)}, the middle of the tolerance: (${r.mm.toFixed(2)} − ${TARGET_DIA.toFixed(2)}) ÷ 0.05 ≈ ${Math.round(div)} divisions. Restart the spindle, wind in ${Math.round(div)} more, and take a slow pass — slower feed, better finish.`;
     },
-    done: ({ g }) => (odAt(g, 25) ?? 99) <= 15.875 + 0.03,
+    done: ({ g }) => (odAt(g, 45) ?? 99) <= 15.875 + 0.03,
   },
   {
     id: 'part', screen: 'lathe', tab: 'setup', target: 'btn:tool-parting', title: 'Part it off',
@@ -152,19 +152,21 @@ export function advanceCoach(g: GameState, live: FrameReport | null): boolean {
 }
 
 /** Reactions to what the player is doing right now (shown above the step text). */
-export function coachHints({ g, live }: CoachCtx): string[] {
-  const out: string[] = [];
+export interface CoachHint { id: 'stickout' | 'speed' | 'backlash' | 'feed' | 'chatter'; text: string }
+export function coachHints({ g, live }: CoachCtx): CoachHint[] {
+  const out: CoachHint[] = [];
+  const push = (id: CoachHint['id'], text: string) => out.push({ id, text });
   const s = sim(g), w = wp(g);
   if (!s || !w || g.lathe.seized) return out;
-  if (w.zEnd > 80 && w.materialId === 'steel-1018' && coachIndex(g) >= 0) out.push(`That’s ${w.zEnd.toFixed(0)} mm sticking out — about ${(w.zEnd / maxOD(w)).toFixed(1)} diameters. It’ll spring away from the tool. Unchuck and grip it shorter (≈60 mm).`);
+  if (w.zEnd > 80 && w.materialId === 'steel-1018' && coachIndex(g) >= 0) push('stickout', `That’s ${w.zEnd.toFixed(0)} mm sticking out — about ${(w.zEnd / maxOD(w)).toFixed(1)} diameters. It’ll spring away from the tool. Unchuck and grip it shorter (≈60 mm).`);
   if (s.spindleOn && w) {
     const vc = cuttingSpeed(s.rpm, maxOD(w));
-    if (vc > 55) out.push(`${s.rpm} rpm is too fast for a high-speed-steel tool in mild steel at this size — it will overheat and dull. Try 450 rpm.`);
+    if (vc > 55) push('speed', `${s.rpm} rpm is too fast for a high-speed-steel tool in mild steel at this size — it will overheat and dull. Try 450 rpm.`);
   }
   if (g.flags.tutZeroed && s.x.lastDir === 1 && s.x.s - s.x.p > 0.05 && toolZ(s) < w.zEnd) {
-    out.push(`You wound the cross-slide back out. The first ${Math.round(s.x.b / s.x.mmPerGrad)} or so divisions only take up slack (backlash) — the dial turns, the tool doesn’t. If you went past your number, back out half a turn, then come in again to it.`);
+    push('backlash', `You wound the cross-slide back out. The first ${Math.round(s.x.b / s.x.mmPerGrad)} or so divisions only take up slack (backlash) — the dial turns, the tool doesn’t. If you went past your number, back out half a turn, then come in again to it.`);
   }
-  if (live?.engaged && live.f > 0.3 && live.removed > 0) out.push(`Easy on the wheel — you’re feeding ${live.f.toFixed(2)} mm per turn of the spindle. 0.1–0.2 is a good roughing feed; slower still for finishing.`);
-  if (live?.chatter) out.push('That screech is chatter: the setup is vibrating. Take a lighter cut, or shorten the stickout.');
+  if (live?.engaged && live.f > 0.3 && live.removed > 0) push('feed', `Easy on the wheel — you’re feeding faster than about 0.3 mm per turn of the spindle. 0.1–0.2 is a good roughing feed; slower still for finishing.`);
+  if (live?.chatter) push('chatter', 'That screech is chatter: the setup is vibrating. Take a lighter cut, or shorten the stickout.');
   return out;
 }

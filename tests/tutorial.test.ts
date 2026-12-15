@@ -69,7 +69,7 @@ describe('guided first job', () => {
     G.latheCmd(g, { kind: 'zero', axis: 'x', refDia: 25.4 });
     hands(g, { dCross: 10 / 30 }, 30);
     hands(g, { dCross: -5 / 30 }, 30);                    // wind back 5 divisions: inside the slack
-    expect(coachHints({ g, live: null }).join(' ')).toMatch(/backlash/);
+    expect(coachHints({ g, live: null }).map((h) => h.text).join(' ')).toMatch(/backlash/);
   });
 
   it('can be skipped, and older saves that finished the pin skip ahead', () => {

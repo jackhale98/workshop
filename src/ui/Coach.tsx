@@ -6,12 +6,16 @@ import { advanceCoach, coachHints, coachIndex, PIN_STEPS } from '../game/tutoria
  * The guided first job. Shows the current step, reacts to what you're doing, and outlines the
  * control to use (any element with a matching data-coach attribute). Skippable at any time.
  */
+const HOLD_MS = 4000;
+
 export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   const g = useGame();
   const ui = useUI();
   const i = coachIndex(g);
   const step = i >= 0 ? PIN_STEPS[i] : null;
   const shownFor = useRef<string | null>(null);
+  // a hint stays up for a few seconds once it appears, so it doesn't flicker on and off with every frame
+  const held = useRef<{ id: string; text: string; until: number } | null>(null);
 
   // advance as soon as a step is done (cheap predicates; runs on every live refresh)
   useEffect(() => {
@@ -41,7 +45,10 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   if (!step) return null;
   if (where === 'screen' && ui.screen === 'lathe') return null;
   if (where === 'lathe' && ui.screen !== 'lathe') return null;
-  const hints = coachHints({ g, live: ui.live });
+  const now = performance.now();
+  const fresh = coachHints({ g, live: ui.live })[0];
+  if (fresh && (!held.current || held.current.until < now || held.current.id === fresh.id)) held.current = { ...fresh, until: now + HOLD_MS };
+  const hint = held.current && held.current.until >= now ? held.current.text : null;
   const elsewhere = step.screen !== ui.screen || (step.tab && ui.screen === 'lathe' && ui.latheTab !== step.tab);
   return (
     <div className={`coach ${where}`} role="region" aria-label="Guided first job">
@@ -51,7 +58,7 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
         <span style={{ flex: 1 }} />
         <button className="btn sm" onClick={() => act((d) => { d.flags.tutStep = 'off'; })} title="Turn the guide off (you can turn it back on from Paperwork)">Skip guide</button>
       </div>
-      {hints.slice(0, 1).map((h, k) => <p key={k} className="coach-hint">{h}</p>)}
+      {hint && <p className="coach-hint">{hint}</p>}
       <p className="coach-text">{step.text({ g, live: ui.live })}</p>
       {elsewhere && (
         <button className="btn sm primary" onClick={() => setUI({ screen: step.screen, ...(step.tab ? { latheTab: step.tab } : {}) })}>
