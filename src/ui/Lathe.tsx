@@ -22,7 +22,8 @@ export function LatheStation() {
   const [zoom, setZoom] = useState<'fit' | 'tool'>('fit');
   useEffect(() => {
     startLive();
-    const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement)?.tagName ?? '');
+    // typing in a field, or turning a control that takes its own arrow keys (the measuring dial)
+    const typing = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; return /^(INPUT|SELECT|TEXTAREA)$/.test(t?.tagName ?? '') || !!t?.closest?.('[data-ownkeys]'); };
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return;
       if (e.key === ' ') { hands.powerFeed = hands.powerFeed === 'off' ? 'long' : 'off'; liveCommit(); e.preventDefault(); return; }
@@ -524,16 +525,16 @@ function MachineDeck() {
     <div className="stack">
       {!sim.wp && <p className="warn small">Chuck some stock first (Setup).</p>}
       <div className="wheels">
-        <Wheel coach="wheel:carriage" label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={164}
+        <Wheel ownKeys={false} coach="wheel:carriage" label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={164}
           reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'slows 6:1 into the work' : 'clockwise → right · anticlockwise → left'} accent={hands.geared} />
-        <Wheel coach="wheel:cross" label="Cross-slide" angle={xDialGrads(sim) * 3.6} grads={100} onTurn={(d) => { hands.crossDeg += d; }} size={164}
+        <Wheel ownKeys={false} coach="wheel:cross" label="Cross-slide" angle={xDialGrads(sim) * 3.6} grads={100} onTurn={(d) => { hands.crossDeg += d; }} size={164}
           reading={`${xDialGrads(sim).toFixed(1)} div${dd != null ? ` · Ø${dd.toFixed(3)}` : ''}`} hint="clockwise = in · 0.05 Ø/div" />
       </div>
       <div className="wheels">
-        <Wheel label="Top slide" angle={((sim.top.zero - sim.top.s) / sim.top.mmPerGrad) * 3.6} grads={100} onTurn={(d) => { hands.topDeg += d; }} size={112}
+        <Wheel ownKeys={false} label="Top slide" angle={((sim.top.zero - sim.top.s) / sim.top.mmPerGrad) * 3.6} grads={100} onTurn={(d) => { hands.topDeg += d; }} size={112}
           reading={`${((sim.top.zero - sim.top.s) / sim.top.mmPerGrad).toFixed(1)} div`} hint="facing depth" />
         {sim.tail.drill ? (
-          <Wheel label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={112}
+          <Wheel ownKeys={false} label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={112}
             reading={sim.wp ? `${Math.max(0, sim.wp.zEnd - sim.tail.tip).toFixed(1)} mm deep` : ''} hint={`${sim.tail.drill.label} · slow, steady turns`} />
         ) : <div className="small muted" style={{ alignSelf: 'center' }}>Fit a drill in the tailstock (Setup) to drill on the lathe.</div>}
       </div>
@@ -566,7 +567,7 @@ function MachineDeck() {
           ? <button className="btn sm" onClick={() => act((d) => { d.lathe.sim!.stopZ = d.lathe.sim!.carriage; G.spend(d, 1); })}>Clamp carriage stop here</button>
           : <button className="btn sm on" onClick={() => act((d) => { d.lathe.sim!.stopZ = null; })}>Carriage stop set · remove</button>)}
       </div>
-      <p className="small muted">Keys: ← → carriage · ↑ ↓ cross-slide · [ ] top slide · PgUp/PgDn quill · hold Shift for slow · Space = power feed.</p>
+      <p className="small muted">Keys: ← → carriage · ↓ cross-slide in, ↑ out · [ ] top slide · PgUp/PgDn quill · hold Shift for slow · Space = power feed.</p>
       <details open={ui.showAssists} onToggle={(e) => setUI({ showAssists: (e.target as HTMLDetailsElement).open })}>
         <summary className="label" style={{ cursor: 'pointer', padding: '6px 0' }}>Assists (touch-off helpers, exact increments, automatic passes)</summary>
         <AssistsPanel />

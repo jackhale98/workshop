@@ -36,6 +36,7 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 
 ## 0f. Batch inspection report and install to home screen (2026-12-14)
 - Delivering a batch shows the set: every part's length against the tolerance band, filled dots for lengths pulled to the bar stop, the spread and the stacked length. All within 0.05 mm of each other is a matched set (+2 relationship when in spec). Per-part tables fold away.
+- Keys follow the screen: ↓ winds the cross-slide in (the tool comes down onto the work in the profile view), ↑ winds it out. The machine's keys work the same whichever wheel has focus; only the measuring dial takes the arrows for itself.
 - The site is an installable app: manifest, handwheel icons, and a service worker generated at build time (vite.config.ts) that precaches the build and drops the previous one on each deploy. The page is network-first so updates arrive when online; assets are cache-first. Paperwork offers "Install Workshop" (Chrome/Android) or the Share → Add to Home Screen steps (iPhone).
 
 ## 0d. Batch spacers: shop-made tooling pays back (2026-12-14)

@@ -52,8 +52,9 @@ function keyRates(dt: number) {
   // degrees of wheel rotation per second while a key is held
   if (k.has('ArrowLeft')) hands.carriageDeg -= 360 * 0.5 * fine * dt;   // anticlockwise: left, towards the chuck
   if (k.has('ArrowRight')) hands.carriageDeg += 360 * 0.5 * fine * dt;  // clockwise: right, towards the tailstock
-  if (k.has('ArrowUp')) hands.crossDeg += 360 * 0.25 * fine * dt;       // in
-  if (k.has('ArrowDown')) hands.crossDeg -= 360 * 0.25 * fine * dt;
+  // the profile view has the tool above the work, so ↓ brings it down onto the work (in) and ↑ lifts it out
+  if (k.has('ArrowDown')) hands.crossDeg += 360 * 0.25 * fine * dt;     // in
+  if (k.has('ArrowUp')) hands.crossDeg -= 360 * 0.25 * fine * dt;       // out
   if (k.has('[')) hands.topDeg += 360 * 0.1 * fine * dt;
   if (k.has(']')) hands.topDeg -= 360 * 0.1 * fine * dt;
   if (k.has('PageDown')) hands.quillDeg += 360 * 0.5 * fine * dt;

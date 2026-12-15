@@ -5,7 +5,9 @@ import { useEffect, useRef } from 'react';
  * into the live loop, through the simulated leadscrew. Clockwise = the wheel's positive direction.
  * Mouse wheel and keys also turn it. `grads` draws a dial collar with that many divisions.
  */
-export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hint, accent, coach }: {
+export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hint, accent, coach, ownKeys = true }: {
+  /** false: the arrow keys are handled for the whole machine (Lathe), not by this wheel when focused */
+  ownKeys?: boolean;
   coach?: string; label: string; angle: number; onTurn: (deg: number) => void; size?: number; grads?: number;
   reading?: string; hint?: string; accent?: boolean;
 }) {
@@ -49,8 +51,9 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
         }}
         onPointerUp={() => { last.current = null; }}
         onPointerCancel={() => { last.current = null; }}
-        role="slider" aria-label={label} aria-valuetext={reading} tabIndex={0}
+        role="slider" aria-label={label} aria-valuetext={reading} tabIndex={0} data-ownkeys={ownKeys ? '' : undefined}
         onKeyDown={(e) => {
+          if (!ownKeys) return;
           if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { onTurn(e.shiftKey ? 3.6 : 18); e.preventDefault(); }
           if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { onTurn(e.shiftKey ? -3.6 : -18); e.preventDefault(); }
         }}>
