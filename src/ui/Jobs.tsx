@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { act, setUI, toast, useGame } from '../app/store';
 import * as G from '../game/state';
-import { CUSTOMERS, type Job } from '../game/jobs';
+import { CUSTOMERS, type DeliveryResult, type Job } from '../game/jobs';
 import { Drawing } from './Drawing';
 
 export function Jobs() {
@@ -112,7 +112,9 @@ export function ReportModal({ jobId }: { jobId: string }) {
     <div className="stack">
       <div className="row"><div className="grow"><div className="label">{CUSTOMERS[j.customer].name} · day {r.day}</div><h1 style={{ margin: '2px 0' }}>{j.title}</h1></div>
         <span className={`tag ${r.payPct >= 1 ? 'good' : r.payPct > 0 ? 'warn' : 'bad'}`} style={{ fontSize: 13 }}>{r.payPct === 0 ? 'Rejected' : r.payPct >= 1 ? 'Accepted' : 'Accepted with deduction'}</span></div>
-      {r.reports.map((pr, i) => (
+      {r.batch && <BatchStrip r={r} />}
+      {r.reports.map((pr, i) => {
+        const t = (
         <table className="paper" key={pr.partId}>
           <thead><tr><th colSpan={4}>Part {i + 1} — {pr.ok ? 'conforms' : 'non-conforming'}</th></tr><tr><th>Feature</th><th>Spec</th><th>Actual</th><th></th></tr></thead>
           <tbody>
@@ -121,7 +123,9 @@ export function ReportModal({ jobId }: { jobId: string }) {
             ))}
           </tbody>
         </table>
-      ))}
+        );
+        return r.batch ? <details key={pr.partId}><summary>Part {i + 1} — {pr.ok ? 'conforms' : 'non-conforming'}</summary>{t}</details> : t;
+      })}
       <dl className="kv">
         <dt>Outcome</dt><dd>{r.outcome}</dd>
         <dt>Paid</dt><dd>{r.paid} ¤ ({Math.round(r.payPct * 100)}%)</dd>
@@ -129,6 +133,43 @@ export function ReportModal({ jobId }: { jobId: string }) {
         {r.notes.map((n, i) => <><dt key={`n${i}`}>Note</dt><dd key={`d${i}`}>{n}</dd></>)}
       </dl>
       {r.payPct === 0 && <p className="bad">The parts are back in your tray — rework or remake before day {j.deadlineDay}.</p>}
+    </div>
+  );
+}
+
+/** The set at a glance: every part's length against the tolerance band, marked by how the bar was pulled. */
+function BatchStrip({ r }: { r: DeliveryResult }) {
+  const b = r.batch!;
+  const devs = b.lengths.map((L) => L - b.nominal);
+  const lo = Math.min(-b.minus * 1.5, ...devs.map((d) => d - 0.02));
+  const hi = Math.max(b.plus * 1.5, ...devs.map((d) => d + 0.02));
+  const W = 320, X0 = 14, X1 = W - 14;
+  const xOf = (d: number) => X0 + ((d - lo) / (hi - lo)) * (X1 - X0);
+  const how = (p?: 'stop' | 'rule') => (p === 'stop' ? 'to the bar stop' : p === 'rule' ? 'by eye, against a rule' : 'as chucked');
+  return (
+    <div className="paper" style={{ padding: 8 }}>
+      <div className="label">Lengths — the set</div>
+      <svg viewBox={`0 0 ${W} 70`} width="100%" role="img" aria-label={`Lengths spread ${b.spread.toFixed(3)} mm`}>
+        <rect x={xOf(-b.minus)} y={14} width={xOf(b.plus) - xOf(-b.minus)} height={30} fill="#e3eedf" stroke="#4d7a43" strokeWidth={1} />
+        <line x1={xOf(0)} x2={xOf(0)} y1={10} y2={48} stroke="#1b1d21" strokeDasharray="3 2" />
+        <text x={xOf(-b.minus)} y={60} fontSize={9} textAnchor="middle" fontFamily="var(--mono)">−{b.minus}</text>
+        <text x={xOf(0)} y={60} fontSize={9} textAnchor="middle" fontFamily="var(--mono)">{b.nominal.toFixed(2)}</text>
+        <text x={xOf(b.plus)} y={60} fontSize={9} textAnchor="middle" fontFamily="var(--mono)">+{b.plus}</text>
+        {devs.map((d, i) => {
+          const p = r.reports[i]?.pulledBy;
+          return (
+            <g key={i}>
+              <circle cx={xOf(d)} cy={29 + (i % 2 ? 6 : -6)} r={6} fill={p === 'stop' ? '#2a5d8a' : '#fffdf8'} stroke={p === 'stop' ? '#2a5d8a' : '#1b1d21'} strokeWidth={1.5} />
+              <text x={xOf(d)} y={29 + (i % 2 ? 6 : -6) + 3} fontSize={8} textAnchor="middle" fill={p === 'stop' ? '#fff' : '#1b1d21'}>{i + 1}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <table className="paper">
+        <thead><tr><th>Part</th><th>Length</th><th>Bar pulled out</th></tr></thead>
+        <tbody>{b.lengths.map((L, i) => <tr key={i}><td>{i + 1}</td><td className="mono">{L.toFixed(3)}</td><td className="small">{how(r.reports[i]?.pulledBy)}</td></tr>)}</tbody>
+      </table>
+      <p className="small">Spread {b.spread.toFixed(3)} mm{b.matched ? ' — a matched set.' : '.'} Stacked: {b.stack.toFixed(2)} mm (nominal {(b.nominal * b.lengths.length).toFixed(2)}). <span className="muted">Filled = pulled to the bar stop.</span></p>
     </div>
   );
 }

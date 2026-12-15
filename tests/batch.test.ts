@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import * as G from '../src/game/state';
 import { step, type ManualInput } from '../src/sim/manual';
 import { toolX, toolZ } from '../src/sim/lathe';
+import { keyJob } from '../src/game/jobs';
 
 const DT = 1 / 60;
 const idle = (): ManualInput => ({ dCarriage: 0, dCross: 0, dTop: 0, dQuill: 0, powerFeed: 'off' });
@@ -70,6 +71,15 @@ describe('batch spacers: stops pay back', () => {
     for (const L of lens) expect(Math.abs(L - 12)).toBeLessThan(0.1);
     expect(g.barStop.uses).toBe(3);
     expect(g.carriageStop.uses).toBeGreaterThanOrEqual(3);
+    // the inspection report shows the set: matched, and which lengths were pulled to the stop
+    const job = { ...keyJob('spacers', g.day), status: 'active' as const };
+    g.jobs.push(job);
+    expect(G.deliverJob(g, job.id, g.parts.map((p) => p.id))).toBeNull();
+    const b = job.result!.batch!;
+    console.log('spread with stop', b.spread.toFixed(4), job.result!.outcome, job.result!.reports.map((r) => r.checks.map((c) => c.label + ':' + c.actual + (c.ok ? '' : '✕')).join(' ')).join(' | '));
+    expect(b.lengths).toHaveLength(4);
+    expect(b.matched).toBe(true);
+    expect(job.result!.reports.map((r) => r.pulledBy)).toEqual([undefined, 'stop', 'stop', 'stop']);
     void toolX;
   });
 
@@ -87,5 +97,10 @@ describe('batch spacers: stops pay back', () => {
     }
     const lens = g.parts.map((p) => p.wp.zEnd);
     expect(Math.max(...lens) - Math.min(...lens)).toBeGreaterThan(0.2);
+    const job = { ...keyJob('spacers', g.day), status: 'active' as const };
+    g.jobs.push(job);
+    G.deliverJob(g, job.id, g.parts.map((p) => p.id));
+    expect(job.result!.batch!.matched).toBe(false);
+    expect(job.result!.reports.slice(1).every((r) => r.pulledBy === 'rule')).toBe(true);
   });
 });

@@ -52,6 +52,8 @@ export interface Workpiece {
   startFace?: FaceRec;
   /** set when this is a finished part put back in the chuck: it returns to the parts tray */
   origin?: { kind: 'part'; id: string; label: string; tapped: boolean; madeDay: number };
+  /** how the bar was last pulled out of the chuck before this length was cut (batch work) */
+  pulledBy?: 'stop' | 'rule';
 }
 
 export const jawFace = (wp: Workpiece) => wp.jawZ ?? 0;
@@ -284,7 +286,8 @@ export function partOff(wp: Workpiece, zLeft: number, width: number, id: string)
   piece.jawZ = 0;
   piece.startFace = { ra: 3.2, pass: -3, label: 'parted' };
   piece.origin = undefined;
-  // stock side
+  // stock side: the next length hasn't been pulled out yet
+  wp.pulledBy = undefined;
   faceAt(wp, zLeft, { ra: 3.2, pass: -3, label: 'parted' });
   return piece;
 }

@@ -10,6 +10,7 @@ import { diaByDial, maxOD, toolZ, xDialGrads } from '../sim/lathe';
 import { cuttingSpeed } from '../sim/physics';
 import { zoneStats } from '../sim/workpiece';
 import { MM_PER_INCH } from '../core/units';
+import { material } from '../content/materials';
 
 export interface CoachCtx { g: GameState; live: FrameReport | null }
 export interface CoachStep {
@@ -161,7 +162,8 @@ export function coachHints({ g, live }: CoachCtx): CoachHint[] {
   if (w.zEnd > 80 && w.materialId === 'steel-1018' && coachIndex(g) >= 0) push('stickout', `That’s ${w.zEnd.toFixed(0)} mm sticking out — about ${(w.zEnd / maxOD(w)).toFixed(1)} diameters. It’ll spring away from the tool. Unchuck and grip it shorter (≈60 mm).`);
   if (s.spindleOn && w) {
     const vc = cuttingSpeed(s.rpm, maxOD(w));
-    if (vc > 55) push('speed', `${s.rpm} rpm is too fast for a high-speed-steel tool in mild steel at this size — it will overheat and dull. Try 450 rpm.`);
+    const m = material(w.materialId);
+    if (vc > m.hssSpeed[1] * 1.45) push('speed', `${s.rpm} rpm is too fast for a high-speed-steel tool in ${m.name} at this size — it will overheat and dull. Try ${w.materialId === 'steel-1018' ? 450 : 'a slower speed'}.`);
   }
   if (g.flags.tutZeroed && s.x.lastDir === 1 && s.x.s - s.x.p > 0.05 && toolZ(s) < w.zEnd) {
     push('backlash', `You wound the cross-slide back out. The first ${Math.round(s.x.b / s.x.mmPerGrad)} or so divisions only take up slack (backlash) — the dial turns, the tool doesn’t. If you went past your number, back out half a turn, then come in again to it.`);

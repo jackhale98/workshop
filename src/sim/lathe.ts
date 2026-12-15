@@ -471,6 +471,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       const e = (st.cond.chuckTir / 2) * uniform(split(st.rng, `chuck:${st.setup}`), 0.5, 1);
       const w = shiftOut(wp!, d);
       w.setup = st.setup; w.chuckE = e;
+      w.pulledBy = cmd.sigma <= 0.02 ? 'stop' : 'rule';
       st.wp = w;
       st.spindleOn = false;
       st.carriage += 0; // the carriage doesn't move; the work does

@@ -39,10 +39,16 @@ export interface Job {
 }
 
 export interface FeatureCheck { label: string; spec: string; actual: string; ok: boolean; marginal?: boolean }
-export interface PartReport { partId: string; checks: FeatureCheck[]; ok: boolean; worstRatio: number }
+export interface PartReport { partId: string; checks: FeatureCheck[]; ok: boolean; worstRatio: number; length?: number; pulledBy?: 'stop' | 'rule' }
+/** A batch of identical parts: how well the set matches (ECONOMY.md §5.2; the bike shop's spacers stack on an axle). */
+export interface BatchSummary { nominal: number; plus: number; minus: number; lengths: number[]; spread: number; stack: number; matched: boolean }
 export interface DeliveryResult {
   day: number; reports: PartReport[]; outcome: string; payPct: number; paid: number; relDelta: number; notes: string[];
+  batch?: BatchSummary;
 }
+
+/** Parts whose lengths are all within this of each other count as a matched set. [BAL] */
+export const MATCHED_SPREAD = 0.05;
 
 const fmt = (v: number, d = 3) => v.toFixed(d);
 
@@ -82,7 +88,7 @@ export function inspectLathePart(part: Workpiece, job: Job): PartReport {
       if (!rok) worst = Math.max(worst, 1.2);
     }
   }
-  return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst };
+  return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst, length: part.zEnd, pulledBy: part.pulledBy };
 }
 
 /** ECONOMY.md §5.2 delivery outcomes. */
@@ -107,7 +113,18 @@ export function settle(job: Job, reports: PartReport[], day: number, priorities:
     rel -= 2 * lateDays;
     notes.push(`${lateDays} day(s) late.`);
   }
-  return { day, reports, outcome, payPct, paid: Math.round(job.pay * payPct), relDelta: rel, notes };
+  let batch: BatchSummary | undefined;
+  const lf = job.features.find((f) => f.kind === 'length');
+  if (lf && reports.length > 1 && reports.every((r) => r.length != null)) {
+    const lengths = reports.map((r) => r.length!);
+    const spread = Math.max(...lengths) - Math.min(...lengths);
+    const stack = lengths.reduce((a, b) => a + b, 0);
+    batch = { nominal: lf.nominal, plus: lf.plus, minus: lf.minus, lengths, spread, stack, matched: spread <= MATCHED_SPREAD };
+    const n = lengths.length;
+    if (batch.matched) { if (allOk) rel += 2; notes.push(`A matched set: all ${n} within ${spread.toFixed(3)} mm of each other.`); }
+    else if (payPct > 0) notes.push(`The lengths vary by ${spread.toFixed(2)} mm; stacked, the ${n} come to ${stack.toFixed(2)} mm against ${(n * lf.nominal).toFixed(2)}.`);
+  }
+  return { day, reports, outcome, payPct, paid: Math.round(job.pay * payPct), relDelta: rel, notes, batch };
 }
 
 /* ---------------- authored key jobs ---------------- */
