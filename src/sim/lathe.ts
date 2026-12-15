@@ -50,7 +50,7 @@ export interface LatheState {
   /** tailstock drill chuck: drill fitted and the z of its tip */
   tail: { drill: { dia: number; label: string; oversize: number } | null; tip: number };
   /** live manual-operation memory (lagged depth of cut, dwell timer, flags) */
-  live: { lastAp: number; chatter: boolean; dwell: number; engaged: boolean; lastWarnT: number; pAvg: number };
+  live: { lastAp: number; chatter: boolean; dwell: number; engaged: boolean; lastWarnT: number; pAvg: number; qAvg?: number };
   spindleOn: boolean;
   t: number;
   dialRefDia: number | null; // assist: the diameter the player says the X zero corresponds to

@@ -191,3 +191,46 @@ describe('boring bar collision uses the real bar section', () => {
     expect(back.blocked).toBe(false);
   });
 });
+
+describe('tailstock drilling by hand', () => {
+  const ready = () => { let st = setup('al-6061', 25.4, 40); st = apply(st, { kind: 'spindle', rpm: 270, on: true }).state; fitDrill(st, 10.32, '13/32', 0.05); return st; };
+  /** quill wheel turned at deg/s for seconds, 60 frames/s, smoothed the way the app smooths a drag */
+  const crankQuill = (st: LatheState, degPerSec: number, seconds: number) => {
+    const reps = [];
+    for (let i = 0; i < Math.round(seconds * 60); i++) reps.push(step(st, { ...idle(), dQuill: (degPerSec / 360) * 2.54 * DT }, DT));
+    return reps;
+  };
+
+  it('slow, steady turns drill to depth without grabbing', () => {
+    const st = ready();
+    const reps = crankQuill(st, 120, 14);   // ≈0.85 mm/s at 4.5 rev/s → 0.19 mm/rev
+    expect(reps.some((r) => r.stall)).toBe(false);
+    expect(st.wp!.zEnd - st.tail.tip).toBeGreaterThan(5);
+  });
+
+  it('a short flick of the wheel is not a grab', () => {
+    const st = ready();
+    crankQuill(st, 120, 4);                  // drill is in the work
+    for (let i = 0; i < 3; i++) step(st, { ...idle(), dQuill: (20 / 360) * 2.54 }, DT); // a quick 60° flick over 3 frames
+    expect(st.spindleOn).toBe(true);
+  });
+
+  it('forcing it grabs and stalls; you can back out with the spindle stopped, restart, and carry on', () => {
+    let st = ready();
+    crankQuill(st, 120, 4);
+    const grab = crankQuill(st, 1440, 1.5);  // 4 turns a second: far too hard
+    expect(grab.some((r) => r.stall)).toBe(true);
+    expect(st.spindleOn).toBe(false);
+    const tipStuck = st.tail.tip;
+    const pushStopped = step(st, { ...idle(), dQuill: 0.2 }, DT);           // pushing in with the spindle stopped: blocked
+    expect(pushStopped.blocked).toBe(true);
+    expect(st.tail.tip).toBeCloseTo(tipStuck, 9);
+    crankQuill(st, -360, 0.5);                                               // wind it back out: allowed
+    expect(st.tail.tip).toBeGreaterThan(tipStuck);
+    st = apply(st, { kind: 'spindle', rpm: 270, on: true }).state;
+    const before = st.wp!.zEnd - st.tail.tip;
+    const again = crankQuill(st, 120, 8);
+    expect(again.some((r) => r.stall)).toBe(false);
+    expect(st.wp!.zEnd - st.tail.tip).toBeGreaterThan(before + 3);
+  });
+});

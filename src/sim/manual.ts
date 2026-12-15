@@ -136,7 +136,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
 
   // tailstock quill (drill)
   const drill = st.tail.drill;
-  let quillFrom = st.tail.tip;
+  const quillFrom = st.tail.tip;
   if (drill) st.tail.tip = st.tail.tip - inp.dQuill;
 
   if (!wp) return rep;
@@ -161,12 +161,14 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: msg }); st.live.lastWarnT = st.t; }
     return rep;
   }
-  if (drill && st.tail.tip < wp.zEnd && !st.spindleOn) {
+  // ---- Tailstock drilling ----
+  // Only feeding IN counts; backing the quill out is always allowed (that's how you recover).
+  const feeding = drill ? quillFrom - st.tail.tip : 0;
+  if (drill && feeding > 0 && st.tail.tip < wp.zEnd && !st.spindleOn) {
     st.tail.tip = quillFrom;
     rep.blocked = true;
-    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: 'Start the spindle before drilling.' }); st.live.lastWarnT = st.t; }
+    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: 'Start the spindle before drilling. You can still wind the quill back out.' }); st.live.lastWarnT = st.t; }
   }
-
   // ---- 4. Cut along the path ----
   const pathLen = Math.hypot(z1 - z0, x1 - x0);
   const f = revPerSec > 0 ? pathLen / (revPerSec * Math.max(dt, 1e-6)) : 0; // mm/rev actually produced
@@ -230,30 +232,43 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     }
   }
 
-  // tailstock drilling
+  const removedByTool = removed;
   let drillP = 0;
-  if (drill && st.spindleOn && st.tail.tip < wp.zEnd) {
-    const r = drill.dia / 2 + drill.oversize / 2;
-    const tip = st.tail.tip;
-    const tipLen = r / Math.tan((59 * Math.PI) / 180);
-    for (let i = Math.max(0, idxAt(tip - tipLen)); i < wp.n; i++) {
-      const z = zAt(i);
-      if (z > wp.zEnd) break;
-      const rr = z >= tip ? r : r * (1 - (tip - z) / tipLen);
-      if (rr > wp.inner.r[i] && wp.outer.r[i] > wp.inner.r[i]) {
-        removed += (Math.min(rr, wp.outer.r[i]) - wp.inner.r[i]) * DZ;
-        if (rr >= wp.outer.r[i] - 0.05) { wp.outer.r[i] = 0; wp.inner.r[i] = 0; }
-        else { wp.inner.r[i] = rr; wp.inner.ideal[i] = NaN; wp.inner.ra[i] = 3.2; wp.inner.pass[i] = -2; wp.inner.setup[i] = wp.setup; }
-      }
-    }
-    const fq = revPerSec > 0 ? Math.abs(quillFrom - tip) / (revPerSec * Math.max(dt, 1e-6)) : 0;
-    const vcd = cuttingSpeed(rpm, drill.dia);
-    const kcd = specificCuttingForce(m, Math.max(fq / 2, 0.005), 20, 0);
-    drillP = (kcd * (drill.dia / 2) * (fq / 2) * vcd) / 60;
-    rep.f = fq;
-    if (fq > 0.35) {
+  if (drill && st.spindleOn) {
+    // Feed per rev as the hand on the quill wheel produces it, smoothed over ~¼ s (the drill's own
+    // compliance and the quill's inertia), so a single jerky frame isn't a "grab".
+    const inWork = st.tail.tip < wp.zEnd;
+    const fInst = feeding > 0 && inWork && revPerSec > 0 ? feeding / (revPerSec * Math.max(dt, 1e-6)) : 0;
+    const q0 = st.live.qAvg ?? 0;
+    const fq = q0 + (fInst - q0) * (1 - Math.exp(-dt / 0.25));
+    st.live.qAvg = fq;
+    const fMax = 0.05 * drill.dia;        // [BAL] ≈ 3× a sensible hand feed of 0.01–0.02·d mm/rev
+    if (inWork && fq > fMax) {
+      // the drill digs in, the belt slips and the spindle stops; the quill stays where it was
       st.tail.tip = quillFrom;
-      if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'warn', message: 'Too much pressure on the drill — it grabbed. Feed the quill more gently.' }); st.live.lastWarnT = st.t; }
+      st.spindleOn = false;
+      st.live.qAvg = 0;
+      rep.stall = true;
+      rep.blocked = true;
+      rep.events.push({ type: 'warn', message: `The ${drill.label} drill grabbed and stalled the spindle (feeding ${fq.toFixed(2)} mm/rev; keep it under about ${(0.02 * drill.dia).toFixed(2)}). Wind the quill back a little, restart the spindle and feed slowly and steadily.` });
+    } else if (inWork) {
+      const r = drill.dia / 2 + drill.oversize / 2;
+      const tip = st.tail.tip;
+      const tipLen = r / Math.tan((59 * Math.PI) / 180);
+      for (let i = Math.max(0, idxAt(tip - tipLen)); i < wp.n; i++) {
+        const z = zAt(i);
+        if (z > wp.zEnd) break;
+        const rr = z >= tip ? r : r * (1 - (tip - z) / tipLen);
+        if (rr > wp.inner.r[i] && wp.outer.r[i] > wp.inner.r[i]) {
+          removed += (Math.min(rr, wp.outer.r[i]) - wp.inner.r[i]) * DZ;
+          if (rr >= wp.outer.r[i] - 0.05) { wp.outer.r[i] = 0; wp.inner.r[i] = 0; }
+          else { wp.inner.r[i] = rr; wp.inner.ideal[i] = NaN; wp.inner.ra[i] = 3.2; wp.inner.pass[i] = -2; wp.inner.setup[i] = wp.setup; }
+        }
+      }
+      const vcd = cuttingSpeed(rpm, drill.dia);
+      const kcd = specificCuttingForce(m, Math.max(fq / 2, 0.005), 20, 0);
+      drillP = (kcd * (drill.dia / 2) * (fq / 2) * vcd) / 60;
+      rep.f = fq;
     }
   }
 
@@ -277,10 +292,13 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   }
 
   // ---- 5. Frame physics from what was actually removed ----
-  const engaged = removed > 1e-6 || (st.live.engaged && st.spindleOn && wouldCut(st, wp, z1, x1 + sgn * 0.005));
-  const ap = pathLen > 1e-6 ? removed / pathLen : engaged ? st.live.lastAp * 0.9 : 0;
-  rep.touch = !st.live.engaged && removed > 0 && removed < 0.02 && t.kind !== 'drill';
-  st.live.engaged = engaged;
+  // the lathe tool and the tailstock drill are judged separately: only the tool can chatter or rub here
+  const toolEngaged = removedByTool > 1e-6 || (st.live.engaged && st.spindleOn && wouldCut(st, wp, z1, x1 + sgn * 0.005));
+  const drilling = drillP > 0;
+  const engaged = toolEngaged || drilling;
+  const ap = !toolEngaged ? 0 : pathLen > 1e-6 ? removedByTool / pathLen : st.live.lastAp * 0.9;
+  rep.touch = !st.live.engaged && removedByTool > 0 && removedByTool < 0.02;
+  st.live.engaged = toolEngaged;
   st.live.lastAp = 0.6 * ap + 0.4 * st.live.lastAp;
   rep.engaged = engaged;
   rep.ap = ap;
@@ -288,7 +306,23 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   rep.vc = vc;
   rep.removed = removed;
 
-  if (engaged && st.spindleOn) {
+  if (drilling && !toolEngaged && st.spindleOn) {
+    // drill only: power and heat from the drill; the lathe tool isn't cutting
+    const mass = massKg(wp, m.density);
+    heatStep(wp, m, mass, surfaceAreaM2(wp), drillP, dt, st.lube);
+    st.live.chatter = false;
+    st.live.dwell = 0;
+    rep.powerW = drillP;
+    const k = 1 - Math.exp(-dt / 0.15);
+    st.live.pAvg += (drillP - st.live.pAvg) * k;
+    const avail = AVAIL();
+    if (st.live.pAvg > avail) rep.rpmActual = rpm * Math.sqrt(avail / st.live.pAvg);
+    rep.vc = cuttingSpeed(rpm, drill!.dia);
+    const T = 20 + LUBE[st.lube].temp * cookTemperatureRise(m, specificCuttingForce(m, Math.max(rep.f / 2, 0.005), 20, 0), Math.max(rep.vc, 1), Math.max(rep.f / 2, 0.005));
+    rep.tCut = T;
+    const cc = chipColour(T); rep.chip = cc.name; rep.chipHex = cc.hex;
+    rep.ap = drill!.dia / 2;
+  } else if (engaged && st.spindleOn) {
     const apEff = Math.max(ap - dW - dTl, 0);
     const FcNow = kc * apEff * f;
     const pW = (FcNow * vc) / 60 + drillP;

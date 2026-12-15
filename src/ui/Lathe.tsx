@@ -435,7 +435,7 @@ function MachineDeck() {
           reading={`${((sim.top.zero - sim.top.s) / sim.top.mmPerGrad).toFixed(1)} div`} hint="facing depth" />
         {sim.tail.drill ? (
           <Wheel label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={112}
-            reading={sim.wp ? `${Math.max(0, sim.wp.zEnd - sim.tail.tip).toFixed(1)} mm deep` : ''} hint={`${sim.tail.drill.label} drill`} />
+            reading={sim.wp ? `${Math.max(0, sim.wp.zEnd - sim.tail.tip).toFixed(1)} mm deep` : ''} hint={`${sim.tail.drill.label} · slow, steady turns`} />
         ) : <div className="small muted" style={{ alignSelf: 'center' }}>Fit a drill in the tailstock (Setup) to drill on the lathe.</div>}
       </div>
 
