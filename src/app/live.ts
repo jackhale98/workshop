@@ -121,7 +121,7 @@ function frame(now: number) {
   rep.engaged = agg.engaged;
 
   // captions on onsets (redundant cues for every sound, GAME_DESIGN §24)
-  if (rep.engaged && !wasEngaged) onset('cut', `♪ cutting — ${rep.chip} chips`, 'info');
+  if (rep.engaged && !wasEngaged) onset('cut', `♪ cutting — ${rep.chip === 'silver' ? 'bright' : `${rep.chip}-coloured`} chips`, 'info');
   if (rep.chatter && !wasChatter) onset('chatter', `♪ chatter (~${Math.round(rep.chatterHz)} Hz) — less depth, less stickout, or snug the gib`, 'warn');
   if (rep.rub && !wasRub) onset('rub', '♪ squeal — the tool is rubbing, not cutting. Feed positively.', 'warn');
   wasEngaged = rep.engaged; wasChatter = rep.chatter; wasRub = rep.rub;

@@ -68,13 +68,13 @@ export function LatheStation() {
             <span>{sim.spindleOn ? `${sim.rpm} rpm` : 'stopped'}</span>
           </div>
           <div className="readouts">
-            <div><span className="label">X dial (in)</span><b>{xDialGrads(sim).toFixed(0)} <small className="muted">div</small></b><span className="small mono">{(xDialGrads(sim) / 1000).toFixed(3)} in rad.</span></div>
+            <div><span className="label">X dial</span><b>{xDialGrads(sim).toFixed(0)} <small className="muted">div</small></b><span className="small mono">{(xDialGrads(sim) * 0.0508).toFixed(2)} mm off Ø</span></div>
             <div><span className="label">Z readout</span><b>{zReadout(sim).toFixed(2)}</b><span className="small mono">mm from zero</span></div>
             <div><span className="label">{dd != null ? 'Ø by dial' : 'Speed'}</span><b>{dd != null ? dd.toFixed(3) : `${sim.spindleOn ? sim.rpm : 0}`}</b><span className="small mono">{dd != null ? 'mm (assist)' : `rpm · ${vc.toFixed(0)} m/min`}</span></div>
           </div>
           <div className="readouts" style={{ borderTop: '1px solid var(--line)' }}>
             <div><span className="label">Tool</span><span className="small">{TOOLS[sim.toolId].name}</span><span className="small mono"> wear {(100 * (sim.wear[sim.toolId] ?? 0)).toFixed(0)}%</span></div>
-            <div><span className="label">Feed · lube</span><span className="small mono">{SOUTHFIELD_9.feedsIn[sim.feedIdx].toFixed(3)} in/rev · {LUBE[sim.lube].label}</span></div>
+            <div><span className="label">Feed · lube</span><span className="small mono">{feedMm(sim).toFixed(2)} mm/rev · {LUBE[sim.lube].label}</span></div>
             <div><span className="label">Work</span><span className="small mono">{wp ? `${material(wp.materialId).name.split(' ')[0]} ${wp.tempC.toFixed(0)} °C` : 'nothing chucked'}</span></div>
           </div>
           <LiveStrip />
@@ -181,11 +181,11 @@ function SetupTab() {
         ))}
       </div>
       {rec && m && <p className="small muted">{m.name}: HSS ≈ {m.hssSpeed[0]}–{m.hssSpeed[1]} m/min → about {rec.toFixed(0)} rpm at Ø{od.toFixed(1)}. <button className="btn sm" onClick={() => setUI({ screen: 'binder', binderPage: 'speeds-feeds' })}>Binder</button></p>}
-      <h3 className="label">Power feed (in/rev)</h3>
+      <h3 className="label">Power feed (mm/rev)</h3>
       <div className="row tight">
-        {SOUTHFIELD_9.feedsIn.map((f, i) => <button key={f} className={`btn sm ${sim.feedIdx === i ? 'on' : ''}`} onClick={() => lathe({ kind: 'feed', idx: i })}>{f.toFixed(3)}</button>)}
+        {SOUTHFIELD_9.feedsIn.map((f, i) => <button key={f} className={`btn sm ${sim.feedIdx === i ? 'on' : ''}`} onClick={() => lathe({ kind: 'feed', idx: i })}>{(f * 25.4).toFixed(2)}</button>)}
       </div>
-      <p className="small muted">= {feedMm(sim).toFixed(3)} mm/rev. Theoretical Ra = f²/(32·r<sub>ε</sub>) ≈ {((feedMm(sim) ** 2) / (32 * Math.max(TOOLS[sim.toolId].noseRadius, 0.05)) * 1000).toFixed(2)} µm.</p>
+      <p className="small muted">The gearbox is marked {SOUTHFIELD_9.feedsIn[sim.feedIdx].toFixed(3)} in/rev. Theoretical Ra = f²/(32·r<sub>ε</sub>) ≈ {((feedMm(sim) ** 2) / (32 * Math.max(TOOLS[sim.toolId].noseRadius, 0.05)) * 1000).toFixed(2)} µm.</p>
       <h3 className="label">Lubrication</h3>
       <div className="seg">{(['dry', 'oil'] as LubeMode[]).map((l) => <button key={l} className={sim.lube === l ? 'on' : ''} onClick={() => lathe({ kind: 'lube', mode: l })}>{LUBE[l].label}</button>)}</div>
       <div className="row" style={{ marginTop: 8 }}>
@@ -228,7 +228,7 @@ function AssistsPanel() {
         {[-10, -1, -0.1, 0.1, 1, 10].map((v) => <button key={v} className="btn sm" onClick={() => lathe({ kind: 'jogZ', delta: v })}>{v > 0 ? `+${v}` : v}</button>)}
       </div>
       <p className="small muted">−Z moves towards the chuck. Moving the carriage with the tool in the work is a hand-fed cut (rougher finish).</p>
-      <h3 className="label">Top slide — facing depth, 0.001 in / div</h3>
+      <h3 className="label">Top slide — facing depth, 1 div ≈ 0.025 mm</h3>
       <div className="inc">
         {[-10, -5, -1, 1, 5, 10].map((v) => <button key={v} className="btn sm" onClick={() => lathe({ kind: 'dial', axis: 'top', grads: v })}>{v > 0 ? `in ${v}` : `out ${-v}`}</button>)}
       </div>
@@ -297,7 +297,7 @@ function MeasureTab() {
         <thead><tr><th>Instrument</th><th>What</th><th>Reading</th></tr></thead>
         <tbody>
           {g.readings.slice(0, 8).map((r, i) => (
-            <tr key={i}><td className="small">{INSTRUMENTS[r.instrumentId].name.split(' (')[0]}</td><td className="small">{r.target.kind}{'s' in r.target ? ` @ ${r.target.s}` : ''}</td><td className="mono">{r.text}{r.ok && r.units === 'in' ? <span className="muted small"> = {r.mm.toFixed(3)} mm</span> : null}{r.note ? <div className="small warn">{r.note}</div> : null}</td></tr>
+            <tr key={i}><td className="small">{INSTRUMENTS[r.instrumentId].name.split(' (')[0]}</td><td className="small">{r.target.kind}{'s' in r.target ? ` @ ${r.target.s}` : ''}</td><td className="mono">{r.ok && r.units === 'in' ? <>{r.mm.toFixed(3)} mm<span className="muted small"> ({r.text} on the dial)</span></> : r.text}{r.note ? <div className="small warn">{r.note}</div> : null}</td></tr>
           ))}
         </tbody>
       </table>
@@ -363,7 +363,7 @@ function RestoreTab() {
             <div key={p.id} className="list-item">
               <div className="grow small">{p.label}<div className="muted">{p.tapped ? 'tapped' : 'not tapped'}</div></div>
               {!p.tapped && <button className="btn sm" onClick={() => act((d) => G.tapNut(d, p.id))}>Tap (25 min)</button>}
-              {p.tapped && !g.lathe.nutInstalled && <button className="btn sm primary" onClick={() => { const r = act((d) => G.installNut(d, p.id)); if (typeof r !== 'string') toast(`Installed. Backlash now ${(r.fit.backlashMm / 25.4).toFixed(4)} in.`, 'good'); }}>Install (40 min)</button>}
+              {p.tapped && !g.lathe.nutInstalled && <button className="btn sm primary" onClick={() => { const r = act((d) => G.installNut(d, p.id)); if (typeof r !== 'string') toast(`Installed. Backlash now ${r.fit.backlashMm.toFixed(2)} mm.`, 'good'); }}>Install (40 min)</button>}
               {f.odMax > 19.045 && <button className="btn sm" title="Too tight for the housing? Ease the body with emery." onClick={() => act((d) => G.easePart(d, p.id))}>Ease with emery (10 min)</button>}
               <button className="btn sm danger" onClick={() => act((d) => G.scrapPart(d, p.id))}>Scrap</button>
             </div>
@@ -527,7 +527,7 @@ function MachineDeck() {
         <Wheel coach="wheel:carriage" label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={164}
           reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'slows 6:1 into the work' : 'clockwise → right · anticlockwise → left'} accent={hands.geared} />
         <Wheel coach="wheel:cross" label="Cross-slide" angle={xDialGrads(sim) * 3.6} grads={100} onTurn={(d) => { hands.crossDeg += d; }} size={164}
-          reading={`${xDialGrads(sim).toFixed(1)} div${dd != null ? ` · Ø${dd.toFixed(3)}` : ''}`} hint="clockwise = in · 0.001 in radius / div" />
+          reading={`${xDialGrads(sim).toFixed(1)} div${dd != null ? ` · Ø${dd.toFixed(3)}` : ''}`} hint="clockwise = in · 1 div ≈ 0.05 mm off Ø" />
       </div>
       <div className="wheels">
         <Wheel label="Top slide" angle={((sim.top.zero - sim.top.s) / sim.top.mmPerGrad) * 3.6} grads={100} onTurn={(d) => { hands.topDeg += d; }} size={112}
@@ -541,7 +541,7 @@ function MachineDeck() {
       <div className="row">
         <button data-coach="btn:spindle" className={`btn lever ${sim.spindleOn ? 'on' : 'primary'}`} disabled={g.lathe.seized} onClick={() => spindle(!sim.spindleOn)}>{sim.spindleOn ? '■ Stop spindle' : '▶ Start spindle'}</button>
         <select aria-label="Spindle speed" value={sim.rpm} onChange={(e) => lathe({ kind: 'spindle', rpm: +e.target.value, on: sim.spindleOn })}>
-          {SPEEDS.map((r) => <option key={r} value={r}>{r} rpm · {cuttingSpeed(r, od).toFixed(0)} m/min</option>)}
+          {SPEEDS.map((r) => <option key={r} value={r}>{r} rpm</option>)}
         </select>
       </div>
       <div className="row">
@@ -552,7 +552,7 @@ function MachineDeck() {
           <button className={hands.powerFeed === 'cross' ? 'on' : ''} disabled={!sim.spindleOn} onClick={() => setFeed('cross')}>▼ Cross</button>
         </div>
         <select aria-label="Feed rate" value={sim.feedIdx} onChange={(e) => lathe({ kind: 'feed', idx: +e.target.value })}>
-          {SOUTHFIELD_9.feedsIn.map((f, i) => <option key={f} value={i}>{f.toFixed(3)} in/rev</option>)}
+          {SOUTHFIELD_9.feedsIn.map((f, i) => <option key={f} value={i}>{(f * 25.4).toFixed(2)} mm/rev</option>)}
         </select>
         <div className="seg" title="Speed up time while the power feed runs">{[1, 3, 10].map((w) => <button key={w} className={hands.warp === w ? 'on' : ''} onClick={() => { hands.warp = w; liveCommit(); }}>×{w}</button>)}</div>
       </div>

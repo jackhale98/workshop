@@ -36,11 +36,13 @@ const pastEnd = (g: GameState) => { const s = sim(g); const w = wp(g); return !!
 const lastOd = (g: GameState) => g.readings.find((r) => r.ok && r.target.kind === 'od');
 
 export const TARGET_DIA = 15.80; // aim for the middle of 15.875 +0 / −0.15
+/** What one cross-slide division takes off the DIAMETER (0.001 in on the radius, ×2). The tutorial talks only in this. */
+export const MM_PER_DIV_DIA = 2 * 0.001 * MM_PER_INCH;
 
 export const PIN_STEPS: CoachStep[] = [
   {
     id: 'accept', screen: 'jobs', target: 'nav:jobs', title: 'Read the job',
-    text: () => 'Mrs. Okafor’s gate hinge pin: Ø5/8 in (15.875 mm, +0 / −0.15) and 50 mm long. Open her job, look at the drawing, and accept it.',
+    text: () => 'Mrs. Okafor’s gate hinge pin. She says “5/8 inch”; on your drawing that’s Ø15.88 mm. Everything from here is in millimetres: the pin must come out between Ø15.73 and Ø15.88, and 50 mm long. Open her job, look at the drawing, and accept it.',
     done: ({ g }) => pin(g)?.status !== 'offered',
   },
   {
@@ -50,16 +52,12 @@ export const PIN_STEPS: CoachStep[] = [
   },
   {
     id: 'chuck', screen: 'lathe', tab: 'setup', target: 'btn:chuck', title: 'Chuck the bar',
-    text: () => 'Choose “Mild steel bar Ø1 in × 150” and set the stickout to about 60 mm: 50 for the pin, 2 for the parting blade, a little spare. No more than you need — the further it sticks out, the more it springs away from the tool.',
+    text: () => 'Choose the 150 mm mild steel bar (it’s Ø25.4 mm) and set the stickout to about 60 mm: 50 for the pin, 2 for the parting blade, a little spare. No more than you need — the further it sticks out, the more it springs away from the tool.',
     done: ({ g }) => !!wp(g) && wp(g)!.materialId === 'steel-1018' && wp(g)!.zEnd >= 54,
   },
   {
     id: 'spindle', screen: 'lathe', tab: 'machine', target: 'btn:spindle', title: 'Start the spindle',
-    text: ({ g }) => {
-      const s = sim(g)!;
-      const vc = cuttingSpeed(s.rpm, wp(g) ? maxOD(wp(g)!) : 25.4);
-      return `Pick 450 rpm in the speed box — about 36 m/min on a 1 in bar, inside the 25–38 m/min a high-speed-steel tool likes in mild steel. (Now: ${s.rpm} rpm ≈ ${vc.toFixed(0)} m/min.) Then start the spindle.`;
-    },
+    text: ({ g }) => `Pick 450 rpm in the speed box — right for a high-speed-steel tool in mild steel at this size. Faster burns the tool; slower is safe but slow. (Now: ${sim(g)!.rpm} rpm.) Then start the spindle.`,
     done: ({ g }) => !!sim(g)?.spindleOn && (sim(g)!.rpm === 450 || sim(g)!.rpm === 270),
   },
   {
@@ -74,7 +72,7 @@ export const PIN_STEPS: CoachStep[] = [
   },
   {
     id: 'zero', screen: 'lathe', tab: 'machine', target: 'btn:zeroX', title: 'Zero the dial',
-    text: () => 'Type 25.4 in “Ø here” (the bar is 1 inch) and press Zero X dial. From now on the dial counts from the surface. It reads RADIUS: one division moves the tool 0.001 in (0.025 mm), which takes 0.051 mm off the diameter.',
+    text: () => 'Type 25.4 in “Ø here” (the bar’s diameter) and press Zero X dial. From now on the dial counts divisions from the surface. One division takes 0.05 mm off the diameter — the tool cuts both sides of the spinning bar.',
     done: ({ g }) => !!g.flags.tutZeroed,
   },
   {
@@ -84,7 +82,7 @@ export const PIN_STEPS: CoachStep[] = [
   },
   {
     id: 'windin', screen: 'lathe', tab: 'machine', target: 'wheel:cross', title: 'Set a roughing cut',
-    text: ({ g }) => `Wind the cross-slide in about 40 divisions — a bit over a third of a turn. That’s 1 mm off the radius, 2 mm off the diameter: a good roughing cut. (Dial ${xDialGrads(sim(g)!).toFixed(0)} div · Ø by dial ${dialDia(g).toFixed(2)} mm.)`,
+    text: ({ g }) => `Wind the cross-slide in about 40 divisions — a bit over a third of a turn. 40 × 0.05 = 2 mm off the diameter: a good roughing cut. (Dial ${xDialGrads(sim(g)!).toFixed(0)} div · Ø by dial ${dialDia(g).toFixed(2)} mm.)`,
     done: ({ g }) => pastEnd(g) && xDialGrads(sim(g)!) >= 25,
   },
   {
@@ -99,7 +97,7 @@ export const PIN_STEPS: CoachStep[] = [
   },
   {
     id: 'measure', screen: 'lathe', tab: 'measure', target: 'btn:measure', title: 'Measure before the last pass',
-    text: () => 'Stop the spindle — never put an instrument on spinning work. Measure tab: dial calipers, Outside Ø, turn the position dial to about 25 mm from the end, and Take reading. The dial tells you what you asked for; the calipers tell you what you got.',
+    text: () => 'Stop the spindle — never put an instrument on spinning work. Measure tab: dial calipers, Outside Ø, turn the position dial to about 25 mm from the end, and Take reading. (These calipers are marked in inches; the mm value is shown beside the reading.) The dial tells you what you asked for; the calipers tell you what you got.',
     done: ({ g }) => !!g.flags.tutMeasured,
   },
   {
@@ -107,8 +105,8 @@ export const PIN_STEPS: CoachStep[] = [
     text: ({ g }) => {
       const r = lastOd(g);
       if (!r) return 'Measure first.';
-      const div = Math.max(0, ((r.mm - TARGET_DIA) / 2) / (0.001 * MM_PER_INCH));
-      return `You read ${r.text} = ${r.mm.toFixed(3)} mm. Aim for ${TARGET_DIA.toFixed(2)} mm, the middle of the tolerance: take (${r.mm.toFixed(2)} − ${TARGET_DIA.toFixed(2)}) ÷ 2 = ${((r.mm - TARGET_DIA) / 2).toFixed(3)} mm off the radius ≈ ${Math.round(div)} divisions. Restart the spindle, wind in ${Math.round(div)} more, and take a slow pass — slower feed, better finish.`;
+      const div = Math.max(0, (r.mm - TARGET_DIA) / MM_PER_DIV_DIA);
+      return `The calipers read Ø${r.mm.toFixed(2)} mm. Aim for Ø${TARGET_DIA.toFixed(2)}, the middle of the tolerance: (${r.mm.toFixed(2)} − ${TARGET_DIA.toFixed(2)}) ÷ 0.05 ≈ ${Math.round(div)} divisions. Restart the spindle, wind in ${Math.round(div)} more, and take a slow pass — slower feed, better finish.`;
     },
     done: ({ g }) => (odAt(g, 25) ?? 99) <= 15.875 + 0.03,
   },
@@ -161,7 +159,7 @@ export function coachHints({ g, live }: CoachCtx): string[] {
   if (w.zEnd > 80 && w.materialId === 'steel-1018' && coachIndex(g) >= 0) out.push(`That’s ${w.zEnd.toFixed(0)} mm sticking out — about ${(w.zEnd / maxOD(w)).toFixed(1)} diameters. It’ll spring away from the tool. Unchuck and grip it shorter (≈60 mm).`);
   if (s.spindleOn && w) {
     const vc = cuttingSpeed(s.rpm, maxOD(w));
-    if (vc > 55) out.push(`${vc.toFixed(0)} m/min is too fast for a high-speed-steel tool in mild steel — it will overheat and dull. Try 450 rpm.`);
+    if (vc > 55) out.push(`${s.rpm} rpm is too fast for a high-speed-steel tool in mild steel at this size — it will overheat and dull. Try 450 rpm.`);
   }
   if (g.flags.tutZeroed && s.x.lastDir === 1 && s.x.s - s.x.p > 0.05 && toolZ(s) < w.zEnd) {
     out.push(`You wound the cross-slide back out. The first ${Math.round(s.x.b / s.x.mmPerGrad)} or so divisions only take up slack (backlash) — the dial turns, the tool doesn’t. If you went past your number, back out half a turn, then come in again to it.`);

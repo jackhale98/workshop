@@ -67,9 +67,9 @@ export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
   const g: GameState = {
     version: SAVE_VERSION, seed, day: 1, minute: 0, cash: 250,
     stock: [
-      { id: 'stk-steel-scrap', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 110, label: 'Mild steel offcut Ø1 in × 110' },
-      { id: 'stk-steel-2', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 150, label: 'Mild steel bar Ø1 in × 150' },
-      { id: 'stk-bronze-slug', materialId: 'bronze-932', shape: 'round', dia: 25.4, length: 60, label: 'Bronze slug Ø1 in × 60 (offcut)' },
+      { id: 'stk-steel-scrap', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 110, label: 'Mild steel offcut Ø25.4 × 110 mm' },
+      { id: 'stk-steel-2', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 150, label: 'Mild steel bar Ø25.4 × 150 mm' },
+      { id: 'stk-bronze-slug', materialId: 'bronze-932', shape: 'round', dia: 25.4, length: 60, label: 'Bronze slug Ø25.4 × 60 mm (offcut)' },
     ],
     parts: [],
     tools: ['hss-rh', 'parting', 'hss-boring'],
@@ -104,7 +104,7 @@ export function upgradeToLatheOpening(g: any): GameState {
   }
   if (!g.jobs.some((j: any) => j.key === 'hingepin')) g.jobs.unshift(keyJob('hingepin', g.day ?? 1));
   if (!g.stock.some((s: any) => s.materialId === 'steel-1018' && s.shape === 'round')) {
-    g.stock.push({ id: 'stk-steel-2', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 150, label: 'Mild steel bar Ø1 in × 150' });
+    g.stock.push({ id: 'stk-steel-2', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 150, label: 'Mild steel bar Ø25.4 × 150 mm' });
   }
   g.stock = g.stock.filter((s: any) => s.shape !== 'flat');
   delete g.brackets; delete g.jigs; delete g.sample;
@@ -263,7 +263,7 @@ export function buyStock(g: GameState, idx: number): string | null {
   if (g.cash < price) return 'Not enough cash.';
   g.cash -= price;
   const m = material(c.materialId);
-  g.stock.push({ id: `stk-${g.day}-${g.minute}-${g.stock.length}-${idx}`, materialId: c.materialId, shape: 'round', dia: c.dia, length: c.length, label: `${m.name} Ø${(c.dia / 25.4).toFixed(c.dia === 25.4 ? 0 : 1)} in × ${c.length}` });
+  g.stock.push({ id: `stk-${g.day}-${g.minute}-${g.stock.length}-${idx}`, materialId: c.materialId, shape: 'round', dia: c.dia, length: c.length, label: `${m.name} Ø${c.dia.toFixed(1).replace(/\.0$/, '')} × ${c.length} mm` });
   log(g, `Bought ${m.name} bar for ${price} ¤.`);
   return null;
 }
@@ -388,7 +388,7 @@ export function checkBacklash(g: GameState): string {
   g.flags.backlashChecked = true;
   g.flags.firstCut = g.flags.firstCut || false;
   storyCheck(g);
-  return `The dial turns about ${Math.round(grads)} divisions (${(g.lathe.sim.x.b / 25.4).toFixed(3)} in) before the slide moves.`;
+  return `The dial turns about ${Math.round(grads)} divisions (${g.lathe.sim.x.b.toFixed(2)} mm of lost motion) before the slide moves.`;
 }
 
 export function chuckStock(g: GameState, stockId: string, stickout: number): string | null {

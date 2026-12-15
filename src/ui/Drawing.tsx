@@ -48,7 +48,7 @@ export function Drawing({ job }: { job: Job }) {
         <text x="336" y="286">{material(job.materialId).name} · QTY {job.qty} · mm · NTS</text>
       </g>
       {job.units === 'imperial' && od && (
-        <text x="12" y="290" fontSize="11" fill="#4a4d52">Customer works in inches: Ø{inch(D)} in, length {inch(L)} in</text>
+        <text x="12" y="290" fontSize="11" fill="#4a4d52">Customer’s size: Ø{inch(D)} in = Ø{D.toFixed(3)} mm</text>
       )}
     </svg>
   );

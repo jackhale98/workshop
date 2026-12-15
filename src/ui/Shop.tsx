@@ -6,7 +6,7 @@ function objective(g: GameState): string {
   const pin = g.jobs.find((j) => j.key === 'hingepin');
   if (pin?.status === 'offered') return 'Mrs. Okafor needs a new gate hinge pin. Open Jobs and look at her drawing.';
   if (g.lathe.seized) return 'The Southfield is seized. Lathe → Restore → free it, then you can turn her pin.';
-  if (pin?.status === 'active') return 'Turn the pin: Ø5/8 in (15.88 mm, +0 / −0.15), 50 mm long. Chuck the steel bar, touch off, wind in, take passes, measure, part off.';
+  if (pin?.status === 'active') return 'Turn the pin: Ø15.73–15.88 mm, 50 mm long. Chuck the steel bar, touch off, wind in, take passes, measure, part off.';
   if (!g.flags.nutNote) return 'Take a cut and measure it, then check the cross-slide for lost motion (Restore).';
   const sp = g.jobs.find((j) => j.key === 'spacers');
   if (sp?.status === 'active') {
