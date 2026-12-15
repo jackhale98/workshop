@@ -2,6 +2,8 @@ import { act, setUI, useGame } from '../app/store';
 import type { GameState } from '../game/state';
 import { CUSTOMERS } from '../game/jobs';
 
+const active = (g: GameState) => g.jobs.filter((j) => j.status === 'active').length;
+
 function objective(g: GameState): string {
   const pin = g.jobs.find((j) => j.key === 'hingepin');
   if (pin?.status === 'offered') return 'Mrs. Okafor needs a new gate hinge pin. Open Jobs and look at her drawing.';
@@ -14,7 +16,19 @@ function objective(g: GameState): string {
     if (!g.carriageStop.made || !g.barStop.made) return 'Four identical spacers: make a carriage stop and a bar stop first (Lathe → Restore). Then you measure once, not four times.';
     return 'Spacer routine: pull the bar to the bar stop, turn Ø19, drill 13/32, part off with the carriage against the stop. Repeat.';
   }
-  if (!g.lathe.nutInstalled) return 'Make a new cross-slide nut from the bronze slug: Ø3/4 in body, 1 in long, bore 10.3–10.6 mm, tap it, install it.';
+  if (!g.lathe.nutInstalled) return g.hasTap
+    ? 'Make a new cross-slide nut from the bronze slug: Ø3/4 in body, 1 in long, bore 10.3–10.6 mm, tap it, install it (Lathe → Restore → R1).'
+    : 'The cross-slide nut needs a 1/2-10 Acme tap (Market, 40 ¤). Then turn the nut from the bronze slug: Lathe → Restore → R1.';
+  const ecc = g.jobs.find((j) => j.key === 'eccentric');
+  const bush = g.jobs.find((j) => j.key === 'bushing');
+  if (bush?.status === 'active' && !g.instruments.includes('mic-0-1')) return 'Lindqvist’s bushing is ±0.01 mm — calipers can’t tell you that. A 0–1 in micrometer is in the Market.';
+  if (!g.lathe.tailLocked) return 'Next restoration: a new tailstock clamp stud — your first single-point thread. Lathe → Restore → R3 (there’s a guide).';
+  if (ecc && ecc.status !== 'delivered') {
+    if (!g.hasFourJaw) return `Lindqvist’s oil-pump eccentric needs a four-jaw chuck (Market, 120 ¤)${g.instruments.includes('dial-ind') ? '' : ' and the 0–10 mm dial indicator (35 ¤) to set the throw'}.`;
+    if (ecc.status === 'offered') return 'The four-jaw is in. Take on Lindqvist’s eccentric (Jobs): bore it in the three-jaw, then throw it 2 mm in the four-jaw.';
+    return 'The eccentric: face, drill and bore Ø10 in the three-jaw, part off 16 long; four-jaw with the flange in the jaws, a swing of 4.00 on the indicator, turn the Ø18 boss.';
+  }
+  if (active(g) === 0) return 'Nothing on the bench. Take a job from the board, or end the day for new offers.';
   return 'Take on work, improve the machine, and fill the tooling ledger.';
 }
 

@@ -193,7 +193,7 @@ export const SHOP_ITEMS = [
   { id: 'dti', label: INSTRUMENTS['dti'].name, price: 70, kind: 'instrument' as const },
   { id: 'thread-wires', label: INSTRUMENTS['thread-wires'].name, price: 25, kind: 'instrument' as const },
   { id: 'dial-ind', label: INSTRUMENTS['dial-ind'].name, price: 35, kind: 'instrument' as const },
-  { id: 'fourjaw', label: 'Four-jaw independent chuck, 6 in (used, fits the Southfield)', price: 95, kind: 'fourjaw' as const },
+  { id: 'fourjaw', label: 'Four-jaw independent chuck, 6 in (used, fits the Southfield)', price: 120, kind: 'fourjaw' as const },
   { id: 'carbide-rh', label: TOOLS['carbide-rh'].name, price: 12, kind: 'tool' as const },
   { id: 'tap', label: '1/2-10 Acme LH tap (for the cross-slide nut)', price: 40, kind: 'tap' as const },
 ];
