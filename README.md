@@ -34,6 +34,7 @@ npm run e2e            # browser playthroughs on the build (phone + desktop); PW
 9. **Between centres:** catch plate, dog and two centres. Turned end for end, the work stays on one axis (the restorer's magneto shaft, journals true to 0.02 TIR). **R5:** take up the headstock's plain bearings — lift test, cap nuts, run it in and feel it.
 10. **Threads for customers, then metric:** the bike shop's ½-20 stud (tried in their nut). Then the finale: metric threads need a 127-tooth gear the lathe doesn't have — make a dividing plate off the leadscrew dial, a blank, a fly cutter, and cut the teeth on a vertical slide (or the quicker 47/37 pair, a hair long). The last jobs: an M10 stud and an M12 feed screw whose lead has to be right.
 11. **Your own tooling sets the machine's numbers:** stops and a mandrel made to a drawing are measured, and what you made is what the lathe repeats to.
+12. **An open job board:** customers send jobs made from features, some past what your shop can hold. Each one says whether you can do it and what would change that — a restoration, an instrument, a chuck, tooling or a gear.
 
 ## Layout
 

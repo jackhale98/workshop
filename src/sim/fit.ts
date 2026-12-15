@@ -121,6 +121,28 @@ export const M12_SCREW: StudSpec = {
   length: [149.5, 150.5], shank: [11.7, 12.0],
 };
 
+/**
+ * A standard outside thread (class 2A / 6g) and a customer's mid-band nut, from the nominal size and pitch.
+ * Fitted to the ISO 965 / ASME B1.1 limits of the specs above (within a few µm on those) [VERIFY R-10]:
+ * allowance ≈ 0.03, pitch-Ø band ≈ 0.06 + 0.05p, major band ≈ 0.1 + 0.09p; the nut's PD sits ≈ 0.05 + 0.02p over basic.
+ */
+export function studSpec(o: { major: number; tpi?: number; pitch?: number; threadLen: number; length: number }): StudSpec {
+  const p = o.pitch ?? 25.4 / o.tpi!;
+  const es = 0.03, pdBasic = o.major - 0.6495 * p;
+  const pdMax = pdBasic - es, majMax = o.major - es;
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  return {
+    tpi: o.pitch ? 25.4 / o.pitch : o.tpi!, ...(o.pitch ? { metric: o.pitch } : {}),
+    major: [r3(majMax - (0.1 + 0.09 * p)), r3(majMax)],
+    pd: [r3(pdMax - (0.06 + 0.05 * p)), r3(pdMax)],
+    nutPd: r3(pdBasic + 0.05 + 0.02 * p),
+    nutMinor: r3(o.major - 1.0825 * p + 0.13),
+    threadLen: o.threadLen,
+    length: [o.length - 0.3, o.length + 0.3],
+    shank: [r3(o.major - 0.3), r3(o.major)],
+  };
+}
+
 export type NutVerdict = 'none' | 'wrongPitch' | 'crossed' | 'wontStart' | 'binds' | 'snug' | 'good' | 'loose';
 export interface StudFit {
   verdict: NutVerdict;

@@ -34,6 +34,14 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0u. The job board: jobs from features, pitched against the shop
+
+- **Generated jobs** (`game/jobgen.ts`) replace the old template pin/spacer/bushing. Each customer has its own shapes: pins, axles, spacer sets, bushes, stepped shafts (one journal, or two that must run true — TIR), studs in 13 standard threads (`studSpec` builds the 2A/6g limits and the customer's nut from size and pitch, within 0.012 mm of the hand-entered specs), eccentrics and spigot blocks. The restorer calls once the story has introduced him; metric work appears only once the 127 gear is possible.
+- **Can the shop do it?** (`game/reach.ts`) A planning estimate per feature: the band the shop can hold is the larger of what its best instrument can tell (3σ + bias) and what the setup puts in (dial, backlash, gib, bearings, headstock taper or tailstock offset, the work springing; best of chuck / tailstock centre / between centres / four-jaw). Fitted so each key job of the arc is in reach or a stretch when the story offers it [BAL].
+- **Ways up:** each open upgrade (R1–R5, instruments, four-jaw, carriage stop, the 127 gear) is tried on a copy of the shop; the ones that move the job are listed, and when nothing alone gets there, the shortest chain that does (four-jaw + indicator).
+- **Pitching:** tolerances are set from what the shop holds now — 60 % in reach, 28 % just past, 12 % well past — never tighter than the fully upgraded shop can hold, and inside each customer's own range. Pay rises with tightness and reach; out-of-reach offers stay 6–10 days. The board keeps three offers and always one in reach.
+- Not yet: a per-run seed for the inherited machine and market (the replay half of the plan).
+
 ## 0t. Built to grow: component registry, tooling made to a drawing, story as data
 
 - **Machine components** (`game/machine.ts`): one entry per lathe part (ways, cross-slide nut, gib, tail stud, tailstock, bearings, headstock, chucks, banjo, motor) with its record line and whether it is done. The Restore tab and the ledger's machine record are built from it; a new restoration is an entry plus a card.

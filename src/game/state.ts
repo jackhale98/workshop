@@ -15,7 +15,9 @@ import { lathePose, squareSection, translation, type PartGeom } from '../geom/hi
 import { buildSolid, contoursAt, ownAxisMap, raysFromSolid } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
-import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
+import { CUSTOMERS, inspectLathePart, keyJob, settle, type CustomerId, type Job, type PartReport } from './jobs';
+import { generateJob } from './jobgen';
+import { jobReach } from './reach';
 import {
   carryOnPlate, checkBlank, checkRing, depthNow, drillHole as drillPlateAt, finishGear, gearSize, meshTest, newGearProject, ROUTES, roughCutter,
   startPlate, touchUp, turnLeadscrew, type GearProject,
@@ -175,13 +177,9 @@ export function endDay(g: GameState) {
   // the part cools overnight
   if (g.lathe.sim?.wp) g.lathe.sim = apply(g.lathe.sim, { kind: 'wait', seconds: 12 * 3600 }).state;
   // expire stale offers
-  for (const j of g.jobs) if (j.status === 'offered' && !j.key && g.day - j.offeredDay > 3) j.status = 'declined';
-  // new work: always-available template work once the lathe runs (ECONOMY §5.3)
-  if (g.lathe.owned && !g.lathe.seized) {
-    const r = rngFor(g, 'tpl');
-    const offers = g.jobs.filter((j) => j.status === 'offered' && !j.key).length;
-    for (let i = offers; i < 2; i++) g.jobs.push(templateJob(r, g.day, g.capability.bestTol));
-  }
+  for (const j of g.jobs) if (j.status === 'offered' && !j.key && g.day > (j.expiresDay ?? j.offeredDay + 3)) j.status = 'declined';
+  // new work once the lathe runs (ECONOMY §5.3): jobs made from features, pitched against what the shop can hold
+  if (g.lathe.owned && !g.lathe.seized) fillBoard(g);
   storyCheck(g);
   log(g, `Day ${g.day}. Shop opens at 08:00.`);
 }
@@ -223,6 +221,22 @@ export const SHOP_ITEMS = [
   { id: 'tap', label: '1/2-10 Acme LH tap (for the cross-slide nut)', price: 40, kind: 'tap' as const },
   { id: 'vslide', label: 'Vertical milling slide, with a ⅝ in arbor (bolts to the cross-slide)', price: 95, kind: 'vslide' as const },
 ];
+
+/* ---------------- the job board ---------------- */
+
+/** Generated offers kept on the board, and at least one of them always in reach. */
+export const BOARD_OFFERS = 3;
+export function fillBoard(g: GameState) {
+  const r = rngFor(g, 'gen');
+  const open = () => g.jobs.filter((j) => j.status === 'offered' && !j.key);
+  for (let i = open().length; i < BOARD_OFFERS; i++) g.jobs.push(generateJob(g, r, g.day));
+  if (!open().some((j) => jobReach(g, j).status === 'ok')) {
+    // the oldest offer that's out of reach makes way for something the shop can do today
+    const out = open().filter((j) => jobReach(g, j).status !== 'ok').sort((a, b) => a.offeredDay - b.offeredDay)[0];
+    if (out && open().length >= BOARD_OFFERS) out.status = 'declined';
+    g.jobs.push(generateJob(g, r, g.day, 'easy'));
+  }
+}
 
 /* ---------------- story (D18) ---------------- */
 
@@ -829,6 +843,14 @@ export function halfNut(g: GameState, close: boolean): string | null {
 /** Run the clamp nut onto the thread of the work in the chuck, or of a part (spindle stopped). */
 /** Which nut on the bench fits this thread: the customer's ½-20 when there's one to try, else the old clamp nut. */
 export function nutFor(g: GameState, wp: Workpiece | null | undefined): { spec: typeof CLAMP_STUD; name: string } {
+  // a customer's job that left its nut here, at this pitch
+  if (wp?.thread) {
+    const p = 25.4 / wp.thread.tpi;
+    for (const j of g.jobs) {
+      if (j.status !== 'active' || j.key) continue;
+      for (const f of j.features) if (f.kind === 'thread' && f.stud && Math.abs(25.4 / f.stud.tpi - p) <= 0.003 * p) return { spec: f.stud, name: `${CUSTOMERS[j.customer].who.toLowerCase()}’s ${f.name ?? ''} nut` };
+    }
+  }
   if (wp?.thread?.tpi === 20 && g.jobs.some((j) => j.key === 'adjuster')) return { spec: AXLE_STUD, name: 'the customer’s ½-20 nut' };
   if (wp?.thread?.metric === 1.5) return { spec: M10_STUD, name: 'the M10 nut' };
   if (wp?.thread?.metric === 1.75) return { spec: M12_SCREW, name: 'the M12 nut' };

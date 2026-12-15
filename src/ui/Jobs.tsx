@@ -3,6 +3,14 @@ import { act, setUI, toast, useGame } from '../app/store';
 import * as G from '../game/state';
 import { CUSTOMERS, type DeliveryResult, type Job } from '../game/jobs';
 import { Drawing } from './Drawing';
+import { jobReach, REACH_WORDS, type FeatureReach, type JobReach, type Reach, type Where } from '../game/reach';
+
+const REACH_CLASS: Record<Reach, string> = { ok: 'good', stretch: 'warn', no: 'bad' };
+
+/** A small tag on an offer: in reach, a stretch, out of reach. */
+export function ReachTag({ r }: { r: JobReach }) {
+  return <span className={`tag ${REACH_CLASS[r.status]}`}>{REACH_WORDS[r.status]}</span>;
+}
 
 export function Jobs() {
   const g = useGame();
@@ -22,7 +30,7 @@ export function Jobs() {
             {list.map((j) => (
               <div className="list-item" key={j.id}>
                 <div className="grow">
-                  <div><b>{j.title}</b> {j.key && <span className="tag" style={{ color: 'var(--blue)' }}>key</span>}</div>
+                  <div><b>{j.title}</b> {j.key && <span className="tag" style={{ color: 'var(--blue)' }}>key</span>} {j.status !== 'delivered' && j.status !== 'declined' && <ReachTag r={jobReach(g, j)} />}</div>
                   <div className="small muted">{CUSTOMERS[j.customer].name} · qty {j.qty} · {j.pay} ¤ · due day {j.deadlineDay}{j.result ? ` · ${j.result.outcome}` : ''}</div>
                 </div>
                 <button className="btn sm" onClick={() => setUI({ modal: { kind: j.status === 'delivered' ? 'report' : 'job', jobId: j.id } })}>{j.status === 'delivered' ? 'Report' : 'Open'}</button>
@@ -55,8 +63,8 @@ export function JobModal({ jobId }: { jobId: string }) {
         <dt>Quantity</dt><dd>{j.qty}</dd>
         <dt>Pays</dt><dd>{j.pay} ¤ (reference plan ≈ {j.refHours} h)</dd>
         <dt>Deadline</dt><dd>day {j.deadlineDay}</dd>
-        {j.kind === 'lathe' && <><dt>Instrument check</dt><dd>{ruleOfTen(j)}</dd></>}
       </dl>
+      {j.status !== 'delivered' && <ReachPanel job={j} />}
       <div className="row">
         {j.status === 'offered' && <>
           <button className="btn primary" onClick={() => { act((d) => G.acceptJob(d, j.id)); setUI({ modal: null }); toast('Job accepted.', 'good'); }}>Accept</button>
@@ -72,11 +80,68 @@ export function JobModal({ jobId }: { jobId: string }) {
   );
 }
 
-function ruleOfTen(j: Job) {
-  const tol = Math.min(...j.features.map((f) => (f.kind === 'od' ? Math.min(f.plus || 99, f.minus || 99) : 99)));
-  if (!isFinite(tol)) return '—';
-  const need = (2 * tol) / 10;
-  return `±${tol} mm → instrument should resolve ≈ ${need.toFixed(3)} mm (${need < 0.02 ? 'micrometer' : 'calipers OK'})`;
+const GO: Record<Where, { label: string; to: () => void }> = {
+  restore: { label: 'Restore', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
+  tooling: { label: 'Tooling', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
+  market: { label: 'Market', to: () => setUI({ modal: null, screen: 'market' }) },
+  project: { label: 'Gear', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'gear' }) },
+};
+
+const mm = (v: number) => (v >= 0.1 ? v.toFixed(2) : v.toFixed(3));
+function asks(f: FeatureReach) {
+  if (f.kind === 'thread') return f.need === 1 ? 'a thread its nut runs on' : `lead within ${mm(f.need)}`;
+  if (f.kind === 'tir') return `≤ ${mm(f.need)} TIR`;
+  return `a ${mm(f.need)} band`;
+}
+function holds(f: FeatureReach) {
+  if (!isFinite(f.can)) return 'can’t yet';
+  if (f.kind === 'thread' && f.need === 1) return 'yes';
+  return `≈ ${mm(f.can)}`;
+}
+
+/** Can the shop do it, and if not, what would change that. */
+function ReachPanel({ job }: { job: Job }) {
+  const g = useGame();
+  const r = jobReach(g, job);
+  const worst = r.features.filter((f) => f.status !== 'ok').sort((a, b) => b.ratio - a.ratio)[0];
+  return (
+    <div className="panel" data-testid="reach">
+      <header><h2>Can the shop do it?</h2><span className="grow" /><ReachTag r={r} /></header>
+      <div className="body stack">
+        <p className="small" style={{ margin: 0 }}>
+          {r.status === 'ok' ? 'Yes — everything on the drawing is inside what this lathe and your instruments can hold.'
+            : r.status === 'stretch' ? 'Just about, with care: spring passes, measure twice, and some luck.'
+              : 'Not as the shop stands.'}
+          {worst && isFinite(worst.can) && worst.top ? ` ${worst.label}: mostly ${worst.top}.` : ''}
+        </p>
+        <table className="small" style={{ width: '100%' }}>
+          <thead><tr><th style={{ textAlign: 'left' }}>Feature</th><th>Drawing asks</th><th>Shop holds</th><th /></tr></thead>
+          <tbody>
+            {r.features.filter((f) => f.kind !== 'length' || f.status !== 'ok').map((f, k) => (
+              <tr key={k}><td>{f.label}</td><td className="mono">{asks(f)}</td><td className="mono">{holds(f)}</td><td className={REACH_CLASS[f.status]}>{f.status === 'ok' ? '✓' : f.status === 'stretch' ? '~' : '✕'}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        {r.status !== 'ok' && r.ways.length > 0 && <>
+          <div className="label">Ways up</div>
+          {r.ways.slice(0, 4).map((w, k) => {
+            const after = w.steps.length === 1 && w.steps[0].after === 'tail-stud' && !g.lathe.tailLocked;
+            const go = GO[w.steps[w.steps.length - 1].where];
+            const price = w.steps.reduce((a, u) => a + (u.price ?? 0), 0);
+            return (
+              <div className="list-item" key={k}>
+                <div className="grow">
+                  {w.steps.map((u) => u.label).join(' + ')}{after ? ' (after R3)' : ''}{price ? <span className="muted"> · {price} ¤</span> : null}
+                  <div className={`small ${REACH_CLASS[w.status]}`}>then {REACH_WORDS[w.status]}</div>
+                </div>
+                <button className="btn sm" onClick={go.to}>{go.label}</button>
+              </div>
+            );
+          })}
+        </>}
+      </div>
+    </div>
+  );
 }
 
 export function DeliverModal({ jobId }: { jobId: string }) {

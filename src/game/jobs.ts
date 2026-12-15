@@ -4,7 +4,7 @@
 import { next, pick, uniform, type RngState } from '../core/rng';
 import { AXLE_STUD, M10_STUD, M12_SCREW, tryNut, type StudSpec } from '../sim/fit';
 
-export const THREAD_SPECS: Record<'axle-stud' | 'm10' | 'm12-screw', StudSpec> = { 'axle-stud': AXLE_STUD, m10: M10_STUD, 'm12-screw': M12_SCREW };
+export const THREAD_SPECS: Record<ThreadKey, StudSpec> = { 'axle-stud': AXLE_STUD, m10: M10_STUD, 'm12-screw': M12_SCREW };
 /** How far `over` mm of thread cut at `tpi` (25.4 / pitch) is from the same length at the nominal pitch, mm. */
 export const leadError = (tpi: number, nominalPitch: number, over: number) => over * Math.abs(25.4 / tpi / nominalPitch - 1);
 
@@ -32,7 +32,13 @@ export type Feature =
   /** runout: the outside over [s0, s1] turned on the datum zone [r0, r1] (in V-blocks), total indicated */
   | { kind: 'tir'; label: string; s0: number; s1: number; r0: number; r1: number; max: number }
   /** an outside thread from the end, tried in the customer's nut */
-  | { kind: 'thread'; label: string; spec: 'axle-stud' | 'm10' | 'm12-screw'; /** lead: how far N pitches may be off over this length, mm */ lead?: { over: number; max: number } };
+  | { kind: 'thread'; label: string; spec: ThreadKey | 'custom'; /** a generated job's thread and nut, and its name */ stud?: StudSpec; name?: string; /** lead: how far N pitches may be off over this length, mm */ lead?: { over: number; max: number } };
+
+export type ThreadKey = 'axle-stud' | 'm10' | 'm12-screw';
+type ThreadFeature = Extract<Feature, { kind: 'thread' }>;
+/** The thread a feature asks for, and the nut it has to run into. */
+export const studOf = (f: ThreadFeature): StudSpec => f.stud ?? THREAD_SPECS[f.spec as ThreadKey];
+export const threadName = (f: ThreadFeature): string => f.name ?? THREAD_NAMES[f.spec as ThreadKey];
 
 export interface Job {
   id: string;
@@ -51,6 +57,10 @@ export interface Job {
   status: 'offered' | 'active' | 'delivered' | 'declined';
   key?: string;
   result?: DeliveryResult;
+  /** a generated offer stays on the board until this day (default: three days) */
+  expiresDay?: number;
+  /** how a generated job was made: its shape, and how far past the shop it was pitched */
+  gen?: { arch: string; tier: 'easy' | 'past' | 'far' };
 }
 
 export interface FeatureCheck { label: string; spec: string; actual: string; ok: boolean; marginal?: boolean }
@@ -114,14 +124,14 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       continue;
     }
     if (f.kind === 'thread') {
-      const spec = THREAD_SPECS[f.spec];
+      const spec = studOf(f);
       const r = tryNut(part, spec);
       const pdOk = r.pd != null && r.pd >= spec.pd[0] - 1e-9 && r.pd <= spec.pd[1] + 1e-9;
       const fits = r.verdict === 'good' || r.verdict === 'snug';
       const lenOk = r.threadLen >= spec.threadLen - 0.5;
       const ok = fits && lenOk;
       worst = Math.max(worst, ok ? (pdOk ? 0.5 : 0.95) : 2);
-      checks.push({ label: `${f.label} — the nut`, spec: `${THREAD_NAMES[f.spec]}, ${spec.threadLen} long, runs on by hand`, actual: r.feel, ok });
+      checks.push({ label: `${f.label} — the nut`, spec: `${threadName(f)}, ${spec.threadLen} long, runs on by hand`, actual: r.feel, ok });
       if (r.pd != null) checks.push({ label: `${f.label} pitch Ø`, spec: `${fmt(spec.pd[0], 3)}–${fmt(spec.pd[1], 3)}`, actual: fmt(r.pd, 3), ok: pdOk || fits });
       if (f.lead && part.thread) {
         // the customer's check: a long nut and an indicator along the screw, or a known length of thread on a vernier
@@ -345,34 +355,4 @@ export function keyJob(key: string, day: number): Job {
         pay: 40, refHours: 1.0, deadlineDay: day + 3 };
   }
   throw new Error(`unknown key job ${key}`);
-}
-
-/* ---------------- template jobs (D4; ECONOMY §5.3 safety net) ---------------- */
-
-const SHOP_RATE = 20; // ¤ per shop hour [BAL]
-
-export function templateJob(rng: RngState, day: number, capabilityTol: number): Job {
-  const kind = pick(rng, ['spacer', 'bushing', 'pin'] as const);
-  const cust: CustomerId = kind === 'pin' ? 'makerspace' : pick(rng, ['bikeshop', 'neighbour', 'makerspace'] as const);
-  const mat = pick(rng, kind === 'bushing' ? ['brass-360', 'bronze-932'] : ['al-6061', 'steel-1018', 'steel-12l14']);
-  const tol = Math.max(capabilityTol, 0.02) * (next(rng) < 0.25 ? 0.6 : 1); // occasional stretch job
-  const qty = kind === 'pin' ? 1 : pick(rng, [1, 2, 3]);
-  const od = Math.round(uniform(rng, 12, 23) * 2) / 2;
-  const len = Math.round(uniform(rng, 8, kind === 'pin' ? 40 : 20));
-  const features: Feature[] = [{ kind: 'od', label: 'Outside Ø', s0: 1, s1: len - 1, nominal: od, plus: +tol.toFixed(2), minus: +tol.toFixed(2) }];
-  if (kind !== 'pin') {
-    const bore = Math.round(Math.min(od - 5, uniform(rng, 10, 14)) * 10) / 10;
-    features.push({ kind: 'id', label: 'Bore Ø', s0: 1, s1: len - 1, nominal: bore, plus: 0.15, minus: 0 });
-  }
-  features.push({ kind: 'length', label: 'Length', nominal: len, plus: 0.15, minus: 0.15 });
-  const refHours = 0.6 + 0.4 * qty + (tol < 0.04 ? 0.5 : 0);
-  const matCost = 6 * material(mat).priceIndexPerKg * 0.1 * qty;
-  const difficulty = tol < 0.03 ? 1.4 : tol < 0.06 ? 1.15 : 1;
-  const pay = Math.round((refHours * SHOP_RATE + matCost * 1.3) * difficulty);
-  const title = kind === 'pin' ? `Pin Ø${od} × ${len}` : kind === 'spacer' ? `Spacer${qty > 1 ? `s ×${qty}` : ''} Ø${od}` : `Bushing${qty > 1 ? `s ×${qty}` : ''} Ø${od}`;
-  return {
-    id: jid('tpl', rng), customer: cust, title, kind: 'lathe', qty, materialId: mat, features, units: 'metric',
-    brief: `Template job — ${material(mat).name}. Drawing attached.`,
-    pay, refHours, offeredDay: day, deadlineDay: day + 3 + qty, status: 'offered',
-  };
 }
