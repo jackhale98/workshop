@@ -113,7 +113,12 @@ table.paper td.num { font-family: var(--mono); text-align: right; }
 .tabs button { flex: 1; border: 0; border-right: 1px solid var(--line); background: var(--paper-2); padding: 10px 4px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; cursor: pointer; }
 .tabs button:last-child { border-right: 0; }
 .tabs button.on { background: var(--paper); box-shadow: inset 0 -3px 0 var(--ink); }
-.wheel { touch-action: none; cursor: grab; user-select: none; }
+.wheel { touch-action: none; cursor: grab; user-select: none; outline: none; overflow: visible; -webkit-tap-highlight-color: transparent; }
+.wheel:focus-visible > circle:first-child { stroke: var(--blue); stroke-width: 4; }
+/* the guide highlights a wheel with a ring on the wheel itself, not a box round wheel and caption */
+.wheelbox.coach-target { outline: none !important; animation: none; }
+.wheelbox.coach-target .wheel > circle:first-child { stroke: var(--amber); stroke-width: 5; animation: wheelpulse 1.4s ease-in-out infinite; }
+@keyframes wheelpulse { 50% { stroke: #f0c060; stroke-width: 7; } }
 .inc { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .inc button { min-height: 44px; font-family: var(--mono); }
 

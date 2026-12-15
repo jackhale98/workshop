@@ -99,6 +99,22 @@ export function wouldCut(st: LatheState, wp: Workpiece, z: number, x: number): b
   return false;
 }
 
+/** How much material (mm², summed over the tool's footprint) the tool at (z, x) overlaps: 0 when clear. With the spindle
+ *  stopped, a move is allowed as long as it doesn't push the tool further in — so you can always
+ *  wind out, take up backlash, or back off along a surface you've already cut. */
+export function penetration(st: LatheState, wp: Workpiece, z: number, x: number): number {
+  const t = tool(st);
+  const width = t.kind === 'parting' ? (t.width ?? 2) : t.noseRadius + DZ;
+  let area = 0;
+  // a fixed number of samples from the tool's left edge, so the measure doesn't jitter as z moves
+  const i0 = idxAt(z), n = Math.ceil(width / DZ) + 1;
+  for (let i = i0; i < i0 + n; i++) {
+    if (!solidAt(wp, i)) continue;
+    const d = t.kind === 'boring' ? (wp.inner.r[i] > 0 ? x - wp.inner.r[i] : 0) : wp.outer.r[i] - x;
+    if (d > 0) area += d * DZ;
+  }
+  return area;
+}
 
 export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport {
   const rep = emptyReport(st);
@@ -151,7 +167,11 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   // a bar that already collides where it stands may still move if the move makes it no worse
   const barHit = barCollision(st, wp, z1, x1);
   const barHitBefore = barHit ? barCollision(st, wp, z0, x0) : null;
-  if ((!st.spindleOn && cuttingNow && !retracting) ||
+  // (a skim of a hundredth or so — the springback left on a surface you just cut — doesn't stop the tool sliding over it)
+  const footprint = t.kind === 'parting' ? (t.width ?? 2) : t.noseRadius + DZ;
+  const overlapNew = cuttingNow && !st.spindleOn ? penetration(st, wp, z1, x1) : 0;
+  const pushingIn = !st.spindleOn && cuttingNow && !retracting && overlapNew > 0.01 * footprint && overlapNew > penetration(st, wp, z0, x0) + 1e-7;
+  if (pushingIn ||
       (barHit && !barHitBefore) ||
       (t.kind === 'parting' && Math.abs(z1 - z0) > 1e-6 && (wouldCut(st, wp, z0, x0) || cuttingNow))) {
     const msg = barHit && !barHitBefore

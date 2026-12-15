@@ -30,6 +30,8 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Feeds show mm/rev (the gearbox's inch marking is a footnote in Setup); the speed box shows rpm only; caliper readings show mm first with the inch dial value beside; stock is labelled Ø25.4 × 150 mm.
 - The machine and instruments stay imperial underneath (D12); only the presentation changed.
 - Coach hints (chatter, feed, backlash…) are held for 4 s once shown; they were re-evaluated every frame and flickered on and off mid-cut. Pass steps now advance when the cut reaches the far end (45 mm in), not halfway along.
+- Spindle stopped with the tool in the work: a move is refused only if it pushes the tool further into material (overlap area grows past a 0.01 mm skim). Winding out — including the divisions that only take up backlash — and backing off along a surface already cut always work. Before, backlash take-up was undone every frame, so the tool was stuck.
+- Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
 ## 0d. Batch spacers: shop-made tooling pays back (2026-12-14)
 - The bike-shop spacers (qty 4, length 12 ± 0.1) are now a batch job. The bar stays in the chuck: turn, drill, part off, then pull the bar out for the next one.

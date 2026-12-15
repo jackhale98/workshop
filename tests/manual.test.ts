@@ -31,6 +31,28 @@ function crossFeed(st: LatheState, grads: number, frames = 30) {
 }
 
 describe('manual machining (real-time step)', () => {
+  it('spindle stopped with the tool in the cut: you can still wind out (through backlash) and back off to the right', () => {
+    const st = setup();
+    handFeed(st, -6, 0.5);
+    for (let i = 0; i < 400 && !step(st, { ...idle(), dCross: 0.25 }, DT).touch; i++);
+    handFeed(st, 8, 0.5);
+    crossFeed(st, 20);
+    handFeed(st, -20, 0.1);                    // part-way along a pass, tool in the cut
+    const z0 = toolZ(st), x0 = toolX(st);
+    st.spindleOn = false;
+    // pushing further in or further along is refused…
+    expect(crossFeed(st, 2).some((r) => r.blocked)).toBe(true);
+    expect(Math.abs(toolX(st) - x0)).toBeLessThan(0.02);
+    expect(handFeed(st, -1, 0.1).some((r) => r.blocked)).toBe(true);
+    // …but backing off to the right along the cut surface works
+    const back = handFeed(st, 3, 0.1);
+    expect(back.some((r) => r.blocked)).toBe(false);
+    expect(toolZ(st)).toBeGreaterThan(z0 + 2.5);
+    // and so does winding out, even though the first few divisions only take up backlash
+    const out = crossFeed(st, -40);
+    expect(out.some((r) => r.blocked)).toBe(false);
+    expect(toolX(st)).toBeGreaterThan(x0 + 0.1);
+  });
   it('scratch touch, wind in 20 divisions, hand-feed a pass → diameter follows the dial', () => {
     const st = setup();
     handFeed(st, -6, 0.5);                     // carriage over the work, clear of the OD
