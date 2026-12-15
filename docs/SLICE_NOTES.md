@@ -15,7 +15,7 @@ Owner direction (2026-12-14): the main interaction is manual machining, not pres
 
 ## 0b. Opening changed: the first job is a lathe part
 
-Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield is inherited and seized in the shop from minute one. The opening is: free it (R0) → Mrs. Okafor's gate hinge pin (Ø5/8 in +0/−0.15, 50 ± 0.5 mm, 1018), turned by hand and parted off → her inspection report → measure and do the lost-motion check → the cross-slide nut becomes the first restoration. The bench bracket, the drill jig and the lathe purchase are removed (`game/bench.ts` and the Bench screen deleted). The carriage stop is now the first tooling-ledger item. Saves migrate v2 → v3. Open question: does the drill-jig "clever moment" (D7) come back later as a lathe-side fixture job?
+Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield is inherited and seized in the shop from minute one. The opening is: free it (R0) → Mrs. Okafor's gate hinge pin (now Ø15 mm +0/−0.15, see 0e; 50 ± 0.5 mm, 1018), turned by hand and parted off → her inspection report → measure and do the lost-motion check → the cross-slide nut becomes the first restoration. The bench bracket, the drill jig and the lathe purchase are removed (`game/bench.ts` and the Bench screen deleted). The carriage stop is now the first tooling-ledger item. Saves migrate v2 → v3. Open question: does the drill-jig "clever moment" (D7) come back later as a lathe-side fixture job?
 
 ## 0c. Guided first job and phone layout (2026-12-14)
 
@@ -25,7 +25,7 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - The carriage wheel slows down 6:1 only while cutting or closing in on the work, not when backing off to the right. Sliding back over a finished surface no longer counts as rubbing.
 
 ## 0e. One unit in the guided job (2026-12-14)
-- The tutorial and the controls a new player touches now talk in millimetres and dial divisions only. The customer still says “5/8 inch” (her words, D12) and the coach translates it once.
+- The tutorial and the controls a new player touches now talk in millimetres and dial divisions only. The hinge pin itself is now a metric job (Ø15 mm +0/−0.15, owner direction): no inch figure anywhere in the first job. Inch customers (D12) start with later jobs.
 - One division = 0.05 mm off the diameter; the radius/diameter idea is explained in mm, never in thou. Finishing maths is (reading − target) ÷ 0.05.
 - Feeds show mm/rev (the gearbox's inch marking is a footnote in Setup); the speed box shows rpm only; caliper readings show mm first with the inch dial value beside; stock is labelled Ø25.4 × 150 mm.
 - The machine and instruments stay imperial underneath (D12); only the presentation changed.

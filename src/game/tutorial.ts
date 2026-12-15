@@ -36,14 +36,14 @@ const overWork = (g: GameState) => { const s = sim(g); const w = wp(g); return !
 const pastEnd = (g: GameState) => { const s = sim(g); const w = wp(g); return !!s && !!w && toolZ(s) > w.zEnd + 0.3; };
 const lastOd = (g: GameState) => g.readings.find((r) => r.ok && r.target.kind === 'od');
 
-export const TARGET_DIA = 15.80; // aim for the middle of 15.875 +0 / −0.15
+export const TARGET_DIA = 14.92; // aim for the middle of 15.00 +0 / −0.15
 /** What one cross-slide division takes off the DIAMETER (0.001 in on the radius, ×2). The tutorial talks only in this. */
 export const MM_PER_DIV_DIA = 2 * 0.001 * MM_PER_INCH;
 
 export const PIN_STEPS: CoachStep[] = [
   {
     id: 'accept', screen: 'jobs', target: 'nav:jobs', title: 'Read the job',
-    text: () => 'Mrs. Okafor’s gate hinge pin. She says “5/8 inch”; on your drawing that’s Ø15.88 mm. Everything from here is in millimetres: the pin must come out between Ø15.73 and Ø15.88, and 50 mm long. Open her job, look at the drawing, and accept it.',
+    text: () => 'Mrs. Okafor’s gate hinge pin: Ø15 mm and 50 mm long. It has to come out between Ø14.85 and Ø15.00 — a hair under 15 so it slides into the hinge. Open her job, look at the drawing, and accept it.',
     done: ({ g }) => pin(g)?.status !== 'offered',
   },
   {
@@ -93,8 +93,8 @@ export const PIN_STEPS: CoachStep[] = [
   },
   {
     id: 'rough', screen: 'lathe', tab: 'machine', target: 'wheel:cross', title: 'Rough it down',
-    text: ({ g }) => `Same again: carriage right past the end, wind in about 40 more, feed left to the line. Keep going until Ø by dial reads about 16.2 mm — leave a little for a finishing pass. (Ø by dial now: ${dialDia(g).toFixed(2)} mm.)`,
-    done: ({ g }) => (odAt(g, 45) ?? 99) < 16.6,
+    text: ({ g }) => `Same again: carriage right past the end, wind in about 40 more, feed left to the line. Keep going until Ø by dial reads about 15.3 mm — leave a little for a finishing pass. (Ø by dial now: ${dialDia(g).toFixed(2)} mm.)`,
+    done: ({ g }) => (odAt(g, 45) ?? 99) < 15.8,
   },
   {
     id: 'measure', screen: 'lathe', tab: 'measure', target: 'btn:measure', title: 'Measure before the last pass',
@@ -109,7 +109,7 @@ export const PIN_STEPS: CoachStep[] = [
       const div = Math.max(0, (r.mm - TARGET_DIA) / MM_PER_DIV_DIA);
       return `The calipers read Ø${r.mm.toFixed(2)} mm. Aim for Ø${TARGET_DIA.toFixed(2)}, the middle of the tolerance: (${r.mm.toFixed(2)} − ${TARGET_DIA.toFixed(2)}) ÷ 0.05 ≈ ${Math.round(div)} divisions. Restart the spindle, wind in ${Math.round(div)} more, and take a slow pass — slower feed, better finish.`;
     },
-    done: ({ g }) => (odAt(g, 45) ?? 99) <= 15.875 + 0.03,
+    done: ({ g }) => (odAt(g, 45) ?? 99) <= 15.0 + 0.03,
   },
   {
     id: 'part', screen: 'lathe', tab: 'setup', target: 'btn:tool-parting', title: 'Part it off',

@@ -24,7 +24,7 @@ npm run e2e            # browser playthroughs on the build (phone + desktop); PW
 ## What you can play
 
 1. **Day 1:** you've taken over a small shop. The previous owner's **Southfield 9-inch lathe** is in the corner, seized. Free it (Lathe → Restore).
-2. Mrs. Okafor's first job is a **gate hinge pin**: Ø5/8 in (+0/−0.15 mm), 50 mm long, from 1 in mild steel. Turn it by hand on the wheels: touch off, zero the dial, take passes, measure (spindle stopped), and part off. Her inspection report checks it against the drawing.
+2. Mrs. Okafor's first job is a **gate hinge pin**: Ø15 mm (+0/−0.15), 50 mm long, from 1 in mild steel. Turn it by hand on the wheels: touch off, zero the dial, take passes, measure (spindle stopped), and part off. Her inspection report checks it against the drawing.
 3. Measure your work and check the cross-slide for lost motion. The worn nut becomes your first restoration project.
 4. **Restoration R1:** turn, drill, part off and tap a bronze nut on the same worn lathe, then install it. Its fit sets the new backlash. **R2:** adjust the gib (chatter drops). Make a **carriage stop**, and a **bar stop** for batch work: each spacer is pull the bar to the stop, turn, drill, part off; the ledger counts the minutes the stops save.
 5. **R3, the first thread:** single-point a ½-13 tailstock clamp stud — change gears, thread dial and half-nut, top slide at 29½°, gauge it with the old nut (or three wires).

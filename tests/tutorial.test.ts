@@ -36,7 +36,7 @@ describe('guided first job', () => {
     feedZ(g, 8, 0.5);                                    expect(stepId(g)).toBe('windin');
     hands(g, { dCross: 40 / 30 }, 30);                   expect(stepId(g)).toBe('pass');
     feedZ(g, -54.5); feedZ(g, 54.5, 0.6);                expect(stepId(g)).toBe('rough');
-    for (const d of [40, 40, 40, 23]) { hands(g, { dCross: d / 30 }, 30); feedZ(g, -54.5); feedZ(g, 54.5, 0.6); }
+    for (const d of [40, 40, 40, 40]) { hands(g, { dCross: d / 30 }, 30); feedZ(g, -54.5); feedZ(g, 54.5, 0.6); }
     expect(stepId(g)).toBe('measure');
     G.latheCmd(g, { kind: 'spindle', rpm: 450, on: false });
     G.measureOnLathe(g, 'calipers', { kind: 'od', s: 25 });

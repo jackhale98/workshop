@@ -135,10 +135,10 @@ export function keyJob(key: string, day: number): Job {
   const base = { offeredDay: day, status: 'offered' as const, key, id: `key-${key}` };
   switch (key) {
     case 'hingepin':
-      return { ...base, customer: 'neighbour', title: 'Gate hinge pin', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'imperial',
-        brief: 'The pin in my top gate’s hinge has rusted half through and the gate drags on the ground. Could you turn me a new one? The hinge eyes are 5/8 inch — it has to slide in without flopping about. I’ve left the old one on your bench.',
+      return { ...base, customer: 'neighbour', title: 'Gate hinge pin', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'The pin in my top gate’s hinge has rusted half through and the gate drags on the ground. Could you turn me a new one? The hinge takes a 15 mm pin — it has to slide in without flopping about. I’ve left the old one on your bench.',
         features: [
-          { kind: 'od', label: 'Pin Ø', s0: 2, s1: 47, nominal: 15.875, plus: 0.0, minus: 0.15 },
+          { kind: 'od', label: 'Pin Ø', s0: 2, s1: 47, nominal: 15.0, plus: 0.0, minus: 0.15 },
           { kind: 'length', label: 'Length', nominal: 50.0, plus: 0.5, minus: 0.5 },
         ],
         pay: 25, refHours: 0.75, deadlineDay: day + 2 };

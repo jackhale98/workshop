@@ -51,8 +51,8 @@ describe('career: the opening on the inherited lathe', () => {
     expect(touched).toBe(true);
     latheCmd(g, { kind: 'zero', axis: 'x', refDia: 25.4 });
     handFeedZ(g, 8, 0.5);
-    // rough in passes to Ø15.80: 189 divisions in total, always approaching inward
-    for (const div of [40, 40, 40, 40, 29]) {
+    // rough in passes to Ø14.92: 206 divisions in total, always approaching inward
+    for (const div of [40, 40, 40, 40, 40, 6]) {
       hands(g, { dCross: div / 30 }, 30);
       handFeedZ(g, -(2 + 52.5));
       handFeedZ(g, 2 + 52.5, 0.6);
@@ -60,7 +60,7 @@ describe('career: the opening on the inherited lathe', () => {
     latheCmd(g, { kind: 'spindle', rpm: 450, on: false });
     const rd = measureOnLathe(g, 'calipers', { kind: 'od', s: 20 });
     expect(typeof rd).not.toBe('string');
-    if (typeof rd !== 'string') expect(Math.abs(rd.mm - 15.80)).toBeLessThan(0.1);
+    if (typeof rd !== 'string') expect(Math.abs(rd.mm - 14.92)).toBeLessThan(0.1);
     // part off 50 mm from the end
     latheCmd(g, { kind: 'tool', toolId: 'parting' });
     latheCmd(g, { kind: 'spindle', rpm: 270, on: true });
