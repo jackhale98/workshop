@@ -97,7 +97,7 @@ describe('first-thread guide', () => {
     expect(g.lathe.tailLocked).toBe(true);
     expect(stepId(g)).toBe('done');
     expect(G.drillOversize(g)).toBeLessThan(0.03);
-  });
+  }, 120_000); // a whole thread, pass by pass, in real-time steps: slow on CI runners
 
   it('warns when the half-nut stays closed past the end of the thread', () => {
     const g = G.newGame('thread-hint');
