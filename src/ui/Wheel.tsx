@@ -19,7 +19,7 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
   return (
     <div className="wheelbox" data-coach={coach} style={{ width: size + 8 }}>
       <svg ref={ref} className="wheel" viewBox="-62 -62 124 124" width={size} height={size}
-        onPointerDown={(e) => { (e.currentTarget as Element).setPointerCapture(e.pointerId); last.current = angleOf(e); e.preventDefault(); }}
+        onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* ignore */ } last.current = angleOf(e); e.preventDefault(); }}
         onPointerMove={(e) => {
           if (last.current == null) return;
           const a = angleOf(e);

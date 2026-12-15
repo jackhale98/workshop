@@ -243,3 +243,9 @@ html, body { overflow-x: hidden; }
 }
 
 @media (max-width: 979px) { .toast { top: 96px; bottom: auto; } }
+
+@media (max-width: 979px) {
+  .sheet-handle { height: 34px !important; touch-action: none; cursor: ns-resize; -webkit-user-select: none; user-select: none; }
+  .sheet-handle button { height: 34px !important; }
+  .sheet-handle .grip { width: 72px !important; height: 6px !important; pointer-events: none; }
+}

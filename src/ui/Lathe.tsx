@@ -85,11 +85,7 @@ export function LatheStation() {
         </div>
       </div>
       <div className="controls panel">
-        <div className="sheet-handle" role="toolbar" aria-label="Controls panel size">
-          <button aria-label="Pull the controls up" onClick={() => setUI({ sheet: ui.sheet === 'min' ? 'half' : 'full' })} disabled={ui.sheet === 'full'}>▲</button>
-          <span className="grip" onClick={() => setUI({ sheet: ui.sheet === 'full' ? 'half' : ui.sheet === 'half' ? 'min' : 'half' })} />
-          <button aria-label="Push the controls down" onClick={() => setUI({ sheet: ui.sheet === 'full' ? 'half' : 'min' })} disabled={ui.sheet === 'min'}>▼</button>
-        </div>
+        <SheetHandle />
         <Coach where="lathe" />
         <div className="tabs" role="tablist">
           {(['setup', 'machine', 'measure', 'restore'] as const).map((t) => (
@@ -390,6 +386,54 @@ function RestoreTab() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Phone controls sheet handle: drag it up or down with a thumb (it follows the finger and snaps
+ * to the nearest of minimised / half / full on release), tap the grip to cycle, or use ▲ ▼.
+ */
+function SheetHandle() {
+  const ui = useUI();
+  const drag = useRef<{ y: number; h: number; moved: boolean; el: HTMLElement } | null>(null);
+  const snaps = () => ({ min: 128, half: window.innerHeight * 0.52, full: window.innerHeight * 0.88 });
+  const end = (e: React.PointerEvent) => {
+    const d = drag.current; drag.current = null;
+    if (!d) return;
+    const h = d.el.getBoundingClientRect().height;
+    d.el.style.height = '';
+    d.el.style.transition = '';
+    if (!d.moved) {
+      if (!(e.target as HTMLElement).closest('button')) setUI({ sheet: ui.sheet === 'full' ? 'half' : ui.sheet === 'half' ? 'min' : 'half' });
+      return;
+    }
+    const s = snaps();
+    const best = (Object.keys(s) as (keyof typeof s)[]).reduce((a, k) => (Math.abs(s[k] - h) < Math.abs(s[a] - h) ? k : a), 'half');
+    setUI({ sheet: best });
+  };
+  return (
+    <div className="sheet-handle" role="toolbar" aria-label="Controls panel size — drag to resize"
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        const el = (e.currentTarget as HTMLElement).closest('.controls') as HTMLElement;
+        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic or already released */ }
+        drag.current = { y: e.clientY, h: el.getBoundingClientRect().height, moved: false, el };
+        el.style.transition = 'none';
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current; if (!d) return;
+        const dy = d.y - e.clientY;
+        if (Math.abs(dy) > 4) d.moved = true;
+        if (!d.moved) return;
+        const h = Math.max(96, Math.min(window.innerHeight * 0.92, d.h + dy));
+        d.el.style.height = `${h}px`;
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}>
+      <button aria-label="Pull the controls up" onClick={() => setUI({ sheet: ui.sheet === 'min' ? 'half' : 'full' })} disabled={ui.sheet === 'full'}>▲</button>
+      <span className="grip" />
+      <button aria-label="Push the controls down" onClick={() => setUI({ sheet: ui.sheet === 'full' ? 'half' : 'min' })} disabled={ui.sheet === 'min'}>▼</button>
     </div>
   );
 }
