@@ -152,6 +152,20 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
           </>}
         </g>;
       })()}
+      {/* R3 overlay: where the stud's thread runs to and where it parts off (an assist, like the job drawing) */}
+      {wpLive && !g.lathe.tailLocked && Math.abs(wpLive.stockDia - 12.7) < 0.05 && wpLive.materialId.startsWith('steel') && (typeof g.flags.thStep === 'number' || sim?.thread?.tpi === 13) && (() => {
+        const zT = wpLive.zEnd - 20, zP = wpLive.zEnd - 50, rO = 12.55 / 2;
+        return <g pointerEvents="none">
+          <line x1={X(wpLive.zEnd - 22)} y1={Y(rO)} x2={X(wpLive.zEnd)} y2={Y(rO)} stroke="#c06a00" strokeWidth="1.4" strokeDasharray="7 4" />
+          <line x1={X(zT)} y1={Y(R)} x2={X(zT)} y2={Y(-R)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="4 3" />
+          <text x={X(zT) + 3} y={Y(-R) - 4} fontSize="11" fill="#c06a00">thread ends</text>
+          {zP > 0 && <>
+            <rect x={X(zP - 2)} y={Y(R)} width={Math.max(X(zP) - X(zP - 2), 1)} height={2 * R * s} fill="#c06a00" fillOpacity=".12" />
+            <line x1={X(zP)} y1={Y(R)} x2={X(zP)} y2={Y(-R)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="7 4" />
+            <text x={X(zP - 2) - 3} y={Y(-R) - 4} fontSize="11" fill="#c06a00" textAnchor="end">part here</text>
+          </>}
+        </g>;
+      })()}
       {/* measure marker */}
       {wpLive && ms >= 0 && ms <= wpLive.zEnd && <g>
         <line x1={X(wpLive.zEnd - ms)} y1={10} x2={X(wpLive.zEnd - ms)} y2={H - 10} stroke="#9a6a00" strokeDasharray="3 3" />

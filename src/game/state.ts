@@ -461,6 +461,7 @@ export function latheCmd(g: GameState, cmd: MachineCommand): CmdOutcome {
   const r = apply(sim, cmd);
   g.lathe.sim = r.state;
   if (cmd.kind === 'zero' && cmd.axis === 'x' && g.flags.tutTouched) g.flags.tutZeroed = true;
+  if (cmd.kind === 'zero' && cmd.axis === 'x' && g.flags.thTouched && sim.toolId === 'hss-thread60') g.flags.thZeroed = true;
   for (const e of r.events) {
     if (e.type === 'cut') {
       g.lathe.spindleSeconds += e.summary.timeS;
@@ -558,7 +559,7 @@ export function installNut(g: GameState, partId: string): { fit: NutFit } | stri
   g.parts = g.parts.filter((x2) => x2.id !== partId);
   log(g, `Installed the new cross-slide nut. Backlash ${(before / 25.4).toFixed(3)} in → ${(fit.backlashMm / 25.4).toFixed(3)} in. (Restoration R1)`);
   flagBinder(g, 'backlash');
-  if (!g.lathe.tailLocked) note(g, 'Margin note, binder p.33', 'Next: the tailstock clamp stud is stripped, so the tailstock creeps when you drill. Cut a new one, ½-13, on the end of a ½ in bar — single-point it. Gears for 13 are on the chart; 60° tool is in the drawer. Use the old nut as your gauge.', 'threading');
+  if (!g.lathe.tailLocked) note(g, 'Margin note, binder p.33', 'Next: the tailstock clamp stud is stripped, so the tailstock creeps when you drill. Cut a new one, ½-13, on the end of a ½ in bar — single-point it. Gears for 13 are on the chart; 60° tool is in the drawer. Use the old nut as your gauge. (The R3 card on the Restore tab will walk you through it.)', 'threading');
   return { fit };
 }
 
@@ -591,6 +592,7 @@ export function tryClampNut(g: GameState, partId?: string): StudFit | string {
   if (!p && g.lathe.sim?.spindleOn) return 'Stop the spindle before you put a nut on it.';
   spend(g, 1);
   const r = tryNut(wp);
+  if (r.verdict === 'good' || r.verdict === 'snug') g.flags.thNutGood = true;
   log(g, `Tried the clamp nut: ${r.feel}`);
   flagBinder(g, 'threading');
   return r;

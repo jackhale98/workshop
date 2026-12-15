@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { act, getRoot, setUI, useGame, useUI } from '../app/store';
-import { advanceCoach, coachHints, coachIndex, PIN_STEPS } from '../game/tutorial';
+import { activeGuide, advanceCoach, coachHints } from '../game/tutorial';
 
 /**
- * The guided first job. Shows the current step, reacts to what you're doing, and outlines the
+ * The guides (the first job; the first thread). Shows the current step, reacts to what you're doing, and outlines the
  * control to use (any element with a matching data-coach attribute). Skippable at any time.
  */
 const HOLD_MS = 4000;
@@ -11,15 +11,16 @@ const HOLD_MS = 4000;
 export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   const g = useGame();
   const ui = useUI();
-  const i = coachIndex(g);
-  const step = i >= 0 ? PIN_STEPS[i] : null;
+  const a = activeGuide(g);
+  const i = a?.idx ?? -1;
+  const step = a ? a.guide.steps[i] : null;
   const shownFor = useRef<string | null>(null);
   // a hint stays up for a few seconds once it appears, so it doesn't flicker on and off with every frame
   const held = useRef<{ id: string; text: string; until: number } | null>(null);
 
   // advance as soon as a step is done (cheap predicates; runs on every live refresh)
   useEffect(() => {
-    if (i < 0) return;
+    if (!a) return;
     const probe = structuredClone(getRoot().game.flags);
     const fake = { ...getRoot().game, flags: probe };
     if (advanceCoach(fake, getRoot().ui.live)) act((d) => { advanceCoach(d, getRoot().ui.live); });
@@ -51,12 +52,12 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   const hint = held.current && held.current.until >= now ? held.current.text : null;
   const elsewhere = step.screen !== ui.screen || (step.tab && ui.screen === 'lathe' && ui.latheTab !== step.tab);
   return (
-    <div className={`coach ${where}`} role="region" aria-label="Guided first job">
+    <div className={`coach ${where}`} role="region" aria-label={a!.guide.title}>
       <div className="coach-head">
-        <span className="label">First job · {i + 1}/{PIN_STEPS.length}</span>
+        <span className="label">{a!.guide.title} · {i + 1}/{a!.guide.steps.length}</span>
         <b>{step.title}</b>
         <span style={{ flex: 1 }} />
-        <button className="btn sm" onClick={() => act((d) => { d.flags.tutStep = 'off'; })} title="Turn the guide off (you can turn it back on from Paperwork)">Skip guide</button>
+        <button className="btn sm" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })} title="Turn the guide off (you can turn it back on from Paperwork)">Skip guide</button>
       </div>
       {hint && <p className="coach-hint">{hint}</p>}
       <p className="coach-text">{step.text({ g, live: ui.live })}</p>

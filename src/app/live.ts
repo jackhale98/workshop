@@ -107,7 +107,7 @@ function frame(now: number) {
       else if (e.type === 'crash') { toast(e.message, 'bad'); caption(`✕ ${e.message}`, 'bad'); }
       else if (e.type === 'warn') { toast(e.message, 'warn'); caption(`♪ ${e.message}`, 'warn'); }
     }
-    if (r.touch) { g.flags.tutTouched = true; caption('♪ tick — the tool just marks the work. Zero the dial here if this is your reference.', 'info'); if (!root.ui.muted) audio.tick(); }
+    if (r.touch) { g.flags.tutTouched = true; if (sim.toolId === 'hss-thread60') g.flags.thTouched = true; caption('♪ tick — the tool just marks the work. Zero the dial here if this is your reference.', 'info'); if (!root.ui.muted) audio.tick(); }
     if (r.knockedOff) { hands.powerFeed = 'off'; caption('♪ clack — the feed knocked off against the stop', 'info'); }
     // one use per approach: re-armed once the carriage has backed 2 mm away from the stop
     if (r.atStop && !atStop) { G.noteStopUse(g); atStop = true; }
