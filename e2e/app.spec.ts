@@ -10,6 +10,8 @@ test('installable, and plays offline once loaded', async ({ page, context, error
   const m = await cdp.send('Page.getAppManifest');
   expect(m.errors).toEqual([]);
   expect(m.url).toMatch(/manifest\.webmanifest$/);
+  const man = await (await page.request.get(m.url)).json();
+  expect(new URL(man.start_url, m.url).pathname).toMatch(/\/play\/$/);   // the home-screen icon opens the game, not the landing page
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator('nav button', { hasText: 'Lathe' })).toBeVisible();

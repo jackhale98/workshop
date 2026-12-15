@@ -2,7 +2,7 @@
   "name": "Workshop",
   "short_name": "Workshop",
   "description": "Restore an old lathe and run a small machine shop by hand: turn, bore, drill and part off on a simulated 9-inch lathe.",
-  "start_url": "./",
+  "start_url": "./play/",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

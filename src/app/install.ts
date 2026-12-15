@@ -16,7 +16,7 @@ export function initInstall() {
   window.addEventListener('appinstalled', () => { deferred = null; notify(); });
   // only on the real site: file:// and the dev server don't get a worker
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => { /* offline play just won't be available */ });
+    navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => { /* offline play just won't be available */ });
   }
 }
 

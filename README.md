@@ -2,7 +2,7 @@
 
 A puzzle-driven machine-shop game: buy a seized old lathe, make the parts that bring it back to life, then use it to make everything else. This repo is a playable vertical slice of the MVP defined in `docs/` (D19), built to the architecture in `docs/TECHNICAL_ARCHITECTURE.md`.
 
-**Play:** https://jackhale98.github.io/workshop/ (deployed from `main` by `.github/workflows/pages.yml`).
+**Play:** https://jackhale98.github.io/workshop/play/ · **Landing page:** https://jackhale98.github.io/workshop/ (both deployed from `main` by `.github/workflows/pages.yml`).
 
 ## How you machine
 
@@ -12,12 +12,12 @@ The lathe runs in real time and you work it by hand. Crank the carriage, cross-s
 
 ```bash
 npm install
-npm run dev            # http://localhost:5173
+npm run dev            # http://localhost:5173 (landing page) · /play/ (the game)
 npm test               # engineering test tables, determinism, career playthrough, persistence
 npm run typecheck
 npm run check:boundaries
 npm run build          # dist/
-npm run build:single   # dist-single/index.html — one self-contained file
+npm run build:single   # dist-single/play/index.html — the game as one self-contained file
 npm run e2e            # browser playthroughs on the build (phone + desktop); PW_CHROME=… to use your own Chrome
 ```
 

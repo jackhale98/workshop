@@ -1,21 +1,290 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f4f1ea" />
-    <title>Workshop</title>
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" type="image/png" href="./icons/favicon-64.png" />
-    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Workshop" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="description" content="A machine-shop game played by hand: inherit a seized 9-inch lathe, turn your first job on it, restore it part by part and take on customer work. Simulated cutting, measuring instruments and real shop practice, on drawing paper.">
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Workshop: a machining game you play by hand</title>
+  <meta name="description" content="You inherit a small machine shop and a seized 9-inch lathe. Free it, then turn the handwheels yourself to make the parts people bring you. Plays in the browser on a phone or a computer." />
+  <meta name="theme-color" content="#e6eedb" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./icons/favicon-64.png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Workshop: a machining game you play by hand" />
+  <meta property="og:description" content="A seized 9-inch lathe, a binder of the last owner's notes, and customers who measure. Plays in the browser." />
+  <meta property="og:image" content="https://jackhale98.github.io/workshop/shots/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script>
+    // Opened from a home-screen icon installed before the game moved to ./play/: go straight to the game.
+    if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) location.replace('./play/');
+  </script>
+  <script type="module" src="./src/landing/main.ts"></script>
+</head>
+<body>
+<div class="sheet">
+  <header class="top">
+    <a class="mark" href="./"><b>WORKSHOP</b><span>a machining game</span></a>
+    <nav aria-label="Page">
+      <a href="#handles">How it plays</a>
+      <a href="https://github.com/jackhale98/workshop">Source</a>
+      <a class="btn small" href="./play/">Play</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <p class="kicker">Early build · plays in the browser</p>
+        <h1>Free the lathe. Then make the parts people bring you.</h1>
+        <p class="lead">You’ve inherited a one-man machine shop: a bench, a grinder, a binder of the last owner’s notes, and a Southfield 9-inch lathe that hasn’t turned in years. Get it running and the neighbours start bringing work. A gate hinge pin. Four hub spacers that have to stack to the same length. A bronze bushing for a 1950s kickstart, ±0.01 mm on the outside, for a customer who owns a micrometer.</p>
+        <p class="lead">You turn the handwheels yourself.</p>
+        <div class="cta">
+          <a class="btn" href="./play/">Play in your browser</a>
+          <a class="btn ghost" href="#install">Put it on your phone</a>
+        </div>
+        <p class="fine">Free. No account. Saves stay on your device, and it runs offline once it has loaded.</p>
+
+      </div>
+
+      <table class="parts" aria-label="What's in the picture">
+        <thead><tr><th>Item</th><th>What you’re looking at</th></tr></thead>
+        <tbody>
+          <tr><td><i class="balloon">1</i></td><td>The bar in section with a thread half cut. Every pass you take is cut into the model.</td></tr>
+          <tr><td><i class="balloon">2</i></td><td>Thread dial. Close the half-nut on the wrong line and the thread splits.</td></tr>
+          <tr><td><i class="balloon">3</i></td><td>Half-nut lever. Closed, the leadscrew takes the carriage.</td></tr>
+          <tr><td><i class="balloon">4</i></td><td>Carriage handwheel. Drag it round, or use the arrow keys.</td></tr>
+          <tr><td><i class="balloon">5</i></td><td>Cross-slide dial. It reads radius: one division moves the tool 0.001 in.</td></tr>
+        </tbody>
+      </table>
+
+      <figure class="hero-fig">
+        <svg viewBox="0 0 1000 1180" role="img" aria-label="The game on a phone, halfway through cutting a ½-13 thread, with the thread dial, half-nut lever and two handwheels called out">
+          <image href="./shots/phone-threading.webp" x="250" y="20" width="500" height="1082" />
+          <rect x="250" y="20" width="500" height="1082" fill="none" stroke="currentColor" stroke-width="2.5" />
+          <g class="leaders">
+            <path d="M557 312 L700 220 L860 220" /><circle cx="557" cy="312" r="5" />
+            <path d="M330 740 L200 640 L140 640" /><circle cx="330" cy="740" r="5" />
+            <path d="M600 722 L700 600 L860 600" /><circle cx="600" cy="722" r="5" />
+            <path d="M330 990 L200 1060 L140 1060" /><circle cx="330" cy="990" r="5" />
+            <path d="M690 990 L800 1060 L860 1060" /><circle cx="690" cy="990" r="5" />
+          </g>
+          <g class="balloons">
+            <circle cx="890" cy="220" r="30" /><text x="890" y="231">1</text>
+            <circle cx="110" cy="640" r="30" /><text x="110" y="651">2</text>
+            <circle cx="890" cy="600" r="30" /><text x="890" y="611">3</text>
+            <circle cx="110" cy="1060" r="30" /><text x="110" y="1071">4</text>
+            <circle cx="890" cy="1060" r="30" /><text x="890" y="1071">5</text>
+          </g>
+          <g class="dim">
+            <path d="M250 1140 L750 1140" /><path d="M250 1125 L250 1155 M750 1125 L750 1155" />
+            <path d="M250 1140 l18 -7 v14 z M750 1140 l-18 -7 v14 z" class="arrow" />
+            <rect x="415" y="1124" width="170" height="32" class="dim-bg" />
+            <text x="500" y="1149">390 PX</text>
+          </g>
+        </svg>
+        <figcaption>Real screenshot, iPhone-sized. Cutting the ½-13 tailstock clamp stud.</figcaption>
+      </figure>
+    </section>
+
+    <section id="handles" class="band">
+      <header class="sec-head">
+        <p class="kicker">Detail A · the handwheels</p>
+        <h2>There is no “cut” button.</h2>
+      </header>
+      <div class="cols">
+        <div class="prose">
+          <p>The carriage, the cross-slide and the top slide are handwheels. On a touchscreen you drag them round with a finger; at a keyboard the arrows do it. The tool moves as fast as your hand does, and the lathe answers the way a lathe does. Take too deep a cut and the 370 W motor stalls. Leave the work hanging too far out of the chuck and it chatters. Feed slowly with a blunt tool and the finish shows it.</p>
+          <p>The dials are the real dials. The Southfield is an inch machine: the cross-slide screw is 10 threads to the inch with a hundred divisions on the dial, so one division takes two thousandths of an inch off the diameter. You touch the tool on, zero the dial and count from there. The game shows millimetres beside it while you learn.</p>
+          <p>The cross-slide on this one is worn, too. Try it.</p>
+        </div>
+        <div class="demo" id="backlash-demo">
+          <div class="demo-head"><span>Cross-slide, as found</span><span class="mono" data-bind="state">wind it in</span></div>
+          <svg class="wheel" viewBox="-112 -124 224 236" role="slider" tabindex="0" aria-label="Cross-slide dial" aria-valuetext="0 divisions">
+            <circle r="100" class="wheel-rim" />
+            <g class="wheel-dial"></g>
+            <path d="M0 -104 l-9 -14 h18 z" class="index" />
+            <circle r="26" class="hub" />
+          </svg>
+          <svg class="slide" viewBox="0 -64 320 170" aria-hidden="true">
+            <rect x="0" y="62" width="320" height="40" class="bar" />
+            <path d="M0 62 H320" class="bar-edge" />
+            <g class="ghost"><path d="M150 10 h40 v26 l-20 22 l-20 -22 z" /></g>
+            <g class="tool"><path d="M150 10 h40 v26 l-20 22 l-20 -22 z" /></g>
+          </svg>
+          <dl class="readout">
+            <div><dt>Dial</dt><dd class="mono" data-bind="dial">0</dd></div>
+            <div><dt>Tool moved</dt><dd class="mono" data-bind="tool">0.000 mm</dd></div>
+            <div><dt>Slack</dt><dd class="mono">0.38 mm</dd></div>
+          </dl>
+          <p class="demo-note">Wind in (clockwise), then back the other way. The dial turns, and for the first fifteen divisions the tool doesn’t move. In the game you either always finish moving in, or you fix it.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <header class="sec-head">
+        <p class="kicker">Detail B · restorations</p>
+        <h2>The first customer is the lathe.</h2>
+      </header>
+      <div class="cols">
+        <div class="prose">
+          <p>Before anybody pays you, the Southfield has to turn: clean the ways, oil the screws, work the handwheels loose. Its faults are the jobs nobody pays for, and you fix them with parts you make on the same machine, faults and all.</p>
+          <ol class="restore">
+            <li><b>R1</b><span>New cross-slide nut. Bronze, tapped ½-10 Acme. Takes out that 0.38 mm.</span></li>
+            <li><b>R2</b><span>Adjust the cross-slide gib, so the slide stops rocking under a cut.</span></li>
+            <li><b>R3</b><span>Tailstock clamp stud. Your first thread, ½-13, with a guided walk-through.</span></li>
+          </ol>
+          <p>Every machine fault in the game is a number you can find. The three-jaw chuck runs out 0.08 mm. The headstock is a hair out of line, so a long cut comes out tapered, and the binder tells you how to check for it.</p>
+        </div>
+        <blockquote class="note">
+          <p>Cross-slide nut on this one is shot. Make a new one: bronze, 3/4 in body, tapped 1/2-10 Acme. You’ll have to make it on the same lathe.</p>
+          <footer>Margin note in the binder, page “Backlash”</footer>
+        </blockquote>
+      </div>
+    </section>
+
+    <section class="band">
+      <header class="sec-head">
+        <p class="kicker">Section C–C · single-point threading</p>
+        <h2>Threads the old way, with a thread dial.</h2>
+      </header>
+      <figure class="wide">
+        <img src="./shots/thread-section.webp" width="1200" height="509" loading="lazy" alt="Section view of a half-inch steel bar with a 13 TPI thread partly cut and the 60 degree threading tool in the groove" />
+        <figcaption>The R3 stud, a few passes in. The groove is whatever your tool has cut so far, pass by pass.</figcaption>
+      </figure>
+      <div class="cols">
+        <div class="prose">
+          <p>Put the gears on for 13 TPI (ten minutes of shop time), swing the top slide round to 29½°, and feed in with it a few thousandths a pass. Then watch the dial. Close the half-nut on a line and the leadscrew drives the carriage along. Open it at the end of the thread, wind out, run back, and do it again.</p>
+          <p>The dial is geared to the 8 TPI leadscrew like the real thing, so the real rules apply. Even threads pick up on any line. Odd ones, like 13, only on the numbered lines. Close it anywhere else and the tool starts a new groove beside the old one, and you’ve made scrap.</p>
+          <p>When it looks done, you measure the pitch diameter over three wires, or you try the nut.</p>
+        </div>
+        <div class="demo" id="dial-demo">
+          <div class="demo-head"><span>Thread dial · 13 TPI · 95 rpm</span><span class="mono" data-bind="state">leadscrew stopped</span></div>
+          <svg class="tdial" viewBox="-110 -120 220 230" aria-hidden="true">
+            <path d="M0 -104 l-9 -13 h18 z" class="index" />
+            <g class="tdial-face"></g>
+            <circle r="8" class="hub" />
+          </svg>
+          <div class="demo-buttons">
+            <button type="button" class="btn small ghost" data-act="run">Start the spindle</button>
+            <button type="button" class="btn small" data-act="nut" disabled>Close the half-nut</button>
+          </div>
+          <p class="demo-note" data-bind="result" aria-live="polite">The dial turns while the leadscrew turns and the half-nut is open. You have about one tooth a second.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <header class="sec-head">
+        <p class="kicker">Detail D · the four-jaw</p>
+        <h2>Off-centre on purpose.</h2>
+      </header>
+      <div class="cols">
+        <div class="prose">
+          <p>The three-jaw centres itself, to within that 0.08 mm. When that isn’t close enough, or the stock is square, you buy the four-jaw (120 at the market) and set the work where you want it. Put a dial indicator on the work, turn the chuck by hand, read it, turn it half a turn, read it again, and move the high jaw in by half the difference.</p>
+          <p>Or set it off on purpose. A restorer brings in the oil-pump eccentric from a ’52 twin: a boss thrown 2.00 mm off the bore, ±0.05. Where the work swings past the tool, the tool is in air half of every turn. That’s an interrupted cut, and it’s hard on the tool.</p>
+          <p>The parts are real solids underneath, so an off-centre part can be measured, parted off and flipped like any other. Switch to the 3D view to watch it swing.</p>
+        </div>
+        <div class="pair">
+          <figure>
+            <img src="./shots/four-jaw-dial.webp" width="760" height="591" loading="lazy" alt="The four-jaw panel: a dial indicator reading minus 1.22 mm with jaw 3 at the top, and handwheels for the chuck and the two jaw keys" />
+            <figcaption>Indicator on the work 22 mm from the end: −1.22 with jaw 3 up.</figcaption>
+          </figure>
+          <figure>
+            <img src="./shots/eccentric-section.webp" width="1200" height="509" loading="lazy" alt="Section view of a bar in the four-jaw with a step turned off the bar's own centre" />
+            <figcaption>A spigot turned 2 mm off the bar’s centre. The step is deeper on one side.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <header class="sec-head">
+        <p class="kicker">Detail E · inspection</p>
+        <h2>Customers measure. So should you.</h2>
+      </header>
+      <div class="cols">
+        <div class="prose">
+          <p>Every instrument in the game has a resolution and a little error of its own. The binder’s rule of thumb is that the instrument should read to a tenth of the tolerance. Calipers can’t tell you whether you’ve made a ±0.01 mm press fit; a micrometer can, and it takes longer to use.</p>
+          <table class="data">
+            <thead><tr><th>Instrument</th><th>Reads to</th><th class="r">Price</th></tr></thead>
+            <tbody>
+              <tr><td>Steel rule</td><td class="mono">0.5 mm</td><td class="r mono">yours</td></tr>
+              <tr><td>Dial calipers</td><td class="mono">0.001 in</td><td class="r mono">40</td></tr>
+              <tr><td>Micrometer 0–1 in</td><td class="mono">0.0001 in</td><td class="r mono">60</td></tr>
+              <tr><td>Micrometer 25–50 mm</td><td class="mono">0.002 mm</td><td class="r mono">70</td></tr>
+              <tr><td>Telescoping gauges</td><td class="mono">bores, via the mic</td><td class="r mono">30</td></tr>
+              <tr><td>Thread wires</td><td class="mono">pitch Ø</td><td class="r mono">25</td></tr>
+              <tr><td>Dial indicator</td><td class="mono">0.01 mm</td><td class="r mono">35</td></tr>
+            </tbody>
+          </table>
+          <p>When you deliver, the part is checked against the drawing. The report shows where each size landed in its band, and if it’s out, why: the tool wore, the work was warm when you measured it, the slide came back through its backlash.</p>
+        </div>
+        <div class="stack">
+          <figure>
+            <img src="./shots/spacer-report.webp" width="1100" height="580" loading="lazy" alt="Inspection report for four aluminium hub spacers, each 12.00 plus or minus 0.1 mm long, measured 11.994, 12.001, 12.003 and 11.989" />
+            <figcaption>Four hub spacers, 12.00 ± 0.1. Parts 2 to 4 were pulled out to a bar stop made in the shop. Spread: 0.014 mm.</figcaption>
+          </figure>
+          <p class="aside">Make something that makes it for you. A bar stop in the spindle bore and a carriage stop on the bed take a while to make. The tooling ledger counts the minutes they give back.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <header class="sec-head">
+        <p class="kicker">Notes · what’s next</p>
+        <h2>Where it’s going.</h2>
+      </header>
+      <div class="cols">
+        <div class="prose">
+          <p>This is an early build: one lathe, the first stretch of work, and rent due every five days. Next on the bench:</p>
+          <ul class="next">
+            <li>The tailstock and spindle restorations, and turning long work between centres.</li>
+            <li>A customer’s threading job, with a nut to fit.</li>
+            <li>The end of the first arc. Metric threads on an inch lathe need a 127-tooth change gear, and you don’t have one. So you make it, on the lathe, with a milling slide on the cross-slide and a way to index 127 teeth.</li>
+            <li>After that, a mill. Parts already keep a record of every setting they’ve been held in, so a part can go from one machine to the other.</li>
+          </ul>
+        </div>
+        <table class="data revs">
+          <caption>Revisions</caption>
+          <thead><tr><th>Rev</th><th>Date</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>A</td><td class="mono">14 Dec</td><td>Manual lathe: handwheels, dials, the hinge pin</td></tr>
+            <tr><td>B</td><td class="mono">14 Dec</td><td>Bar stop, carriage stop, matched sets</td></tr>
+            <tr><td>C</td><td class="mono">14 Dec</td><td>Installs to a home screen, plays offline</td></tr>
+            <tr><td>D</td><td class="mono">14 Dec</td><td>Single-point threading, thread dial, half-nut</td></tr>
+            <tr><td>E</td><td class="mono">14 Dec</td><td>Z zero survives tool changes</td></tr>
+            <tr><td>F</td><td class="mono">14 Dec</td><td>Four-jaw chuck, dial indicator, eccentrics</td></tr>
+            <tr><td>G</td><td class="mono">15 Dec</td><td>Square stock in the four-jaw</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="install" class="band install">
+      <header class="sec-head">
+        <p class="kicker">Installation</p>
+        <h2>Put it on your phone.</h2>
+      </header>
+      <ol class="steps">
+        <li><b>iPhone, iPad</b><span>Open the game in Safari, tap Share, then Add to Home Screen.</span></li>
+        <li><b>Android</b><span>In Chrome, open the menu and tap Install app.</span></li>
+        <li><b>Computer</b><span>Chrome and Edge show an install button at the end of the address bar. Or just keep the tab.</span></li>
+      </ol>
+      <p class="fine">After the first load it runs without a connection. Your shop is saved in the browser on that device; you can export it from Paperwork and load it somewhere else.</p>
+      <p class="cta"><a class="btn" href="./play/">Play in your browser</a></p>
+    </section>
+  </main>
+
+  <footer class="titleblock">
+    <div class="tb-cell tb-title"><span>Title</span><b>WORKSHOP</b></div>
+    <div class="tb-cell"><span>Subject</span>A machining game, played by hand</div>
+    <div class="tb-cell"><span>Status</span>Early build</div>
+    <div class="tb-cell"><span>Scale</span>1:1</div>
+    <div class="tb-cell"><span>Source</span><a href="https://github.com/jackhale98/workshop">jackhale98/workshop</a></div>
+    <div class="tb-cell"><span>Faults</span><a href="https://github.com/jackhale98/workshop/issues">Report a problem</a></div>
+    <div class="tb-cell"><span>Sheet</span>1 of 1</div>
+  </footer>
+</div>
+</body>
 </html>
