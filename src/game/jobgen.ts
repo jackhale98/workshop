@@ -12,6 +12,7 @@ import { material } from '../content/materials';
 import { studSpec, type StudSpec } from '../sim/fit';
 import type { CustomerId, Feature, Job } from './jobs';
 import { holdNowAndBest, jobReach, type JobReach } from './reach';
+import { customerOf, knownCustomers } from './variant';
 import type { GameState } from './state';
 
 type Tier = 'easy' | 'past' | 'far';
@@ -24,30 +25,34 @@ const BARS: Record<string, [number, number][]> = {
   'al-6061': [[12.7, 150], [25.4, 150]],
   'brass-360': [[25.4, 100]],
   'bronze-932': [[25.4, 60]],
+  'ss-304': [[25.4, 100]],
 };
 
 /** Who wants what, and how tight they ever ask a key diameter (total band, mm). */
-const WANTS: Record<CustomerId, { arch: Arch[]; band: [number, number]; pay: number }> = {
+const WANTS: Record<CustomerId, { arch: Arch[]; band: [number, number]; pay: number; /** what they want it made of, for pins, bushes, spacers and studs */ mats?: string[] }> = {
   neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing'], band: [0.08, 0.4], pay: 0.85 },
   bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle'], band: [0.03, 0.2], pay: 1 },
   restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric'], band: [0.016, 0.08], pay: 1.15 },
   makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud'], band: [0.03, 0.2], pay: 1 },
+  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
+  clockmaker: { arch: ['bushing', 'pin', 'spacers'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
+  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block'], band: [0.02, 0.1], pay: 0.95 },
 };
 
 interface Thread { name: string; major: number; tpi?: number; pitch?: number; who: CustomerId[] }
 const THREADS: Thread[] = [
   { name: '¼-20 UNC', major: 6.35, tpi: 20, who: ['neighbour', 'makerspace'] },
-  { name: '5/16-18 UNC', major: 7.94, tpi: 18, who: ['neighbour', 'restorer'] },
-  { name: '3/8-16 UNC', major: 9.525, tpi: 16, who: ['neighbour', 'makerspace'] },
-  { name: '3/8-24 UNF', major: 9.525, tpi: 24, who: ['bikeshop', 'restorer'] },
+  { name: '5/16-18 UNC', major: 7.94, tpi: 18, who: ['neighbour', 'restorer', 'boatyard', 'modelclub'] },
+  { name: '3/8-16 UNC', major: 9.525, tpi: 16, who: ['neighbour', 'makerspace', 'boatyard'] },
+  { name: '3/8-24 UNF', major: 9.525, tpi: 24, who: ['bikeshop', 'restorer', 'modelclub'] },
   { name: '7/16-20 UNF', major: 11.11, tpi: 20, who: ['restorer'] },
-  { name: '½-13 UNC', major: 12.7, tpi: 13, who: ['neighbour', 'makerspace'] },
+  { name: '½-13 UNC', major: 12.7, tpi: 13, who: ['neighbour', 'makerspace', 'boatyard'] },
   { name: '½-20 UNF', major: 12.7, tpi: 20, who: ['bikeshop', 'restorer'] },
   { name: '5/8-11 UNC', major: 15.875, tpi: 11, who: ['makerspace'] },
-  { name: 'M6 × 1', major: 6, pitch: 1, who: ['makerspace', 'bikeshop'] },
-  { name: 'M8 × 1.25', major: 8, pitch: 1.25, who: ['makerspace', 'bikeshop', 'restorer'] },
+  { name: 'M6 × 1', major: 6, pitch: 1, who: ['makerspace', 'bikeshop', 'modelclub'] },
+  { name: 'M8 × 1.25', major: 8, pitch: 1.25, who: ['makerspace', 'bikeshop', 'restorer', 'boatyard'] },
   { name: 'M10 × 1.25', major: 10, pitch: 1.25, who: ['bikeshop', 'restorer'] },
-  { name: 'M10 × 1.5', major: 10, pitch: 1.5, who: ['makerspace', 'restorer'] },
+  { name: 'M10 × 1.5', major: 10, pitch: 1.5, who: ['makerspace', 'restorer', 'boatyard'] },
   { name: 'M12 × 1.75', major: 12, pitch: 1.75, who: ['makerspace'] },
 ];
 
@@ -68,6 +73,9 @@ interface Draft {
   same?: [Feature, Feature][];
 }
 
+/** The customer's own materials, where they have them (stainless and bronze at the boatyard, brass for clocks). */
+const matFor = (rng: RngState, c: CustomerId, dflt: string[]) => pick(rng, WANTS[c].mats ?? dflt);
+
 const barFor = (rng: RngState, mat: string, minDia: number, minLen = 0) => {
   const ok = (BARS[mat] ?? []).filter(([d, l]) => d >= minDia && l >= minLen);
   return ok.length ? pick(rng, ok) : null;
@@ -77,7 +85,7 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
   const who = customer;
   switch (arch) {
     case 'pin': {
-      const mat = pick(rng, ['steel-1018', 'steel-1018', 'steel-12l14', 'al-6061', 'brass-360']);
+      const mat = matFor(rng, customer, ['steel-1018', 'steel-1018', 'steel-12l14', 'al-6061', 'brass-360']);
       const bar = barFor(rng, mat, 8); if (!bar) return null;
       const od = r05(uniform(rng, 6, bar[0] - 1.5));
       const L = Math.round(uniform(rng, 15, Math.min(who === 'makerspace' ? 110 : 70, bar[1] - 40)));
@@ -109,7 +117,7 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
       };
     }
     case 'spacers': {
-      const mat = pick(rng, ['al-6061', 'al-6061', 'steel-1018', 'brass-360']);
+      const mat = matFor(rng, customer, ['al-6061', 'al-6061', 'steel-1018', 'brass-360']);
       const bar = barFor(rng, mat, 20); if (!bar) return null;
       const drilled = next(rng) < 0.5;
       const od = r05(uniform(rng, drilled ? 13 : 16, bar[0] - 1));
@@ -132,7 +140,7 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
       };
     }
     case 'bushing': {
-      const mat = customer === 'restorer' ? 'bronze-932' : pick(rng, ['bronze-932', 'brass-360']);
+      const mat = customer === 'restorer' ? 'bronze-932' : matFor(rng, customer, ['bronze-932', 'brass-360']);
       const bar = barFor(rng, mat, 20); if (!bar) return null;
       const od = r05(uniform(rng, 15, bar[0] - 1.5));
       const bore = r05(uniform(rng, 10, Math.max(10, od - 5)));
@@ -175,14 +183,15 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
     case 'stud': {
       const opts = THREADS.filter((t) => t.who.includes(customer));
       const t = pick(rng, opts);
-      const bar = barFor(rng, 'steel-1018', t.major + 0.01, 100); if (!bar) return null;
+      const sm = matFor(rng, customer, ['steel-1018']);
+      const bar = barFor(rng, sm, t.major + 0.01, 100); if (!bar) return null;
       const long = customer === 'makerspace' && !!t.pitch && next(rng) < 0.4;
       const threadLen = long ? Math.round(uniform(rng, 60, 100) / 10) * 10 : Math.round(uniform(rng, 12, 30));
       const L = long ? threadLen + 30 : threadLen + Math.round(uniform(rng, 10, 25));
       const stud: StudSpec = studSpec({ major: t.major, tpi: t.tpi, pitch: t.pitch, threadLen, length: L });
       const f: Feature = { kind: 'thread', label: 'Thread', spec: 'custom', stud, name: t.name, ...(long ? { lead: { over: 100, max: 0.03 } } : {}) };
       return {
-        arch, customer, materialId: 'steel-1018', qty: 1, units: t.tpi ? 'imperial' : 'metric',
+        arch, customer, materialId: sm, qty: 1, units: t.tpi ? 'imperial' : 'metric',
         features: [f, { kind: 'length', label: 'Length', nominal: L, plus: 0.3, minus: 0.3 }],
         key: long ? [{ f, style: 'sym' }] : [], refHours: long ? 3 : 1.4, extra: t.pitch ? 0.3 : 0.15,
         title: long ? `Lead screw ${t.name}` : `Stud ${t.name} × ${L}`,
@@ -237,7 +246,8 @@ function setBand(f: Feature, band: number, style: 'sym' | 'shaft' | 'hole') {
 }
 
 function pitch(rng: RngState, g: GameState, d: Draft, tier: Tier) {
-  const [lo, hi] = WANTS[d.customer].band;
+  const fussy = customerOf(g, d.customer).fussy;
+  const [lo, hi] = WANTS[d.customer].band.map((b) => b * fussy);
   for (const { f, style } of d.key) {
     const { now, best } = holdNowAndBest(g, d, f);
     if (!isFinite(best)) continue;
@@ -250,7 +260,7 @@ function pitch(rng: RngState, g: GameState, d: Draft, tier: Tier) {
   for (const [a, b] of d.same ?? []) if ('plus' in a && 'plus' in b) { a.plus = b.plus; a.minus = b.minus; }
 }
 
-function payFor(d: Draft, r: JobReach) {
+function payFor(g: GameState, d: Draft, r: JobReach) {
   const m = material(d.materialId);
   const matCost = 6 * m.priceIndexPerKg * 0.1 * d.qty;
   // how hard the tightest key is, against a 0.1 band
@@ -260,13 +270,21 @@ function payFor(d: Draft, r: JobReach) {
     diff = Math.max(diff, Math.min(2.6, (0.1 / Math.max(band, 0.005)) ** 0.4));
   }
   const reachBonus = r.status === 'ok' ? 1 : r.status === 'stretch' ? 1.15 : 1.3;
-  const raw = (d.refHours * SHOP_RATE + matCost * 1.3) * diff * (1 + d.extra) * reachBonus * WANTS[d.customer].pay;
+  const raw = (d.refHours * SHOP_RATE + matCost * 1.3) * diff * (1 + d.extra) * reachBonus * WANTS[d.customer].pay * customerOf(g, d.customer).pay;
   return Math.max(15, Math.round(raw / 5) * 5);
 }
 
-/** Customers who'll call this shop yet: the restorer once the story's introduced him. */
+/** Customers who'll call this shop yet: the restorer once the story's introduced him, the guest once they've been in touch. */
 const customersFor = (g: GameState): CustomerId[] =>
-  (['neighbour', 'bikeshop', 'makerspace', 'restorer'] as CustomerId[]).filter((c) => c !== 'restorer' || g.jobs.some((j) => j.customer === 'restorer'));
+  knownCustomers(g).filter((c) => c !== 'restorer' || g.jobs.some((j) => j.customer === 'restorer'));
+
+/** A pick weighted by w. */
+function weighted<T>(rng: RngState, items: T[], w: (t: T) => number): T {
+  const total = items.reduce((a, t) => a + w(t), 0);
+  let x = next(rng) * total;
+  for (const t of items) { x -= w(t); if (x <= 0) return t; }
+  return items[items.length - 1];
+}
 
 /**
  * One job for the board. `want` forces a tier (the board keeps one in reach); otherwise 60 % in reach,
@@ -276,10 +294,13 @@ export function generateJob(g: GameState, rng: RngState, day: number, want?: Tie
   const roll = next(rng);
   const tier: Tier = want ?? (roll < 0.6 ? 'easy' : roll < 0.88 ? 'past' : 'far');
   for (let attempt = 0; attempt < 40; attempt++) {
-    const customer = pick(rng, customersFor(g));
-    const arch = pick(rng, WANTS[customer].arch);
+    const customer = weighted(rng, customersFor(g), (c) => customerOf(g, c).calls);
+    const likes = customerOf(g, customer).likes;
+    const arch = weighted(rng, WANTS[customer].arch, (a) => likes[a] ?? 1);
     const d = draft(rng, g, customer, arch);
     if (!d) continue;
+    const said = guestBrief(rng, d);
+    if (said) d.brief = said;
     pitch(rng, g, d, tier);
     const r = jobReach(g, d);
     if (r.ever === 'no') continue;
@@ -287,20 +308,56 @@ export function generateJob(g: GameState, rng: RngState, day: number, want?: Tie
       : tier === 'past' ? r.status === 'stretch' || (r.status === 'no' && !!r.ways[0] && r.ways[0].status !== 'no' && r.ways[0].steps.length === 1)
         : r.status === 'no';
     if (!fits && attempt < 36) continue;
-    return finish(rng, d, r, day, tier);
+    return finish(rng, g, d, r, day, tier);
   }
   const d = draft(rng, g, 'neighbour', 'pin')!;
   pitch(rng, g, d, 'easy');
-  return finish(rng, d, jobReach(g, d), day, 'easy');
+  return finish(rng, g, d, jobReach(g, d), day, 'easy');
 }
 
-function finish(rng: RngState, d: Draft, r: JobReach, day: number, tier: Tier): Job {
+function finish(rng: RngState, g: GameState, d: Draft, r: JobReach, day: number, tier: Tier): Job {
   const id = `gen-${Math.floor(next(rng) * 2 ** 32).toString(36)}`;
   const hard = r.status === 'no' ? 2 : r.status === 'stretch' ? 1 : 0;
   return {
     id, customer: d.customer, title: d.title, brief: d.brief, kind: 'lathe', qty: d.qty, materialId: d.materialId, units: d.units,
-    features: d.features, pay: payFor(d, r), refHours: Math.round(d.refHours * 10) / 10,
+    features: d.features, pay: payFor(g, d, r), refHours: Math.round(d.refHours * 10) / 10,
     offeredDay: day, deadlineDay: day + 3 + d.qty + [0, 3, 9][hard], expiresDay: day + [3, 6, 10][hard],
     status: 'offered', gen: { arch: d.arch, tier },
   };
+}
+
+/* ---------------- the guests' own words ---------------- */
+
+const dims = (d: Draft) => {
+  const od = d.features.find((f) => f.kind === 'od') as { nominal: number } | undefined;
+  const id = d.features.find((f) => f.kind === 'id') as { nominal: number } | undefined;
+  const L = d.features.find((f) => f.kind === 'length')!.nominal;
+  return { od: od ? fmtD(od.nominal) : '', id: id ? fmtD(id.nominal) : '', L };
+};
+
+/** A guest customer's brief for the job, in their voice (null: keep the drafted one). */
+function guestBrief(rng: RngState, d: Draft): string | null {
+  const { od, id, L } = dims(d);
+  const thr = d.features.find((f) => f.kind === 'thread') as { name?: string } | undefined;
+  switch (d.customer) {
+    case 'boatyard':
+      if (d.arch === 'pin') return `A clevis pin for ${pick(rng, ['a rudder fitting', 'the forestay', 'a davit hinge'])}: Ø${od}, ${L} long, in ${PLAIN[d.materialId].toLowerCase()} — anything else rusts in a month. Needed for a boat going back in the water.`;
+      if (d.arch === 'bushing') return `A bush for ${pick(rng, ['a rudder stock', 'the tiller pivot', 'a sheave'])}: Ø${od} outside, Ø${id} bore, ${L} long. It presses into the casting.`;
+      if (d.arch === 'stud') return `A ${thr?.name} stud for ${pick(rng, ['a cleat', 'the stern gland', 'an engine mount'])}, ${L} long, in ${PLAIN[d.materialId].toLowerCase()}. The nut’s in the bag with the drawing.`;
+      if (d.arch === 'spacers') return `${d.qty} spacers for ${pick(rng, ['the guardrail stanchions', 'a winch base', 'the pulpit'])}: Ø${od}, Ø${id} hole, ${L} long.`;
+      return null;
+    case 'clockmaker':
+      if (d.arch === 'bushing') return `A brass bush for ${pick(rng, ['a longcase movement', 'a carriage clock’s great wheel', 'a fusee arbor'])}: Ø${od} into the plate, Ø${id} for the pivot, ${L} thick. A hundredth too big and it falls out; too small and the plate cracks.`;
+      if (d.arch === 'pin') return `A brass ${pick(rng, ['pillar', 'arbor blank', 'hand collet'])} for ${pick(rng, ['a bracket clock', 'a regulator', 'a French movement'])}: Ø${od}, ${L} long. It has to look as nice as it fits.`;
+      if (d.arch === 'spacers') return `${d.qty} brass collets for a movement we’re restoring: Ø${od}, Ø${id} through, ${L} long, all the same.`;
+      return null;
+    case 'modelclub':
+      if (d.arch === 'shaft') return `A ${pick(rng, ['crank axle', 'valve-gear shaft', 'tender axle'])} for a 5-inch-gauge ${pick(rng, ['GWR pannier', 'Simplex', 'LBSC Tich'])}. ${L} long; the journals run in bronze axleboxes and have to be true to each other.`;
+      if (d.arch === 'eccentric') return `An eccentric for the valve gear on a ${pick(rng, ['Rob Roy', 'Juliet', 'Butch'])}. ${L} long, Ø${id ? id : '10'} for the axle, and the throw is what sets the valve travel — get that right and she’ll run.`;
+      if (d.arch === 'stud') return `${pick(rng, ['Cylinder', 'Smokebox', 'Steam-chest'])} studs, ${thr?.name}, ${L} long. Here’s a nut. Just one for now; if it fits, we’ll want a dozen.`;
+      if (d.arch === 'axle') return `A tender axle for a 3½-inch-gauge loco: Ø${od} and ${L} long, parallel or the wheels wobble.`;
+      if (d.arch === 'block') return `A cylinder mounting block: square steel with a spigot. The spigot has to sit on the middle of the square or the cylinder points the wrong way.`;
+      return null;
+    default: return null;
+  }
 }

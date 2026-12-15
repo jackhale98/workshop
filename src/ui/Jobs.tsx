@@ -3,6 +3,7 @@ import { act, setUI, toast, useGame } from '../app/store';
 import * as G from '../game/state';
 import { CUSTOMERS, type DeliveryResult, type Job } from '../game/jobs';
 import { Drawing } from './Drawing';
+import { clientTraits, customerOf, knownCustomers } from '../game/variant';
 import { jobReach, REACH_WORDS, type FeatureReach, type JobReach, type Reach, type Where } from '../game/reach';
 
 const REACH_CLASS: Record<Reach, string> = { ok: 'good', stretch: 'warn', no: 'bad' };
@@ -40,9 +41,13 @@ export function Jobs() {
         </div>
       ))}
       <div className="panel"><header><h2>Customers</h2></header><div className="body">
-        {Object.entries(CUSTOMERS).map(([id, c]) => (
-          <div key={id} className="list-item"><div className="grow">{c.name}<div className="small muted">cares about: {c.priorities.join(', ')}</div></div><span className="mono">{g.rel[id as keyof typeof g.rel] >= 0 ? '+' : ''}{g.rel[id as keyof typeof g.rel]}</span></div>
-        ))}
+        {knownCustomers(g).map((id) => {
+          const c = customerOf(g, id), rel = g.rel[id] ?? 0;
+          const traits = g.clients ? clientTraits(c) : [];
+          return (
+            <div key={id} className="list-item"><div className="grow">{c.name}<div className="small muted">cares about: {c.priorities.join(', ')}{traits.length ? ` · ${traits.join(', ')}` : ''}</div></div><span className="mono">{rel >= 0 ? '+' : ''}{rel}</span></div>
+          );
+        })}
       </div></div>
     </div>
   );
@@ -52,7 +57,7 @@ export function JobModal({ jobId }: { jobId: string }) {
   const g = useGame();
   const j = g.jobs.find((x) => x.id === jobId);
   if (!j) return null;
-  const c = CUSTOMERS[j.customer];
+  const c = customerOf(g, j.customer);
   return (
     <div className="stack">
       <div className="label">{c.name} · priorities: {c.priorities.join(', ')}</div>

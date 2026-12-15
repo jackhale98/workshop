@@ -34,11 +34,14 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
-## 0v. Every career its own shop
+## 0v. Every career its own shop (lathe, market, customers)
 
 - **Run variant** (`game/variant.ts`), rolled from the career's seed: each worn part of the Southfield (cross-slide nut, gib, headstock taper, three-jaw scroll, tailstock offset, spindle bearings, spindle stiffness) is placed between kindest and worst; one part is rolled near its worst and one near its kindest. Bands keep every restoration worth doing (backlash > 0.2, tailstock > 0.06 off, bearings > 0.03). The previous owner leaves a note about the worst of it, in words, not numbers.
 - **Market:** item prices ±20 % per run, bar ×0.85–1.2, and one item going cheap this month (a note on the market board). `itemPrice` / `stockPrice`; the job board's Ways up show this run's prices.
 - **Seeds:** a new career rolls a new seed; Paperwork → Career shows it and starts a career from one you type, so a seed shared is the same shop. `newGame(seed)` with a fixed seed and no `varied` is the classic machine (tests, fixtures); older saves keep their machine and catalogue prices.
+- **Customers per run** (`rollClients`): each regular keeps their core priority (neighbour and bike shop: cost; restorer: precision; makerspace: speed) and rolls a second, plus pay ×0.85–1.2, fussiness (their tolerance range ×0.75–1.35), how often they call, and a liking for each job shape. The Jobs screen lists them in plain words ("pays well, fussy, rarely calls"). Priorities now bite at delivery: a customer in a hurry takes twice the late penalty and is pleased by early.
+- **A guest customer** turns up between days 6 and 12, one of three per run: Saltmarsh Boatyard (stainless and bronze, quick), Pendle & Daughter clocks (small brass, tight, pay well), Ashby Model Engineers (crank axles, eccentrics, studs for live steam). Each has their own materials, threads and briefs.
+- Ways up now search pairs and threes of upgrades when nothing alone helps (a part where the calipers and the backlash are equally to blame).
 - Checked: the arc plays through to the 127 gear on five varied lathes (career test), and the browser suite runs on varied lathes.
 
 ## 0u. The job board: jobs from features, pitched against the shop

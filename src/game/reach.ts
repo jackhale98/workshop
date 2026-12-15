@@ -240,23 +240,19 @@ export function jobReach(g: GameState, job: Pick<Job, 'features' | 'qty'>): JobR
       if (better(score(w, job), s0)) { const r = ratioFor(w, job).ratio; ways.push({ steps: [u], ratio: r, status: statusOf(r) }); }
     }
     ways.sort((a, b) => a.ratio - b.ratio || (a.steps[0].price ?? 0) - (b.steps[0].price ?? 0));
-    // nothing alone gets there: the shortest run of upgrades that does, taking the best next one each time
+    // nothing alone gets there: the smallest set that does (pairs, then threes), in reach before a stretch
     if (!ways.length || ways[0].status === 'no') {
-      const w = cloneView(v), steps: Upgrade[] = [];
-      let cur = s0;
-      for (let k = 0; k < 4 && statusOf(ratioFor(w, job).ratio) !== 'ok'; k++) {
-        let pickU: Upgrade | null = null, pickS = cur;
-        for (const u of open) {
-          if (steps.includes(u)) continue;
-          const t = cloneView(w); u.apply(t);
-          const sc = score(t, job);
-          if (better(sc, pickS)) { pickU = u; pickS = sc; }
+      let found: WayUp | null = null;
+      const sets = (n: number, from = 0): Upgrade[][] => (n === 0 ? [[]] : open.slice(from).flatMap((u, i) => sets(n - 1, from + i + 1).map((rest) => [u, ...rest])));
+      for (let n = 2; n <= 3 && !found; n++) {
+        for (const steps of sets(n)) {
+          const w = cloneView(v); for (const u of steps) u.apply(w);
+          const r = ratioFor(w, job).ratio, st = statusOf(r);
+          if (st === 'no') continue;
+          if (!found || (st === 'ok' && found.status !== 'ok') || (st === found.status && r < found.ratio)) found = { steps, ratio: r, status: st };
         }
-        if (!pickU) break;
-        pickU.apply(w); steps.push(pickU); cur = pickS;
       }
-      const r = ratioFor(w, job).ratio;
-      if (steps.length > 1 && statusOf(r) !== 'no') ways.unshift({ steps, ratio: r, status: statusOf(r) });
+      if (found) ways.unshift(found);
     }
   }
   const all = cloneView(v); for (const u of open) u.apply(all);

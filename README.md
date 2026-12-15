@@ -35,7 +35,7 @@ npm run e2e            # browser playthroughs on the build (phone + desktop); PW
 10. **Threads for customers, then metric:** the bike shop's ½-20 stud (tried in their nut). Then the finale: metric threads need a 127-tooth gear the lathe doesn't have — make a dividing plate off the leadscrew dial, a blank, a fly cutter, and cut the teeth on a vertical slide (or the quicker 47/37 pair, a hair long). The last jobs: an M10 stud and an M12 feed screw whose lead has to be right.
 11. **Your own tooling sets the machine's numbers:** stops and a mandrel made to a drawing are measured, and what you made is what the lathe repeats to.
 12. **An open job board:** customers send jobs made from features, some past what your shop can hold. Each one says whether you can do it and what would change that — a restoration, an instrument, a chuck, tooling or a gear.
-13. **Every career its own shop:** the inherited lathe is worn differently each run, and the market charges its own prices. Share the seed (Paperwork → Career) and a friend gets the same shop.
+13. **Every career its own shop:** the inherited lathe is worn differently each run, the market charges its own prices, the regulars want different things, and a different new customer turns up partway through — a boatyard, a clockmaker or the model engineers. Share the seed (Paperwork → Career) and a friend gets the same shop.
 
 ## Layout
 

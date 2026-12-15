@@ -14,7 +14,11 @@ import { buildSolid, contoursAt } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
 import { material } from '../content/materials';
 
-export type CustomerId = 'neighbour' | 'bikeshop' | 'restorer' | 'makerspace';
+export type CustomerId = 'neighbour' | 'bikeshop' | 'restorer' | 'makerspace' | GuestId;
+/** Customers who turn up partway through a run — one per career, which one varies (game/variant). */
+export type GuestId = 'boatyard' | 'clockmaker' | 'modelclub';
+export const REGULARS = ['neighbour', 'bikeshop', 'restorer', 'makerspace'] as const;
+export const GUESTS: GuestId[] = ['boatyard', 'clockmaker', 'modelclub'];
 export type Priority = 'speed' | 'cost' | 'finish' | 'precision';
 
 export const CUSTOMERS: Record<CustomerId, { name: string; who: string; priorities: Priority[] }> = {
@@ -22,6 +26,9 @@ export const CUSTOMERS: Record<CustomerId, { name: string; who: string; prioriti
   bikeshop: { name: 'Spoke & Chain bikes', who: 'The bike shop', priorities: ['cost', 'precision'] },
   restorer: { name: 'H. Lindqvist Restorations', who: 'The motorcycle restorer', priorities: ['precision', 'finish'] },
   makerspace: { name: 'Millbrook Makerspace', who: 'The makerspace', priorities: ['speed'] },
+  boatyard: { name: 'Saltmarsh Boatyard', who: 'The boatyard', priorities: ['speed', 'cost'] },
+  clockmaker: { name: 'Pendle & Daughter, clocks', who: 'The clockmaker', priorities: ['precision', 'finish'] },
+  modelclub: { name: 'Ashby Model Engineers', who: 'The model engineers', priorities: ['precision'] },
 };
 
 export type Feature =
@@ -231,10 +238,15 @@ export function settle(job: Job, reports: PartReport[], day: number, priorities:
   } else if (priorities.includes('finish') && reports.every((r) => r.checks.every((c) => c.ok))) {
     payPct = 1.1; rel = 6; outcome = 'In spec — customer pleased with the finish (bonus)';
   }
+  const hurry = priorities.includes('speed');
   if (lateDays > 0 && payPct > 0) {
-    payPct = Math.max(0.5, payPct - 0.1 * lateDays);
-    rel -= 2 * lateDays;
+    // a customer in a hurry minds lateness twice as much
+    payPct = Math.max(0.5, payPct - (hurry ? 0.2 : 0.1) * lateDays);
+    rel -= (hurry ? 4 : 2) * lateDays;
     notes.push(`${lateDays} day(s) late.`);
+  } else if (hurry && payPct >= 1 && job.deadlineDay - day >= 2) {
+    rel += 2;
+    notes.push('Early — they were glad of it.');
   }
   let batch: BatchSummary | undefined;
   const lf = job.features.find((f) => f.kind === 'length');

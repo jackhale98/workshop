@@ -17,7 +17,7 @@ import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, type CustomerId, type Job, type PartReport } from './jobs';
 import { generateJob } from './jobgen';
-import { rollVariant } from './variant';
+import { customerOf, GUEST_INTROS, rollClients, rollVariant, type ClientProfile, type GuestPlan } from './variant';
 import { jobReach } from './reach';
 import {
   carryOnPlate, checkBlank, checkRing, depthNow, drillHole as drillPlateAt, finishGear, gearSize, meshTest, newGearProject, ROUTES, roughCutter,
@@ -93,6 +93,9 @@ export interface GameState {
   metal?: number;
   /** this run's lathe: the worst part and the kindest, as rolled */
   variant?: { worst: string; kindest: string };
+  /** this run's customers (game/variant): priorities, pay, fussiness, how often they call; and the guest who turns up */
+  clients?: Record<CustomerId, ClientProfile>;
+  guest?: GuestPlan;
   rng: RngState;
   stats: { scrap: number; jobsDone: number; earned: number };
 }
@@ -118,13 +121,14 @@ export function newGame(seed?: string, opts: { varied?: boolean } = {}): GameSta
     instruments: ['rule', 'calipers'],
     hasTap: false, hasOil: true,
     lathe: { owned: true, seized: true, sim: initLathe(seed, v?.cond), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
-    jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0 },
+    jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0, boatyard: 0, clockmaker: 0, modelclub: 0 },
     tooling: newTooling(),
     flags: { tutStep: 0 }, binderSeen: [], notes: [], listings: [], readings: [], log: [],
     capability: { bestTol: 0.2, delivered: 0, latheParts: 0 },
     rng: makeRng(seed),
     stats: { scrap: 0, jobsDone: 0, earned: 0 },
     ...(v ? { prices: v.prices, metal: v.metal, variant: { worst: v.worst, kindest: v.kindest } } : {}),
+    ...(varied ? rollClients(seed) : {}),
   };
   note(g, 'The previous owner', 'Welcome note in the binder. Read it when you have a minute.', 'welcome');
   for (const [from, text] of v?.notes ?? []) note(g, from, text);
@@ -193,6 +197,13 @@ export function endDay(g: GameState) {
   if (g.lathe.sim?.wp) g.lathe.sim = apply(g.lathe.sim, { kind: 'wait', seconds: 12 * 3600 }).state;
   // expire stale offers
   for (const j of g.jobs) if (j.status === 'offered' && !j.key && g.day > (j.expiresDay ?? j.offeredDay + 3)) j.status = 'declined';
+  // this run's guest customer gets in touch
+  if (g.guest && !g.flags.guestMet && g.day >= g.guest.arrives && g.lathe.owned && !g.lathe.seized) {
+    g.flags.guestMet = true;
+    g.rel[g.guest.id] ??= 0;
+    note(g, CUSTOMERS[g.guest.id].name, GUEST_INTROS[g.guest.id]);
+    log(g, `${CUSTOMERS[g.guest.id].name} got in touch: a new customer.`);
+  }
   // new work once the lathe runs (ECONOMY §5.3): jobs made from features, pitched against what the shop can hold
   if (g.lathe.owned && !g.lathe.seized) fillBoard(g);
   storyCheck(g);
@@ -283,19 +294,19 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
   if (itemIds.length < j.qty) return `They need ${j.qty}.`;
   const ps = itemIds.map((i) => g.parts.find((p) => p.id === i)!).filter(Boolean);
   const reports: PartReport[] = ps.map((p) => inspectLathePart(p.wp, j));
-  const res = settle(j, reports, g.day, CUSTOMERS[j.customer].priorities);
+  const res = settle(j, reports, g.day, customerOf(g, j.customer).priorities);
   j.result = res;
   spend(g, 15);
   if (res.payPct === 0) {
     log(g, `${CUSTOMERS[j.customer].who} rejected the delivery: ${j.title}.`);
-    g.rel[j.customer] += res.relDelta;
+    g.rel[j.customer] = (g.rel[j.customer] ?? 0) + res.relDelta;
     return null; // parts come back for rework
   }
   j.status = 'delivered';
   g.cash += res.paid;
   g.stats.earned += res.paid;
   g.stats.jobsDone += 1;
-  g.rel[j.customer] = Math.max(-100, Math.min(100, g.rel[j.customer] + res.relDelta));
+  g.rel[j.customer] = Math.max(-100, Math.min(100, (g.rel[j.customer] ?? 0) + res.relDelta));
   {
     g.parts = g.parts.filter((p) => !itemIds.includes(p.id));
     g.capability.latheParts += itemIds.length;
