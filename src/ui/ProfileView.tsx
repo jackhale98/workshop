@@ -176,6 +176,12 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
         const r = sim.tail.drill.dia / 2, tip = sim.tail.tip;
         return <path d={`M${X(tip)},${Y(0)} L${X(tip + r * 0.6)},${Y(r)} L${X(tip + 80)},${Y(r)} L${X(tip + 80)},${Y(-r)} L${X(tip + r * 0.6)},${Y(-r)} Z`} fill="#4a4d52" fillOpacity=".7" stroke="#1b1d21" />;
       })()}
+      {sim.tail.centre && sim.tail.tip < z1 + 5 && (() => {
+        // live centre: the 60° point, then the bearing housing
+        const tip = sim.tail.tip, rp = 6, lp = rp / Math.tan(Math.PI / 6), rh = 17, zh = tip + 14;
+        return <path d={`M${X(tip)},${Y(0)} L${X(tip + lp)},${Y(rp)} L${X(zh)},${Y(rp)} L${X(zh)},${Y(rh)} L${X(zh + 60)},${Y(rh)} L${X(zh + 60)},${Y(-rh)} L${X(zh)},${Y(-rh)} L${X(zh)},${Y(-rp)} L${X(tip + lp)},${Y(-rp)} Z`}
+          fill={sim.tail.centre.seated ? '#1f4e79' : '#4a4d52'} fillOpacity=".55" stroke="#1b1d21" />;
+      })()}
       {sim.spindleOn && <text x={8} y={H - 10} fontSize="12" fontFamily="var(--mono)">⟳ {sim.rpm} rpm</text>}
       <text x={W - 8} y={H - 10} fontSize="11" textAnchor="end" fill="#4a4d52">{zoom === 'tool' ? 'ZOOM ON TOOL' : 'TAP THE PART TO PICK A MEASURING POSITION'}</text>
     </svg>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { envelope, exportBlob, importFile, migrate } from '../src/persistence/save';
+import * as G from '../src/game/state';
 import { newGame, SAVE_VERSION } from '../src/game/state';
 
 describe('persistence contract', () => {
@@ -22,7 +23,7 @@ describe('persistence contract', () => {
     g.lathe.sim = { x: {}, wear: {} };
     const env = migrate({ saveVersion: 1, contentVersions: { core: 1 }, savedAt: '', game: g });
     expect(env.saveVersion).toBe(SAVE_VERSION);
-    expect((env.game.lathe.sim as any).tail).toEqual({ drill: null, tip: 200 });
+    expect((env.game.lathe.sim as any).tail).toEqual({ drill: null, tip: 200, centre: null });
     expect((env.game.lathe.sim as any).stopZ).toBeNull();
   });
   it('v4 saves gain threading: gears, half-nut, top-slide swing, the 60° tool and the ½ in bar', () => {
@@ -38,6 +39,22 @@ describe('persistence contract', () => {
     expect(env.game.tools).toContain('hss-thread60');
     expect(env.game.stock.some((s) => s.dia === 12.7)).toBe(true);
     expect(env.game.lathe.tailLocked).toBe(false);
+  });
+  it('v6 saves gain the tailstock: a zero tailstock contribution on every surface, its offset, whether it locks', () => {
+    const g: any = newGame('v6');
+    G.freeLathe(g);
+    G.chuckStock(g, 'stk-steel-2', 40);
+    const wp = g.lathe.sim.wp;
+    for (const surf of [wp.outer, wp.inner]) delete surf.contrib.tailstock;
+    delete g.lathe.sim.cond.tailOff; delete g.lathe.sim.cond.tailLocks; delete g.lathe.sim.tail.centre;
+    g.lathe.tailLocked = true;
+    const env = migrate({ saveVersion: 6, contentVersions: { core: 1 }, savedAt: '', game: g });
+    const sim = env.game.lathe.sim!;
+    expect(sim.wp!.outer.contrib.tailstock).toHaveLength(sim.wp!.outer.contrib.backlash.length);
+    expect(sim.wp!.outer.contrib.tailstock.every((v) => v === 0)).toBe(true);
+    expect(sim.cond.tailOff).toBeCloseTo(0.11);
+    expect(sim.cond.tailLocks).toBe(true);
+    expect(sim.tail.centre).toBeNull();
   });
   it('rejects files that are not saves', async () => {
     await expect(importFile(new Blob(['{"hello":1}']))).rejects.toThrow();

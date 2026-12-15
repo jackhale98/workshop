@@ -51,7 +51,34 @@ const migrations: Record<number, (g: any) => any> = {
     g.hasFourJaw ??= false;
     return g;
   },
+  // v6 → v7: the tailstock centre — its offset is a new error source on every surface; the sim learns
+  // whether the tailstock locks (R3) and where its centre sits
+  6: (g) => {
+    addContribSource(g, 'tailstock');
+    const sim = g.lathe?.sim;
+    if (sim) {
+      if (sim.cond) { sim.cond.tailOff ??= 0.11; sim.cond.tailLocks ??= !!g.lathe.tailLocked; }
+      if (sim.tail) sim.tail.centre ??= null;
+    }
+    if (g.lathe) { g.lathe.tailSetovers ??= 0; g.lathe.tailAligned ??= false;
+    }
+    return g;
+  },
 };
+
+/** Every saved surface (in the sim, the parts tray, stock offcuts, four-jaw bases) gets a zero array for a new error source. */
+function addContribSource(root: unknown, key: string) {
+  const seen = new Set<unknown>();
+  const walk = (o: any) => {
+    if (!o || typeof o !== 'object' || seen.has(o)) return;
+    seen.add(o);
+    if (o.contrib && typeof o.contrib === 'object' && Array.isArray(o.contrib.backlash) && !o.contrib[key]) {
+      o.contrib[key] = new Array(o.contrib.backlash.length).fill(0);
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(root);
+}
 
 export function migrate(env: SaveEnvelope): SaveEnvelope {
   let g = env.game as any;

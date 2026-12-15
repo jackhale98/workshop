@@ -5,11 +5,11 @@
  */
 import { INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
-import { makeRng, split, type RngState } from '../core/rng';
+import { makeRng, normal, split, type RngState } from '../core/rng';
 import { apply, initLathe, placeFour, settingFor, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
 import { evaluateNut, tryNut, type NutFit, type StudFit } from '../sim/fit';
-import { maxOD } from '../sim/lathe';
+import { maxOD, MAX_OUT_SUPPORTED } from '../sim/lathe';
 import { cloneWp, makeRoundStock, type Workpiece } from '../sim/workpiece';
 import { lathePose, squareSection, translation, type PartGeom } from '../geom/history';
 import { buildSolid, contoursAt, ownAxisMap, raysFromSolid } from '../geom/solid';
@@ -17,7 +17,7 @@ import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -54,6 +54,9 @@ export interface GameState {
     spindleSeconds: number; nutFit: NutFit | null;
     /** R3: a new tailstock clamp stud holds the tailstock where you lock it */
     tailLocked?: boolean;
+    /** R4: times the tailstock's been set over and locked; and whether it's now on the spindle axis (to ~0.02 mm) */
+    tailSetovers?: number;
+    tailAligned?: boolean;
   };
   jobs: Job[];
   rel: Record<CustomerId, number>;
@@ -179,6 +182,7 @@ export function priceOfStock(materialId: string, dia: number, length: number, sh
 export const STOCK_CATALOG = [
   { materialId: 'steel-1018', dia: 25.4, length: 150 },
   { materialId: 'steel-1018', dia: 12.7, length: 150 },
+  { materialId: 'steel-1018', dia: 15.875, length: 250 },
   { materialId: 'steel-12l14', dia: 25.4, length: 150 },
   { materialId: 'al-6061', dia: 25.4, length: 150 },
   { materialId: 'al-6061', dia: 12.7, length: 150 },
@@ -219,6 +223,11 @@ function storyCheck(g: GameState) {
   if (g.hasFourJaw && !g.jobs.some((j) => j.key === 'block')) {
     g.jobs.push(keyJob('block', g.day));
     note(g, 'Millbrook Makerspace', 'Heard you’ve got a four-jaw now. We need a round spigot on the end of a square block — no three-jaw will hold that.');
+  }
+  if (g.lathe.tailLocked && (done('eccentric') || done('block')) && !g.jobs.some((j) => j.key === 'axle')) {
+    g.jobs.push(keyJob('axle', g.day));
+    note(g, 'Millbrook Makerspace', 'Another one for the big printer: a long, thin axle. 150 mm of 12 mm shaft that has to be the same size end to end.');
+    note(g, 'Margin note, binder p.34', 'Long and thin: hold the end with the tailstock centre, or it springs away and comes out fat in the middle of nowhere. And if you hold it with the centre, the tailstock had better be on the spindle’s axis — this one isn’t.', 'tailstock');
   }
   if (g.capability.bestTol <= 0.05 && g.capability.latheParts > 0 && !g.jobs.some((j) => j.key === 'bushing')) {
     g.jobs.push(keyJob('bushing', g.day));
@@ -342,6 +351,34 @@ export function adjustGib(g: GameState) {
   spend(g, 35);
   log(g, 'Adjusted the cross-slide gib: the slide moves smoothly with a little drag now. (Restoration R2)');
   flagBinder(g, 'gibs');
+}
+
+/** What the witness lines on the tailstock base show: only a big set-over is visible this way. */
+export function tailWitness(off: number): string {
+  if (Math.abs(off) < 0.25) return 'The witness lines on the base look level.';
+  return `The witness lines are about ${Math.abs(off).toFixed(1)} mm apart (set ${off > 0 ? 'towards you' : 'away from you'}).`;
+}
+
+/**
+ * R4: loosen the tailstock, turn the set-over screws `movedMm` (+ = towards the operator), lock it again.
+ * The screws don't move it quite as much as they say, and locking nudges it a little. [BAL]
+ */
+export function setOverTailstock(g: GameState, movedMm: number): string | null {
+  const sim = g.lathe.sim; if (!sim) return 'No lathe.';
+  if (g.lathe.seized) return 'Free the lathe first.';
+  if (!g.lathe.tailLocked) return 'Fit the clamp stud first (R3): without it the tailstock won’t hold any setting.';
+  if (sim.tail.centre?.seated) return 'Back the centre off before you loosen the tailstock.';
+  const n = (g.lathe.tailSetovers ?? 0) + 1;
+  const r = split(g.rng, `setover:${n}`);
+  sim.cond.tailOff += movedMm * (1 + normal(r, 0, 0.05)) + normal(split(r, 'lock'), 0, 0.004);
+  g.lathe.tailSetovers = n;
+  spend(g, 8);
+  log(g, `Set the tailstock over ${Math.abs(movedMm).toFixed(2)} mm ${movedMm >= 0 ? 'towards you' : 'away from you'} and locked it.`);
+  if (!g.lathe.tailAligned && Math.abs(sim.cond.tailOff) < 0.02) {
+    g.lathe.tailAligned = true;
+    log(g, 'The tailstock is on the spindle’s axis: long work between the chuck and the centre comes out parallel. (Restoration R4)');
+  }
+  return null;
 }
 
 export function makeCarriageStop(g: GameState): string | null {
@@ -688,7 +725,7 @@ export function drillOversize(g: GameState): number {
 /** Square bar as work: its radius map is the swept outside (half the diagonal); its true shape is its history's section. */
 function squareStock(s: StockItem, stickout: number, setup: number): Workpiece {
   // a sawn block is modelled whole, the part in the jaws included (like a part chucked for a second op)
-  const out = Math.min(stickout, s.length - 5, SOUTHFIELD_9.maxStickout);
+  const out = Math.min(stickout, s.length - 5, MAX_OUT_SUPPORTED);
   const wp = makeRoundStock({ id: s.id, materialId: s.materialId, dia: s.dia * Math.SQRT2, stickout: s.length, gripLength: 0, chuckE: 0, setup });
   wp.stockDia = s.dia;
   wp.jawZ = s.length - out;
@@ -731,6 +768,7 @@ export function installStud(g: GameState, partId: string): StudFit | string {
   spend(g, 15);
   if (!r.installable) return `Won’t do: ${[r.feel, ...r.notes].join(' ')}`;
   g.lathe.tailLocked = true;
+  if (g.lathe.sim) g.lathe.sim.cond.tailLocks = true;
   g.parts = g.parts.filter((x) => x.id !== partId);
   log(g, 'Fitted the new tailstock clamp stud. The tailstock locks solid now. (Restoration R3)');
   note(g, 'Margin note, binder p.33', 'Tailstock locks now. Your drilled holes will come out truer — it was creeping under the drill.', 'threading');

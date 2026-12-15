@@ -60,6 +60,7 @@ export function Ledger() {
                 <tr><td>Cross-slide nut</td><td>{g.lathe.nutInstalled ? 'New (shop-made)' : 'Worn'}</td><td className="mono">backlash {(g.lathe.sim!.x.b / 25.4).toFixed(4)} in</td></tr>
                 <tr><td>Cross-slide gib</td><td>{g.lathe.gibAdjusted ? 'Adjusted' : 'Loose'}</td><td className="mono">tool-side stiffness {(6 + 34 * g.lathe.sim!.cond.gib).toFixed(0)} kN/mm</td></tr>
                 <tr><td>Headstock alignment</td><td>Slightly out</td><td className="mono">{(g.lathe.sim!.cond.misalign * 1e3).toFixed(2)} mm/m taper (radial)</td></tr>
+                <tr><td>Tailstock</td><td>{g.lathe.tailLocked ? 'Clamp stud fitted' : 'Won’t lock'}</td><td className="mono">{g.lathe.tailAligned ? 'lined up by test cut' : g.lathe.tailSetovers ? `set over ${g.lathe.tailSetovers}×` : 'alignment unknown'}</td></tr>
                 <tr><td>Three-jaw chuck</td><td>Worn scroll</td><td className="mono">≈{g.lathe.sim!.cond.chuckTir.toFixed(2)} mm TIR on re-chucking</td></tr>
                 <tr><td>Motor &amp; belt</td><td>OK</td><td className="mono">{G.latheDef.motorW} W, η {G.latheDef.efficiency}</td></tr>
               </tbody>

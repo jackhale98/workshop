@@ -83,6 +83,7 @@ export const LatheDefSchema = z.object({
     headstockMisalignRad: z.number(),
     chuckTirMm: z.number(),
     spindleStiffness: z.number(),           // N/mm
+    tailstockOffsetMm: z.number(),          // set-over of the tailstock centre off the spindle axis, + towards the operator
   }),
 });
 export type LatheDef = z.infer<typeof LatheDefSchema>;

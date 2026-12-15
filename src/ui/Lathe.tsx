@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { act, getRoot, lathe, setUI, spindle, toast, useGame, useUI } from '../app/store';
 import * as G from '../game/state';
-import { diaByDial, feedMm, maxOD, tool, toolX, toolZ, xDialGrads, zReadout } from '../sim/lathe';
+import { centreHole, MAX_OUT_SUPPORTED, diaByDial, feedMm, maxOD, tool, toolX, toolZ, xDialGrads, zReadout } from '../sim/lathe';
 import { cuttingSpeed, spindleRpm, LUBE, type LubeMode } from '../sim/physics';
 import { DRILLS, INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
@@ -10,7 +10,7 @@ import { Wheel } from './Wheel';
 import { Coach } from './Coach';
 import { hands, startLive, stopLive } from '../app/live';
 import { liveCommit } from '../app/store';
-import { fitDrill, removeDrill } from '../sim/manual';
+import { fitCentre, fitDrill, removeCentre, removeDrill } from '../sim/manual';
 import { Breakdown } from './Breakdown';
 import { LatheScene } from '../render/latheScene';
 import { evaluateNut, CLAMP_STUD, tryNut } from '../sim/fit';
@@ -148,6 +148,7 @@ function Scene3D() {
     sceneRef.current?.update({
       wp: sim.wp, toolZ: toolZ(sim), toolX: toolX(sim), toolKind: tool(sim).kind, spindleOn: sim.spindleOn, rpm: sim.rpm,
       solid: solidRef.current.solid, chuckKind: sim.chuckKind, four: f ? { ex: f.ex, ey: f.ey, gripR } : null,
+      tail: { tip: sim.tail.tip, centre: !!sim.tail.centre, drillDia: sim.tail.drill?.dia ?? null },
     });
     return () => { if (timer) clearTimeout(timer); };
   });
@@ -189,8 +190,8 @@ function SetupTab() {
             <optgroup label="Stock">{round.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
             {g.parts.length > 0 && <optgroup label="Parts tray (second operation)">{g.parts.map((p) => <option key={p.id} value={`part:${p.id}`}>{p.label}</option>)}</optgroup>}
           </select>
-          {chosen && <div className="row"><span className="label">Stickout</span><input type="range" min={8} max={Math.min(120, chosen.length - 8)} value={Math.min(stick, chosen.length - 8)} onChange={(e) => setStick(+e.target.value)} style={{ flex: 1 }} /><span className="mono">{Math.min(stick, chosen.length - 8)} mm</span></div>}
-          {chosen && <p className="small muted">L:D {(Math.min(stick, chosen.length - 8) / chosen.dia).toFixed(1)} — past ~3 the work springs away from the tool; past ~5 it chatters.</p>}
+          {chosen && <div className="row"><span className="label">Stickout</span><input type="range" min={8} max={Math.min(MAX_OUT_SUPPORTED, chosen.length - 8)} value={Math.min(stick, chosen.length - 8)} onChange={(e) => setStick(+e.target.value)} style={{ flex: 1 }} /><span className="mono">{Math.min(stick, chosen.length - 8)} mm</span></div>}
+          {chosen && <p className="small muted">L:D {(Math.min(stick, chosen.length - 8) / chosen.dia).toFixed(1)} — past ~3 the work springs away from the tool; past ~5 it chatters.{Math.min(stick, chosen.length - 8) > 5 * chosen.dia ? ' That far out it wants the tailstock centre.' : ''}</p>}
           {part && <>
             <div className="row"><span className="label">End out</span>
               <div className="seg"><button className={!flip ? 'on' : ''} onClick={() => setFlip(false)}>As it came off</button><button className={flip ? 'on' : ''} onClick={() => setFlip(true)}>Turned round (parted end out)</button></div></div>
@@ -442,6 +443,7 @@ function RestoreTab() {
         <button className="btn" disabled={g.lathe.seized || g.lathe.gibAdjusted} onClick={() => act((d) => G.adjustGib(d))}>{g.lathe.gibAdjusted ? 'Done ✓' : 'Adjust (35 min)'}</button>
       </div>
       <StudCard />
+      <TailstockCard />
       <div className="card">
         <div className="title">Tooling · carriage stop</div>
         <p className="small">A shop-made stop clamped to the bed: power-fed shoulders and parting positions repeat to ±0.01 mm.</p>
@@ -486,6 +488,34 @@ function StudCard() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** R4: line the tailstock up with the spindle by test cut — loosen, turn the set-over screws, lock. */
+function TailstockCard() {
+  const g = useGame();
+  const sim = g.lathe.sim!;
+  const [turned, setTurned] = useState(0);   // degrees on the set-over screws since loosening (1 turn = 1 mm)
+  const [loose, setLoose] = useState(false);
+  const mm = turned / 360;
+  return (
+    <div className="card">
+      <div className="title">R4 · Line up the tailstock</div>
+      <p className="small">Work held by the centre comes out tapered if the tailstock isn’t on the spindle’s axis. Test it: a bar with the centre in, a skim at each end on the same dial setting, measure both. Move the tailstock half the difference — towards you if the end came out bigger.</p>
+      <p className="small">{G.tailWitness(sim.cond.tailOff)} {g.lathe.tailAligned ? <b className="good">Lined up ✓</b> : g.lathe.tailSetovers ? `Set over ${g.lathe.tailSetovers}× so far.` : ''} <button className="btn sm" onClick={() => setUI({ screen: 'binder', binderPage: 'tailstock' })}>Binder: the tailstock</button></p>
+      {!g.lathe.tailLocked ? <p className="small muted">First the clamp stud (R3): it won’t hold any setting without it.</p>
+        : sim.tail.centre?.seated ? <p className="small muted">Back the centre off to loosen the tailstock.</p>
+          : !loose ? <button className="btn" onClick={() => { setLoose(true); setTurned(0); }}>Loosen the tailstock</button> : (
+            <div className="row" style={{ alignItems: 'center' }}>
+              <Wheel label="Set-over screws" angle={turned} onTurn={(d) => setTurned((t) => t + d)} size={112}
+                reading={`${mm >= 0 ? '+' : '−'}${Math.abs(mm).toFixed(2)} mm`} hint="clockwise = towards you · 1 mm a turn" />
+              <div className="stack" style={{ gap: 6 }}>
+                <button className="btn primary" onClick={() => { act((d) => G.setOverTailstock(d, mm)); setLoose(false); setTurned(0); }}>Lock it (8 min)</button>
+                <button className="btn sm" onClick={() => { setLoose(false); setTurned(0); }}>Leave it</button>
+              </div>
+            </div>
+          )}
     </div>
   );
 }
@@ -569,18 +599,29 @@ function TailstockSetup() {
   const sim = g.lathe.sim!;
   const [drillId, setDrillId] = useState(DRILLS.find((d) => d.dia > 10.2)?.id ?? DRILLS[0].id);
   if (sim.tail.drill) return (
-    <div className="row"><span className="grow small">{sim.tail.drill.label} drill in the tailstock — feed it with the quill wheel.</span>
+    <div className="row"><span className="grow small">{sim.tail.drill.label} {sim.tail.drill.centre ? '' : 'drill '}in the tailstock — feed it with the quill wheel{sim.tail.drill.centre ? ' until the countersink is about Ø4' : ''}.</span>
       <button className="btn sm" onClick={() => act((d) => { removeDrill(d.lathe.sim!); G.spend(d, 1); })}>Remove</button></div>
   );
+  if (sim.tail.centre) {
+    const hole = sim.wp ? centreHole(sim.wp) : null;
+    return (
+      <div className="stack" style={{ gap: 6 }}>
+        <div className="row"><span className="grow small">Live centre in the tailstock. {sim.tail.centre.seated ? <b className="good">In the centre hole, holding the end.</b> : !sim.wp ? '' : hole ? 'Wind it up with the quill wheel until it seats.' : 'The end has no centre hole yet — centre drill it first.'}</span>
+          <button className="btn sm" onClick={() => act((d) => { removeCentre(d.lathe.sim!); G.spend(d, 1); })}>Remove</button></div>
+        {!g.lathe.tailLocked && <p className="small warn">The tailstock won’t lock without its clamp stud (R3): it slides back as soon as the centre takes a load.</p>}
+      </div>
+    );
+  }
   return (
     <div className="row tight">
       <select value={drillId} onChange={(e) => setDrillId(e.target.value)}>{DRILLS.map((d) => <option key={d.id} value={d.id}>{d.label} ({d.dia.toFixed(2)} mm)</option>)}</select>
       <button className="btn sm" disabled={!sim.wp} onClick={() => act((d) => {
         const dr = DRILLS.find((x) => x.id === drillId)!;
         const over = G.drillOversize(d); // drilled holes run slightly over; less once the tailstock locks (R3) [VERIFY]
-        fitDrill(d.lathe.sim!, dr.dia, dr.label, over);
+        fitDrill(d.lathe.sim!, dr.dia, dr.label, over, dr.centre);
         G.spend(d, 2);
-      })}>Fit drill (centre-drilled first)</button>
+      })}>{DRILLS.find((x) => x.id === drillId)?.centre ? 'Fit centre drill' : 'Fit drill (centre-drilled first)'}</button>
+      <button className="btn sm" onClick={() => act((d) => { fitCentre(d.lathe.sim!); G.spend(d, 1); })}>Live centre</button>
     </div>
   );
 }
@@ -629,7 +670,10 @@ function MachineDeck() {
         {sim.tail.drill ? (
           <Wheel ownKeys={false} label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={112}
             reading={sim.wp ? `${Math.max(0, sim.wp.zEnd - sim.tail.tip).toFixed(1)} mm deep` : ''} hint={`${sim.tail.drill.label} · slow, steady turns`} />
-        ) : <div className="small muted" style={{ alignSelf: 'center' }}>Fit a drill in the tailstock (Setup) to drill on the lathe.</div>}
+        ) : sim.tail.centre ? (
+          <Wheel ownKeys={false} label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={112}
+            reading={sim.tail.centre.seated ? 'centre in' : sim.wp ? `${Math.max(0, sim.tail.tip - sim.wp.zEnd).toFixed(1)} mm off` : ''} hint="live centre · clockwise = in" accent={sim.tail.centre.seated} />
+        ) : <div className="small muted" style={{ alignSelf: 'center' }}>Fit a drill or the live centre in the tailstock (Setup).</div>}
       </div>
 
       <div className="row">

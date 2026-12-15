@@ -19,12 +19,15 @@ export interface SceneInput {
   chuckKind?: 'three' | 'four';
   /** four-jaw: where the work's own axis sits, and the radius the jaws grip */
   four?: { ex: number; ey: number; gripR: number } | null;
+  /** the tailstock: where the quill's tip is (machine z), and what's in it */
+  tail?: { tip: number; centre: boolean; drillDia: number | null } | null;
 }
 
 export class LatheScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
+  private tailGroup = new THREE.Group();
   private controls: OrbitControls;
   private spindle = new THREE.Group();
   private work: THREE.Mesh | null = null;
@@ -79,11 +82,20 @@ export class LatheScene {
     this.spindle.add(chuck);
     this.steel = steel;
     this.buildJaws('three');
-    // tailstock
+    // tailstock: slides along the bed with the quill; x = 0 in its group is the quill's tip
     const ts = new THREE.Mesh(new THREE.BoxGeometry(70, 70, 60), castGreen);
-    ts.position.set(380, -45, 0); this.scene.add(ts);
-    const quill = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 40, 24), steel);
-    quill.rotation.z = Math.PI / 2; quill.position.set(330, 0, 0); this.scene.add(quill);
+    ts.position.set(95, -45, 0); this.tailGroup.add(ts);
+    const quill = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 60, 24), steel);
+    quill.rotation.z = Math.PI / 2; quill.position.set(44, 0, 0); this.tailGroup.add(quill);
+    const point = new THREE.Mesh(new THREE.ConeGeometry(6, 10.4, 32), steel);
+    point.rotation.z = Math.PI / 2; point.position.set(5.2, 0, 0); point.name = 'centre';
+    const housing = new THREE.Mesh(new THREE.CylinderGeometry(17, 17, 26, 32), this.paint('#3d4045', 0.5, 0.45));
+    housing.rotation.z = Math.PI / 2; housing.position.set(27, 0, 0); housing.name = 'centre';
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 4, 24), steel);
+    neck.rotation.z = Math.PI / 2; neck.position.set(12, 0, 0); neck.name = 'centre';
+    this.tailGroup.add(point, housing, neck);
+    this.tailGroup.position.x = 330;
+    this.scene.add(this.tailGroup);
   }
 
   /** Three jaws at 120°, or four at 90° (jaw 1 at the chuck frame's +x, which the solid maps to scene −Z). */
@@ -218,6 +230,11 @@ export class LatheScene {
       }
     }
     if (this.toolGroup.userData.kind !== input.toolKind) { this.buildTool(input.toolKind); this.toolGroup.userData.kind = input.toolKind; }
+    // the tailstock follows its quill; the live centre shows when it's in
+    const tl = input.tail;
+    const withCentre = !!tl?.centre;
+    for (const c of this.tailGroup.children) if (c.name === 'centre') c.visible = withCentre;
+    this.tailGroup.position.x = tl ? Math.min(tl.tip, 600) - (input.wp?.jawZ ?? 0) + (withCentre ? 0 : 14) : 330;
     // tool tip approaches from the operator side (+scene Z)
     this.toolGroup.position.set(input.toolZ - (input.wp?.jawZ ?? 0), 0, input.toolX);
   }

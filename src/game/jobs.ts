@@ -229,6 +229,14 @@ export function keyJob(key: string, day: number): Job {
           { kind: 'length', label: 'Length', nominal: 40.0, plus: 0.2, minus: 0.2 },
         ],
         pay: 75, refHours: 2.0, deadlineDay: day + 5 };
+    case 'axle':
+      return { ...base, customer: 'makerspace', title: 'Printer axle (150 long)', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'The big printer’s Y axle: a plain steel shaft, Ø12 and 150 long, running in two linear bearings. Not over 12.00 anywhere, and not more than 0.03 under anywhere along it, or the carriage rocks. There’s 5/8 in bar in the market.',
+        features: [
+          { kind: 'od', label: 'Shaft Ø, end to end', s0: 3, s1: 147, nominal: 12.0, plus: 0.0, minus: 0.03 },
+          { kind: 'length', label: 'Length', nominal: 150.0, plus: 0.5, minus: 0.5 },
+        ],
+        pay: 90, refHours: 2.5, deadlineDay: day + 6 };
     case 'pin':
       return { ...base, customer: 'makerspace', title: 'Hinge pin for the laser-cutter lid', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
         brief: 'Our laser-cutter lid hinge pin sheared. Needs to be 12 mm, 45 long. Not fussy, but it has to slide into the hinge.',

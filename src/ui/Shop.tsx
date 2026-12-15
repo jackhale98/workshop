@@ -28,6 +28,11 @@ function objective(g: GameState): string {
     if (ecc.status === 'offered') return 'The four-jaw is in. Take on Lindqvist’s eccentric (Jobs): bore it in the three-jaw, then throw it 2 mm in the four-jaw.';
     return 'The eccentric: face, drill and bore Ø10 in the three-jaw, part off 16 long; four-jaw with the flange in the jaws, a swing of 4.00 on the indicator, turn the Ø18 boss.';
   }
+  const axle = g.jobs.find((j) => j.key === 'axle');
+  if (axle?.status === 'active') {
+    if (!g.lathe.tailAligned) return 'The axle has to be parallel to 0.03 over 150 mm, so the end needs the tailstock centre — and the tailstock lined up first (Lathe → Restore → R4: test cut, measure both ends, set it over).';
+    return 'The axle: centre drill the 5/8 in bar, pull it out about 170, bring the centre up, turn Ø12 end to end, back the centre off and part off at 150.';
+  }
   if (active(g) === 0) return 'Nothing on the bench. Take a job from the board, or end the day for new offers.';
   return 'Take on work, improve the machine, and fill the tooling ledger.';
 }

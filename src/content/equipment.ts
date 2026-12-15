@@ -11,13 +11,17 @@ const tools: Tool[] = [
 ];
 export const TOOLS: Record<string, Tool> = Object.fromEntries(tools.map((t) => [t.id, ToolSchema.parse(t)]));
 
-/** Twist drills in the inherited set (fractional imperial + a few metric). */
-export interface Drill { id: string; label: string; dia: number }
+/** Twist drills in the inherited set (fractional imperial + a few metric), and a centre drill. */
+export interface Drill { id: string; label: string; dia: number; centre?: CentreDrill }
+/** A combination centre drill: a short pilot, then a 60° countersink out to the body. mm */
+export interface CentreDrill { body: number; pilotLen: number }
 const fr = (n: number, d: number) => ({ id: `drill-${n}-${d}`, label: `${n}/${d} in`, dia: (n / d) * 25.4 });
 export const DRILLS: Drill[] = [
   fr(1, 4), fr(5, 16), fr(21, 64), fr(11, 32), fr(3, 8), fr(13, 32), fr(7, 16), fr(1, 2),
   { id: 'drill-10.2', label: '10.2 mm', dia: 10.2 },
   { id: 'drill-6', label: '6.0 mm', dia: 6.0 },
+  // No. 2: 5/64 in pilot, 3/16 in body [VERIFY]
+  { id: 'centre-2', label: 'Centre drill No. 2', dia: 1.98, centre: { body: 4.76, pilotLen: 2.4 } },
 ].sort((a, b) => a.dia - b.dia);
 
 /** Instruments (SIMULATION.md §10.1). All values BAL/VERIFY against manufacturer specs (R-5). */
@@ -63,5 +67,6 @@ export const SOUTHFIELD_9: LatheDef = LatheDefSchema.parse({
     headstockMisalignRad: 1.2e-4,
     chuckTirMm: 0.08,
     spindleStiffness: 60000,
+    tailstockOffsetMm: 0.11,
   },
 });

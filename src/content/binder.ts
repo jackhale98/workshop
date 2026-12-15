@@ -52,6 +52,11 @@ const entries: BinderEntry[] = [
     sources: [],
   },
   {
+    id: 'tailstock', title: 'The tailstock centre, and lining it up',
+    body: 'Past about three diameters out of the chuck, hold the end with the centre. Centre drill it first: the No. 2 drill, until the countersink is about two-thirds of the drill’s body. Wind the live centre in until it seats, snug and no more. With it in, you can’t face the end or part off. If the tailstock isn’t on the spindle’s axis, the end of the work is pushed off-centre and a parallel cut comes out tapered. To check: skim a collar near the chuck and one near the centre at the same dial setting and measure both. If the end is bigger, the tailstock is set away from you; move it towards you by half the difference. Lock it, and take another skim to see.',
+    margin: 'Somebody knocked this tailstock over at some point. The witness lines on the base look level, but they’re no good to a tenth.', sources: [],
+  },
+  {
     id: 'deflection', title: 'Stickout and deflection',
     body: 'Work held only in the chuck is a cantilever: the cutting force pushes it away from the tool, and the further from the jaws, the more it springs — it goes up with the cube of the length. The free end comes out oversize. Keep stickout short: past about three diameters it starts to show, past five you need support or very light cuts.',
     sources: ['Cooper & DeRuntz (2007), L/D and surface roughness', 'beam tables: δ = F·L³/(3EI)'],

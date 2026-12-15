@@ -15,7 +15,8 @@ import { SOUTHFIELD_9 } from '../content/equipment';
 import { clamp } from '../core/units';
 import { zeroContrib } from './errors';
 import {
-  barCollision, cool, feedMm, heatStep, historyForPiece, maxOD, placeFour, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workCompliance,
+  barCollision, cool, feedMm, heatStep, historyForPiece, maxOD, placeFour, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workComplianceFor,
+  centreHole, centreSeatZ, tailAxisOffset, tailSupported,
   BUE_RADIAL, E_HSS, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
@@ -231,12 +232,13 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   if (inp.dTop !== 0) st.top = turnDial(st.top, -inp.dTop).state;
   const z1 = toolZ(st), x1 = toolX(st), xi1 = toolXIdeal(st);
 
-  // tailstock quill (drill)
+  // tailstock quill (drill or centre)
   const drill = st.tail.drill;
   const quillFrom = st.tail.tip;
-  if (drill) st.tail.tip = st.tail.tip - inp.dQuill;
+  if (drill || st.tail.centre) st.tail.tip = st.tail.tip - inp.dQuill;
 
   if (!wp) return rep;
+  if (st.tail.centre) seatCentre(st, wp, quillFrom, rep);
   const m = material(wp.materialId);
 
   // ---- 3. Guards: stopped spindle, boring bar into solid, parting blade sideways ----
@@ -265,6 +267,12 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     Object.assign(st, saved);
     rep.blocked = true;
     if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: againstFace ? 'info' : 'crash', message: msg }); st.live.lastWarnT = st.t; }
+    return rep;
+  }
+  if (t.kind === 'parting' && cuttingNow && tailSupported(st) && x1 < x0) {
+    Object.assign(st, saved);
+    rep.blocked = true;
+    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: 'Back the centre off before you part off: held at both ends, the work closes on the blade and jams it.' }); st.live.lastWarnT = st.t; }
     return rep;
   }
   // ---- Half-nut dropping in ----
@@ -310,7 +318,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   let h = chipThickness(Math.max(f, 1e-4));
   const wear0 = st.wear[st.toolId] ?? 0;
   let kc = specificCuttingForce(m, h, t.rakeDeg, wear0);
-  const cwFn = workCompliance(wp, m);
+  const cwFn = workComplianceFor(st, wp, m);
   const zc = z1 + t.noseRadius;
   const cW = cwFn(clamp(zc, 0, wp.zEnd)) + 1 / st.cond.spindleK;
   let cBar = 0;
@@ -340,11 +348,12 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     const c = zeroContrib();
     c.backlash = backlashOff;
     c.misalignment = st.cond.misalign * (zt - st.touchRefZ);
+    c.tailstock = -sgn * tailAxisOffset(st, wp, zt);
     c.workDeflection = sgn * dW;
     c.toolDeflection = sgn * dTl;
     c.toolWear = sgn * WEAR_RADIAL * wear0;
     c.bue = bue ? -sgn * BUE_RADIAL : 0;
-    const xWarm = xIdeal + c.backlash + c.misalignment + c.workDeflection + c.toolDeflection + c.toolWear + c.bue;
+    const xWarm = xIdeal + c.backlash + c.misalignment + c.tailstock + c.workDeflection + c.toolDeflection + c.toolWear + c.bue;
     const xCool = xWarm / (1 + m.alpha * (wp.tempC - 20));
     c.thermal = xCool - xWarm;
     return { xCool, rec: { idealTip: xIdeal, contrib: c, ra, flags, pass: passId, skin: 0, skinFactor: 1 } };
@@ -395,10 +404,13 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
       const r = drill.dia / 2 + drill.oversize / 2;
       const tip = st.tail.tip;
       const tipLen = r / Math.tan((59 * Math.PI) / 180);
+      const cd = drill.centre;
       for (let i = Math.max(0, idxAt(tip - tipLen)); i < wp.n; i++) {
         const z = zAt(i);
         if (z > wp.zEnd) break;
-        const rr = z >= tip ? r : r * (1 - (tip - z) / tipLen);
+        // a twist drill: the point, then full size; a centre drill: the pilot, then the 60° countersink
+        const u = z - (tip - tipLen);
+        const rr = u < tipLen ? r * (u / tipLen) : !cd || u < cd.pilotLen ? r : Math.min(cd.body / 2, r + (u - cd.pilotLen) * Math.tan(Math.PI / 6));
         if (rr > wp.inner.r[i] && wp.outer.r[i] > wp.inner.r[i]) {
           removed += (Math.min(rr, wp.outer.r[i]) - wp.inner.r[i]) * DZ;
           if (rr >= wp.outer.r[i] - 0.05) { wp.outer.r[i] = 0; wp.inner.r[i] = 0; }
@@ -565,9 +577,46 @@ function stampBlade(wp: Workpiece, z: number, x: number, w: number, ra: number):
   return removed;
 }
 
+/**
+ * The live centre on the quill: wind it up to the work and it stops where its point meets the end — in
+ * the centre hole if there is one (then it holds the work), on the face if not.
+ */
+function seatCentre(st: LatheState, wp: Workpiece, from: number, rep: FrameReport) {
+  const c = st.tail.centre!;
+  const hole = centreHole(wp);
+  const stopAt = hole ? centreSeatZ(wp, hole.rFace) : wp.zEnd;
+  const say = (type: 'info' | 'warn', message: string) => {
+    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type, message }); st.live.lastWarnT = st.t; }
+  };
+  if (st.tail.tip <= stopAt + 1e-6 && st.tail.tip < from) {
+    st.tail.tip = stopAt;
+    if (!hole) { c.seated = false; rep.blocked = true; say('warn', 'The centre’s point is up against a flat end. Centre drill the end first.'); }
+    else if (!st.cond.tailLocks) { c.seated = false; st.tail.tip = stopAt + 1.5; say('warn', 'The tailstock slides back as soon as the centre takes any load — it won’t lock without its clamp stud (R3).'); }
+    else if (!c.seated) { c.seated = true; say('info', 'The centre’s in. Snug, not tight: the work should still turn by hand.'); }
+  } else if (st.tail.tip <= stopAt + 1e-6) {
+    st.tail.tip = stopAt;
+  } else if (c.seated && st.tail.tip > stopAt + 0.02) {
+    c.seated = false;
+    say('info', 'Centre backed off: the end is free again.');
+  }
+}
+
+/** Put the live centre in the tailstock quill (instead of the drill chuck), wound back clear of the work. */
+export function fitCentre(st: LatheState) {
+  st.tail.drill = null;
+  st.tail.centre = { seated: false };
+  st.tail.tip = (st.wp?.zEnd ?? 60) + 8;
+}
+
+export function removeCentre(st: LatheState) {
+  st.tail.centre = null;
+  st.tail.tip = 200;
+}
+
 /** Fit a drill in the tailstock chuck; the tailstock is slid up so the tip sits 5 mm off the work. */
-export function fitDrill(st: LatheState, dia: number, label: string, oversize: number) {
-  st.tail.drill = { dia, label, oversize };
+export function fitDrill(st: LatheState, dia: number, label: string, oversize: number, centre?: { body: number; pilotLen: number }) {
+  st.tail.centre = null;
+  st.tail.drill = { dia, label, oversize: centre ? 0 : oversize, ...(centre ? { centre } : {}) };
   st.tail.tip = (st.wp?.zEnd ?? 60) + 5;
 }
 

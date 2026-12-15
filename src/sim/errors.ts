@@ -6,6 +6,7 @@
 export const ERROR_SOURCES = [
   'backlash',
   'misalignment',
+  'tailstock',
   'workDeflection',
   'toolDeflection',
   'toolWear',
@@ -17,6 +18,7 @@ export type ErrSource = (typeof ERROR_SOURCES)[number];
 export const ERROR_META: Record<ErrSource | 'operator' | 'interaction', { label: string; binder: string }> = {
   backlash: { label: 'Cross-slide backlash', binder: 'backlash' },
   misalignment: { label: 'Headstock misalignment (taper)', binder: 'taper' },
+  tailstock: { label: 'Tailstock off centre (taper)', binder: 'tailstock' },
   workDeflection: { label: 'Workpiece deflection', binder: 'deflection' },
   toolDeflection: { label: 'Tool & slide deflection (gib)', binder: 'gibs' },
   toolWear: { label: 'Tool wear', binder: 'tool-wear' },

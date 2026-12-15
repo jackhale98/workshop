@@ -25,6 +25,10 @@ export interface LatheCond {
   misalign: number;       // rad
   chuckTir: number;       // mm
   spindleK: number;       // N/mm
+  /** tailstock centre's sideways offset from the spindle axis, mm (+ = towards the operator) */
+  tailOff: number;
+  /** the tailstock clamps where it's put (R3's stud): a centre can take a load */
+  tailLocks?: boolean;
 }
 
 export interface LatheState {
@@ -49,7 +53,7 @@ export interface LatheState {
   /** carriage position the shop-made stop is clamped at (true z of the carriage), or null */
   stopZ: number | null;
   /** tailstock drill chuck: drill fitted and the z of its tip */
-  tail: { drill: { dia: number; label: string; oversize: number } | null; tip: number };
+  tail: { drill: { dia: number; label: string; oversize: number; centre?: { body: number; pilotLen: number } } | null; tip: number; centre?: { seated: boolean } | null };
   /** live manual-operation memory (lagged depth of cut, dwell timer, flags) */
   live: { lastAp: number; chatter: boolean; dwell: number; engaged: boolean; lastWarnT: number; pAvg: number; qAvg?: number };
   spindleOn: boolean;
@@ -129,6 +133,10 @@ export type MachineCommand =
   | { kind: 'compound'; deg: number }
   /** take one chuck off the spindle nose and put the other on */
   | { kind: 'mountChuck'; chuck: 'three' | 'four' }
+  /** centre drill the end: the countersink out to this radius at the face */
+  | { kind: 'centreDrill'; rFace: number }
+  /** the live centre in the tailstock: put it in, wind it up into the work, back it off, take it out */
+  | { kind: 'centre'; action: 'fit' | 'in' | 'out' | 'remove' }
   | { kind: 'regrind'; toolId: string };
 
 export interface CutSummary {
@@ -197,7 +205,7 @@ export function initLathe(seed: string, cond?: Partial<LatheCond>): LatheState {
   const c = SOUTHFIELD_9.components;
   const condFull: LatheCond = {
     backlashX: c.crossNutBacklashMm, gib: c.gibCondition, misalign: c.headstockMisalignRad,
-    chuckTir: c.chuckTirMm, spindleK: c.spindleStiffness, ...cond,
+    chuckTir: c.chuckTirMm, spindleK: c.spindleStiffness, tailOff: c.tailstockOffsetMm, ...cond,
   };
   const mmPerGrad = (SOUTHFIELD_9.crossSlide.leadIn * MM_PER_INCH) / SOUTHFIELD_9.crossSlide.grads;
   return {
@@ -220,7 +228,7 @@ export function initLathe(seed: string, cond?: Partial<LatheCond>): LatheState {
     rng: makeRng(`lathe:${seed}`),
     carriageStop: false,
     stopZ: null,
-    tail: { drill: null, tip: 200 },
+    tail: { drill: null, tip: 200, centre: null },
     live: { lastAp: 0, chatter: false, dwell: 0, engaged: false, lastWarnT: -10, pAvg: 0 },
     spindleOn: false,
     t: 0,
@@ -256,8 +264,85 @@ export const diaByDial = (st: LatheState) =>
 
 /* ---------------- helpers ---------------- */
 
+/* ---------------- the tailstock centre ---------------- */
+
+const TAN30 = Math.tan(Math.PI / 6);
+/** Live centre: a 60° point out to this radius, then the bearing housing. mm [BAL] */
+export const CENTRE_POINT_R = 6;
+export const CENTRE_HOUSING_R = 17;
+export const CENTRE_HOUSING_AT = 14;   // mm behind the point
+/** The most that can stick out of the chuck (the bed has room for about this much). mm */
+export const MAX_OUT_SUPPORTED = 300;
+/** Unsupported work longer than this many diameters whips when the spindle starts. [BAL] */
+export const WHIP_LD = 12;
+
+/**
+ * A centre hole in the end of the work (the 60° countersink a centre drill leaves): its radius at the
+ * end face, or null if there isn't one a centre can sit in. `end` = the tailstock end; `start` = z = 0.
+ */
+export function centreHole(wp: Workpiece, which: 'end' | 'start' = 'end'): { rFace: number } | null {
+  const last = Math.min(wp.n - 1, Math.ceil(wp.zEnd / DZ) - 1);
+  let i = which === 'end' ? last : 0;
+  const step = which === 'end' ? -1 : 1;
+  while (i >= 0 && i <= last && !solidAt(wp, i)) i += step;
+  if (i < 0 || i > last) return null;
+  const rFace = wp.inner.r[i];
+  const deeper = wp.inner.r[Math.max(0, Math.min(last, i + step * Math.round(1 / DZ)))];
+  if (rFace < 0.9 || rFace > 6 || rFace > wp.outer.r[i] - 1) return null;
+  // a countersink narrows going in; a plain drilled hole would be fine too if it's chamfered — not modelled
+  if (!(deeper < rFace - 0.2)) return null;
+  return { rFace };
+}
+
+/** Where the centre's point sits once it's in the hole (z of the tip). */
+export const centreSeatZ = (wp: Workpiece, rFace: number) => wp.zEnd - rFace / TAN30;
+
+/** The work is held at the tailstock end by the centre. */
+export const tailSupported = (st: LatheState) => !!(st.wp && st.tail.centre?.seated);
+
+/** Radius of the live centre (point, then housing) at z, or 0 where there's none of it. */
+export function centreRadiusAt(st: LatheState, z: number): number {
+  if (!st.tail.centre) return 0;
+  const u = z - st.tail.tip;
+  if (u < 0) return 0;
+  return u >= CENTRE_HOUSING_AT ? CENTRE_HOUSING_R : Math.min(CENTRE_POINT_R, u * TAN30);
+}
+
+/**
+ * How far the work's axis sits off the spindle axis at z because the centre holding its end is off
+ * (radial, + towards the operator — i.e. towards the tool). Zero unless the centre is in.
+ */
+export function tailAxisOffset(st: LatheState, wp: Workpiece, z: number): number {
+  if (!st.tail.centre?.seated) return 0;
+  const z0 = jawFace(wp);
+  const L = Math.max(wp.zEnd - z0, 1);
+  return st.cond.tailOff * clamp((z - z0) / L, 0, 1);
+}
+
+/**
+ * Compliance of the work at z under a radial load at z, mm/N: a cantilever from the jaws, or — with the
+ * centre in — propped at the tailstock end (fixed–pinned: c(z) − g(z,L)²/c(L), unit-load method).
+ */
+export function workComplianceFor(st: LatheState, wp: Workpiece, m: Material): (z: number) => number {
+  const { c, g } = beamSums(wp, m);
+  if (!tailSupported(st)) return c;
+  const L = wp.zEnd;
+  const cL = c(L);
+  return (z: number) => {
+    const zz = Math.min(z, L);
+    const gz = g(zz, L);
+    return Math.max(c(zz) - (gz * gz) / Math.max(cL, 1e-12), 0);
+  };
+}
+
 /** Workpiece cantilever compliance c_w(z) = ∫0^z (z−s)²/(E·I(s)) ds via prefix sums. mm/N. */
 export function workCompliance(wp: Workpiece, m: Material): (z: number) => number {
+  return beamSums(wp, m).c;
+}
+
+/** Prefix sums of 1/I, s/I, s²/I along the work: the cantilever compliance c(z), and g(z, L) = deflection
+ *  at L for a unit load at z (z ≤ L). */
+function beamSums(wp: Workpiece, m: Material) {
   const E = m.E_GPa * 1000;
   const A0: number[] = [0], A1: number[] = [0], A2: number[] = [0];
   for (let i = 0; i < wp.n; i++) {
@@ -269,9 +354,10 @@ export function workCompliance(wp: Workpiece, m: Material): (z: number) => numbe
     A1.push(A1[i] + (s * DZ) / I);
     A2.push(A2[i] + (s * s * DZ) / I);
   }
-  return (z: number) => {
-    const k = clamp(Math.round(z / DZ), 0, wp.n);
-    return (z * z * A0[k] - 2 * z * A1[k] + A2[k]) / E;
+  const at = (z: number) => clamp(Math.round(z / DZ), 0, wp.n);
+  return {
+    c: (z: number) => { const k = at(z); return (z * z * A0[k] - 2 * z * A1[k] + A2[k]) / E; },
+    g: (z: number, L: number) => { const k = at(z); return (z * L * A0[k] - (z + L) * A1[k] + A2[k]) / E; },
   };
 }
 
@@ -308,7 +394,7 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
   const isBore = t.kind === 'boring';
   const rEps = t.noseRadius;
   const life = t.toolMaterial === 'hss' ? m.taylor.hss : m.taylor.carbide;
-  const cw = workCompliance(wp, m);
+  const cw = workComplianceFor(st, wp, m);
   const kTool = toolTipKStiffness(st.cond.gib);
   const mass = massKg(wp, m.density);
   const area = surfaceAreaM2(wp);
@@ -342,7 +428,8 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
     const idealTip = idealSlide + off.x;
     const backlash = pLoad - idealSlide;
     const misalign = st.cond.misalign * (zt - st.touchRefZ);
-    const xNom = idealTip + backlash + misalign;
+    const tailTaper = -(isBore ? -1 : 1) * tailAxisOffset(st, wp, zt);
+    const xNom = idealTip + backlash + misalign + tailTaper;
 
     const rOld = isBore ? wp.inner.r[jl] : wp.outer.r[jl];
     let ap = isBore ? xNom - rOld : rOld - xNom;
@@ -417,11 +504,12 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
     const c = zeroContrib();
     c.backlash = backlash;
     c.misalignment = misalign;
+    c.tailstock = tailTaper;
     c.workDeflection = sgn * dW;
     c.toolDeflection = sgn * dT;
     c.toolWear = sgn * WEAR_RADIAL * wear;
     c.bue = bue ? -sgn * BUE_RADIAL : 0;
-    const xWarm = idealTip + c.backlash + c.misalignment + c.workDeflection + c.toolDeflection + c.toolWear + c.bue;
+    const xWarm = idealTip + c.backlash + c.misalignment + c.tailstock + c.workDeflection + c.toolDeflection + c.toolWear + c.bue;
     const xCool = xWarm / (1 + m.alpha * (wp.tempC - 20));
     c.thermal = xCool - xWarm;
 
@@ -566,7 +654,7 @@ export function historyForPiece(st: LatheState, zRight: number): PartGeom | null
 export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
   const st: LatheState = {
     ...prev,
-    x: { ...prev.x }, top: { ...prev.top }, wear: { ...prev.wear }, rng: { ...prev.rng }, tail: { ...prev.tail }, live: { ...prev.live },
+    x: { ...prev.x }, top: { ...prev.top }, wear: { ...prev.wear }, rng: { ...prev.rng }, tail: { ...prev.tail, centre: prev.tail.centre ? { ...prev.tail.centre } : null }, live: { ...prev.live },
     wp: prev.wp ? cloneWp(prev.wp) : null,
     four: prev.four ? { ...prev.four } : null,
   };
@@ -587,6 +675,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
   // the first cut in a four-jaw chucking commits the jaws: adjusting them now would lose the setting
   if (out.events.some((e) => e.type === 'cut') && r0) { st.cutInSetup = true; if (st.four) st.four.cut = true; }
   if (cmd.kind === 'chuck' || cmd.kind === 'unchuck') st.cutInSetup = false;
+  if (cmd.kind === 'chuck' && st.tail.centre) { st.tail.centre.seated = false; st.tail.tip = (st.wp?.zEnd ?? 60) + 8; }
   return out;
 
   function applySwitch(): StepResult {
@@ -603,7 +692,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
           base = cmd.flip ? flipWp(cmd.wp) : cloneWp(cmd.wp);
           if (cmd.grip != null) { base.jawZ = Math.max(0, Math.min(cmd.grip, base.zEnd - 2)); base.gripLength = 0; }
         } else if (cmd.stock) {
-          const stickout = Math.min(cmd.stickout, cmd.stock.length - 5, SOUTHFIELD_9.maxStickout);
+          const stickout = Math.min(cmd.stickout, cmd.stock.length - 5, MAX_OUT_SUPPORTED);
           base = makeRoundStock({ id: cmd.stock.id, materialId: cmd.stock.materialId, dia: cmd.stock.dia, stickout, gripLength: Math.max(cmd.stock.length - stickout, 5), boreDia: cmd.stock.boreDia, chuckE: 0, setup: st.setup });
         } else break;
         if (base.thread) base.thread.phaseValid = false;
@@ -625,7 +714,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         if (cmd.grip != null) { w.jawZ = Math.max(0, Math.min(cmd.grip, w.zEnd - 2)); w.gripLength = 0; }
         st.wp = w;
       } else if (cmd.stock) {
-        const stickout = Math.min(cmd.stickout, cmd.stock.length - 5, SOUTHFIELD_9.maxStickout);
+        const stickout = Math.min(cmd.stickout, cmd.stock.length - 5, MAX_OUT_SUPPORTED);
         // everything not sticking out is in the jaws or behind them in the spindle bore (pull-out stock)
         const grip = Math.max(cmd.stock.length - stickout, 5);
         st.wp = makeRoundStock({
@@ -646,7 +735,8 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       st.rng = { s: r.s };
       const d = Math.max(0, cmd.distance + normal(r, 0, cmd.sigma));
       if (wp!.gripLength - d < 8) { events.push({ type: 'warn', message: `Only ${wp!.gripLength.toFixed(0)} mm of bar left in the jaws — not enough to grip if you pull it out ${cmd.distance.toFixed(0)} mm. Time for a new bar.` }); break; }
-      if (wp!.zEnd + d > SOUTHFIELD_9.maxStickout) { events.push({ type: 'warn', message: 'That would leave too much sticking out of the chuck.' }); break; }
+      if (tailSupported(st)) { events.push({ type: 'warn', message: 'Wind the tailstock centre back before you open the chuck.' }); break; }
+      if (wp!.zEnd + d > MAX_OUT_SUPPORTED) { events.push({ type: 'warn', message: 'That would leave more out of the chuck than the bed has room for.' }); break; }
       st.setup += 1;
       const e = (st.cond.chuckTir / 2) * uniform(split(st.rng, `chuck:${st.setup}`), 0.5, 1);
       const w = shiftOut(wp!, d);
@@ -661,6 +751,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     }
     case 'unchuck': {
       st.wp = null; st.four = null; st.spindleOn = false; timeCost = 30;
+      if (st.tail.centre) { st.tail.centre.seated = false; st.tail.tip = 200; }
       break;
     }
     case 'dial': {
@@ -827,6 +918,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     }
     case 'face': {
       if (!needWork() || !needSpindle()) break;
+      if (tailSupported(st)) { events.push({ type: 'crash', message: 'The tool would hit the tailstock centre — you can’t face the end with the centre in it.' }); break; }
       const s = facePass(st, events);
       if (s) { events.push({ type: 'cut', summary: s }); timeCost += s.timeS + 20; }
       break;
@@ -848,14 +940,48 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       events.push({ type: 'info', message: `Drilled ${cmd.label} to ${cmd.depth.toFixed(1)} mm deep.` });
       break;
     }
+    case 'centreDrill': {
+      if (!needWork() || !needSpindle()) break;
+      if (tailSupported(st)) { events.push({ type: 'warn', message: 'The centre’s in the end — take it out first.' }); break; }
+      // No. 2 centre drill: 1.98 pilot × 2.4 long, then the 60° countersink [VERIFY]
+      const rp = 0.99, pilot = 2.4, rf = clamp(cmd.rFace, rp + 0.2, 2.38);
+      const depthCs = (rf - rp) / Math.tan(Math.PI / 6);
+      const tipLen = rp / Math.tan((59 * Math.PI) / 180);
+      const apex = wp!.zEnd - depthCs - pilot;
+      for (let i = Math.max(0, idxAt(apex)); i < wp!.n; i++) {
+        const z = zAt(i); if (z > wp!.zEnd) break;
+        const u = z - apex;
+        const rr = u < tipLen ? rp * (u / tipLen) : u < pilot ? rp : rp + (u - pilot) * Math.tan(Math.PI / 6);
+        if (rr > wp!.inner.r[i] && rr < wp!.outer.r[i]) { wp!.inner.r[i] = rr; wp!.inner.ideal[i] = NaN; wp!.inner.ra[i] = 3.2; wp!.inner.pass[i] = -2; wp!.inner.setup[i] = wp!.setup; }
+      }
+      timeCost = 60; st.pass += 1;
+      events.push({ type: 'info', message: `Centre drilled the end (countersink Ø${(2 * rf).toFixed(1)}).` });
+      break;
+    }
+    case 'centre': {
+      if (cmd.action === 'fit') { st.tail.drill = null; st.tail.centre = { seated: false }; st.tail.tip = (wp?.zEnd ?? 60) + 8; timeCost = 60; break; }
+      if (cmd.action === 'remove') { st.tail.centre = null; st.tail.tip = 200; timeCost = 30; break; }
+      if (!st.tail.centre) { events.push({ type: 'warn', message: 'Put the live centre in the tailstock first.' }); break; }
+      if (cmd.action === 'out') { st.tail.centre.seated = false; st.tail.tip = (wp?.zEnd ?? 60) + 8; timeCost = 10; break; }
+      if (!needWork()) break;
+      const hole = centreHole(wp!);
+      if (!hole) { events.push({ type: 'warn', message: 'The end has no centre hole for the point to sit in. Centre drill it first.' }); break; }
+      if (!st.cond.tailLocks) { events.push({ type: 'warn', message: 'The tailstock slides back as soon as the centre takes any load — it won’t lock without its clamp stud (R3).' }); break; }
+      st.tail.tip = centreSeatZ(wp!, hole.rFace);
+      st.tail.centre.seated = true;
+      timeCost = 30;
+      events.push({ type: 'info', message: 'The centre’s in. Snug, not tight: the work should still turn by hand.' });
+      break;
+    }
     case 'partOff': {
       if (!needWork() || !needSpindle()) break;
+      if (tailSupported(st)) { events.push({ type: 'crash', message: 'Back the centre off before you part off: held at both ends, the work closes on the blade and jams it.' }); break; }
       if (st.toolId !== 'parting') { events.push({ type: 'warn', message: 'Fit the parting blade first.' }); break; }
       const zLeft = toolZ(st);
       const pieceGeom = historyForPiece(st, zLeft + (tool(st).width ?? 2));
       const m = material(wp!.materialId);
       const t = tool(st);
-      const cw = workCompliance(wp!, m)(zLeft + 1) + 1 / st.cond.spindleK;
+      const cw = workComplianceFor(st, wp!, m)(zLeft + 1) + 1 / st.cond.spindleK;
       const kEff = 1 / (cw + 1 / toolTipKStiffness(st.cond.gib));
       const f = 0.04;
       const kc = specificCuttingForce(m, f, t.rakeDeg, st.wear.parting ?? 0);
@@ -876,7 +1002,14 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       st.dialRefDia = null;
       break;
     }
-    case 'spindle': st.rpm = cmd.rpm; st.spindleOn = cmd.on; timeCost = 5; break;
+    case 'spindle': {
+      const out = wp ? wp.zEnd - jawFace(wp) : 0;
+      if (cmd.on && wp && out > WHIP_LD * maxOD(wp) && !tailSupported(st)) {
+        events.push({ type: 'warn', message: `${out.toFixed(0)} mm of Ø${maxOD(wp).toFixed(1)} hanging out of the chuck with nothing at the end — it would whip. Bring the tailstock centre up first.` });
+        break;
+      }
+      st.rpm = cmd.rpm; st.spindleOn = cmd.on; timeCost = 5; break;
+    }
     case 'feed': st.feedIdx = clamp(cmd.idx, 0, SOUTHFIELD_9.feedsIn.length - 1); timeCost = 10; break;
     case 'lube': st.lube = cmd.mode; timeCost = 5; break;
     case 'tool': {
@@ -953,6 +1086,10 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
 export const BAR_TIP_PROUD = 0.8;
 export function barCollision(st: LatheState, wp: Workpiece, z: number, x: number): string | null {
   const t = tool(st);
+  if (st.tail.centre && st.tail.tip < wp.zEnd + 40) {
+    const w = t.kind === 'parting' ? (t.width ?? 2) : 2 * t.noseRadius;
+    for (const zz of [z, z + w / 2, z + w]) if (x < centreRadiusAt(st, zz) + 0.2) return 'The tool would hit the tailstock centre.';
+  }
   if (t.kind !== 'boring') return null;
   const D = t.diameter ?? 8;
   const top = x - BAR_TIP_PROUD, bottom = top - D;
