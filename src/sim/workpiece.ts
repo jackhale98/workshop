@@ -46,6 +46,32 @@ export interface Workpiece {
   /** pose: radial offset of the stock axis from the spindle axis in the CURRENT setup (mm) */
   chuckE: number;
   setup: number;
+  /** z of the jaw face: material below it is gripped (0 for bar stock, whose grip isn't modelled) */
+  jawZ?: number;
+  /** the face at z = 0 (a parted-off part's other end) */
+  startFace?: FaceRec;
+  /** set when this is a finished part put back in the chuck: it returns to the parts tray */
+  origin?: { kind: 'part'; id: string; label: string; tapped: boolean; madeDay: number };
+}
+
+export const jawFace = (wp: Workpiece) => wp.jawZ ?? 0;
+
+/**
+ * Turn a part end for end (for chucking it the other way round). Samples are mirrored about the
+ * middle of the part; the length is kept exactly; the two end faces swap.
+ */
+export function flipWp(wp: Workpiece): Workpiece {
+  const w = cloneWp(wp);
+  const m = Math.min(w.n, Math.ceil(w.zEnd / DZ - 1e-9));
+  const rev = (a: number[]) => { const head = a.slice(0, m).reverse(); for (let i = 0; i < m; i++) a[i] = head[i]; };
+  for (const s of [w.outer, w.inner]) {
+    rev(s.r); rev(s.ideal); rev(s.ra); rev(s.flags); rev(s.pass); rev(s.setup); rev(s.skin); rev(s.skinFactor);
+    for (const k of ERROR_SOURCES) rev(s.contrib[k]);
+  }
+  const end = w.endFace;
+  w.endFace = w.startFace ?? { ra: 3.2, pass: -3, label: 'parted' };
+  w.startFace = end;
+  return w;
 }
 
 function makeSurface(n: number, r: number, ra: number): Surface {
@@ -99,7 +125,7 @@ export function cloneWp(wp: Workpiece): Workpiece {
     setup: s.setup.slice(), skin: s.skin.slice(), skinFactor: s.skinFactor.slice(),
     contrib: Object.fromEntries(ERROR_SOURCES.map((k) => [k, s.contrib[k].slice()])) as Record<ErrSource, number[]>,
   });
-  return { ...wp, outer: cs(wp.outer), inner: cs(wp.inner), endFace: { ...wp.endFace } };
+  return { ...wp, outer: cs(wp.outer), inner: cs(wp.inner), endFace: { ...wp.endFace }, startFace: wp.startFace ? { ...wp.startFace } : undefined };
 }
 
 /** Tool-shape offset from the tip at axial distance dzp ahead of the tip (nose arc then trailing edge). */
@@ -235,6 +261,9 @@ export function partOff(wp: Workpiece, zLeft: number, width: number, id: string)
   piece.n = n;
   piece.zEnd = wp.zEnd - zAt(i0) + DZ / 2;
   piece.gripLength = 0;
+  piece.jawZ = 0;
+  piece.startFace = { ra: 3.2, pass: -3, label: 'parted' };
+  piece.origin = undefined;
   // stock side
   faceAt(wp, zLeft, { ra: 3.2, pass: -3, label: 'parted' });
   return piece;

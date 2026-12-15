@@ -95,9 +95,10 @@ export class LatheScene {
     const step = Math.max(1, Math.floor(wp.n / 500));
     const push = (r: number, z: number, c: THREE.Color) => { pts.push(new THREE.Vector2(Math.max(r, 0.01), z)); cols.push(c.r, c.g, c.b); };
     // outer: from the chuck face to the end, then the end face, then inner back
-    const grip = Math.min(wp.gripLength, 18);
+    const jz = wp.jawZ ?? 0;
+    const grip = jz > 0 || wp.origin ? 0 : Math.min(wp.gripLength, 18);
     push(0.01, -grip, scale);
-    push(wp.stockDia / 2, -grip, scale);
+    if (grip > 0) push(wp.stockDia / 2, -grip, scale);
     for (let i = 0; i < wp.n; i += step) {
       if (!solidAt(wp, i)) continue;
       const turned = wp.outer.pass[i] > 0;
@@ -127,12 +128,14 @@ export class LatheScene {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.38, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.z = -Math.PI / 2; // lathe axis (Y) → scene X
+    mesh.position.x = -jz;          // the jaw face stays at the chuck
     this.work = mesh;
     this.spindle.add(mesh);
     // jaws grip the stock
     for (const c of this.spindle.children) if (c.name === 'jaw') {
       const a = c.userData.angle as number;
-      const r = wp.stockDia / 2 + 7;
+      const rg = jz > 0 ? (wp.outer.r[Math.max(0, Math.floor(jz / 0.05) - 1)] || wp.stockDia / 2) : wp.stockDia / 2;
+      const r = rg + 7;
       c.position.set(-10, Math.cos(a) * r, Math.sin(a) * r);
     }
   }
@@ -169,7 +172,7 @@ export class LatheScene {
     }
     if (this.toolGroup.userData.kind !== input.toolKind) { this.buildTool(input.toolKind); this.toolGroup.userData.kind = input.toolKind; }
     // tool tip approaches from the operator side (+scene Z)
-    this.toolGroup.position.set(input.toolZ, 0, input.toolX);
+    this.toolGroup.position.set(input.toolZ - (input.wp?.jawZ ?? 0), 0, input.toolX);
   }
 
   resize() {

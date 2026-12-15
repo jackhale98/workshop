@@ -24,7 +24,7 @@ import {
   secondMoment, SOFTEN_C, specificCuttingForce, taylorLife,
 } from './physics';
 import {
-  DZ, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, faceAt, idxAt, massKg, partOff, solidAt,
+  DZ, jawFace, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, faceAt, idxAt, massKg, partOff, solidAt,
   stampID, stampOD, surfaceAreaM2, zAt, type Workpiece,
 } from './workpiece';
 
@@ -119,8 +119,8 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     if (inp.powerFeed === 'long') rep.knockedOff = true;
   }
   // chuck jaws
-  if (wp && toolZ(st) + dz < 0.5 && toolX(st) < wp.stockDia / 2 + 12 && dz < 0) {
-    dz = Math.min(0, 0.5 - toolZ(st));
+  if (wp && toolZ(st) + dz < jawFace(wp) + 0.5 && toolX(st) < maxOD(wp) / 2 + 12 && dz < 0) {
+    dz = Math.min(0, jawFace(wp) + 0.5 - toolZ(st));
     if (inp.powerFeed === 'long') rep.knockedOff = true;
     if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: 'Stopped just short of the chuck jaws.' }); st.live.lastWarnT = st.t; }
   }

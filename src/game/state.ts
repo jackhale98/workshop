@@ -345,9 +345,38 @@ export function chuckStock(g: GameState, stockId: string, stickout: number): str
   return null;
 }
 
+/**
+ * Put a finished part back in the three-jaw for a second operation: either end out, with `grip`
+ * mm in the jaws. It keeps its geometry and surface records; anything turned before now carries
+ * this chucking's runout. It returns to the parts tray when unchucked.
+ */
+export function chuckPart(g: GameState, partId: string, flip: boolean, grip: number): string | null {
+  const sim = g.lathe.sim; if (!sim) return 'No lathe.';
+  if (sim.wp) return 'Unchuck the current piece first.';
+  const p = g.parts.find((x) => x.id === partId); if (!p) return 'No such part.';
+  const len = p.wp.zEnd;
+  if (len < 8) return 'Too short to grip safely in the three-jaw.';
+  const gr = Math.max(5, Math.min(grip, len - 3));
+  const wp = { ...p.wp, origin: { kind: 'part' as const, id: p.id, label: p.label, tapped: p.tapped, madeDay: p.madeDay } };
+  const r = apply(sim, { kind: 'chuck', wp, flip, grip: gr, stickout: len - gr });
+  g.lathe.sim = r.state;
+  g.parts = g.parts.filter((x) => x.id !== partId);
+  spend(g, r.timeCost / 60);
+  log(g, `Chucked ${p.label} ${flip ? 'the other way round' : 'as it came off'}, ${gr.toFixed(0)} mm in the jaws.`);
+  return null;
+}
+
 export function unchuck(g: GameState) {
   const sim = g.lathe.sim; if (!sim?.wp) return;
   const wp = sim.wp;
+  if (wp.origin?.kind === 'part') {
+    const o = wp.origin;
+    const back = { ...wp, jawZ: 0, origin: undefined };
+    g.parts.push({ id: o.id, label: `${material(wp.materialId).name} part, ${wp.zEnd.toFixed(1)} mm long${o.tapped ? ' (tapped)' : ''}`, materialId: wp.materialId, wp: back, madeDay: o.madeDay, tapped: o.tapped });
+    g.lathe.sim = apply(sim, { kind: 'unchuck' }).state;
+    spend(g, 0.5);
+    return;
+  }
   const m = material(wp.materialId);
   const len = wp.zEnd + wp.gripLength;
   const machined = wp.outer.pass.some((p) => p > 0) || wp.inner.r.some((r) => r > 0);

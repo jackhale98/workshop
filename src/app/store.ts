@@ -103,7 +103,7 @@ function handleEvents(events: SimEvent[], before: Workpiece | null, zBefore: num
           setUI({ anim: { before, after: structuredClone(after), zFrom: zBefore, zTo: toolZOf(root.game), t0: performance.now(), dur, op: s.op } });
         }
         if (!root.ui.muted) audio.cut(s, dur);
-        const sound = s.chatter ? `♪ chatter (~${Math.round(s.chatterHz)} Hz)` : s.rub ? '♪ rubbing squeal' : s.stall ? '♪ motor labouring' : '♪ clean cut';
+        const sound = s.chatter ? (s.chatterHz > 0 ? `♪ chatter (~${Math.round(s.chatterHz)} Hz)` : '♪ chatter') : s.rub ? '♪ rubbing squeal' : s.stall ? '♪ motor labouring' : '♪ clean cut';
         const extra = [
           s.op === 'turn' || s.op === 'bore' ? `depth ${s.apMax.toFixed(2)} mm` : s.op,
           s.vc ? `${s.vc.toFixed(0)} m/min` : '',

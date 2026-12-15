@@ -234,3 +234,59 @@ describe('tailstock drilling by hand', () => {
     expect(st.wp!.zEnd - st.tail.tip).toBeGreaterThan(before + 3);
   });
 });
+
+describe('re-chucking a part for a second operation', () => {
+  it('turn it round, face the parted end, and it goes back to the tray shorter but otherwise the same part', async () => {
+    const G = await import('../src/game/state');
+    const g = G.newGame('rechuck');
+    g.lathe.seized = false;
+    G.chuckStock(g, 'stk-steel-2', 40);
+    G.latheCmd(g, { kind: 'spindle', rpm: 450, on: true });
+    G.latheCmd(g, { kind: 'tool', toolId: 'parting' });
+    const sim0 = g.lathe.sim!;
+    const go = (inp: Partial<ManualInput>, n: number) => { for (let i = 0; i < n; i++) for (const e of step(g.lathe.sim!, { ...idle(), ...inp }, DT).events) if (e.type === 'parted') G.addPartedPiece(g, e.piece); };
+    go({ dCarriage: (sim0.wp!.zEnd - 32 - toolZ(sim0)) / 120 }, 120);
+    for (let i = 0; i < 4000 && g.parts.length === 0; i++) go({ dCross: 0.3 }, 1);
+    expect(g.parts.length).toBe(1);
+    const part = g.parts[0];
+    const L0 = part.wp.zEnd;
+    G.latheCmd(g, { kind: 'spindle', rpm: 450, on: false });
+    G.unchuck(g);
+    // turned round, 12 mm in the jaws
+    expect(G.chuckPart(g, part.id, true, 12)).toBeNull();
+    const sim = g.lathe.sim!;
+    expect(sim.wp!.jawZ).toBe(12);
+    expect(sim.wp!.endFace.label).toBe('parted');
+    G.latheCmd(g, { kind: 'tool', toolId: 'hss-rh' });
+    G.latheCmd(g, { kind: 'spindle', rpm: 450, on: true });
+    // tool 0.3 mm onto the end face, then wind the cross-slide to centre: faces 0.3 off
+    go({ dCarriage: -(toolZ(sim) - (sim.wp!.zEnd - 0.3)) / 60 }, 60);
+    for (let i = 0; i < 1500 && g.lathe.sim!.wp!.zEnd > L0 - 0.29; i++) go({ dCross: 1 }, 1);
+    expect(g.lathe.sim!.wp!.zEnd).toBeCloseTo(L0 - 0.3, 1);
+    // the jaws are a hard stop for the carriage
+    go({ dCross: -400 / 30 }, 30);
+    go({ dCarriage: -2 }, 60);
+    expect(toolZ(g.lathe.sim!)).toBeGreaterThanOrEqual(12 + 0.5 - 1e-9);
+    G.latheCmd(g, { kind: 'spindle', rpm: 450, on: false });
+    G.unchuck(g);
+    const back = g.parts.find((p) => p.id === part.id)!;
+    expect(back).toBeTruthy();
+    expect(back.wp.zEnd).toBeCloseTo(L0 - 0.3, 1);
+    expect(back.wp.jawZ).toBe(0);
+  });
+
+  it('surfaces turned in the first setup show the new chucking’s runout', async () => {
+    const { measure, instrumentBias } = await import('../src/sim/measure');
+    const { INSTRUMENTS } = await import('../src/content/equipment');
+    const { makeRng } = await import('../src/core/rng');
+    let st = setup('steel-1018', 25.4, 40);
+    // turn a bit in setup 1
+    handFeed(st, -6, 0.5); crossFeed(st, 20); handFeed(st, -20, 0.1);
+    const wp = st.wp!;
+    st = apply(st, { kind: 'unchuck' }).state;
+    st = apply(st, { kind: 'chuck', wp: { ...wp, origin: { kind: 'part', id: 'x', label: 'x', tapped: false, madeDay: 1 } }, grip: 10, stickout: 30 }).state;
+    const dti = INSTRUMENTS['dti'];
+    const r = measure(st.wp!, dti, { kind: 'runout', s: 10 }, instrumentBias('s', dti), makeRng(1));
+    expect(r.mm).toBeGreaterThan(0.02);   // the old surface wobbles in the new chucking
+  });
+});

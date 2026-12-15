@@ -38,6 +38,9 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
   const zEnd = wpLive ? wpLive.zEnd : 60;
   let z0 = -40, z1 = Math.max(zEnd + 30, 80), rTop = R;
   if (zoom === 'tool') { z0 = tz - 12; z1 = tz + 18; rTop = Math.max(6, Math.min(R, Math.abs(tx) + 4)); }
+  const jz = wpLive?.jawZ ?? 0;
+  if (zoom !== 'tool') { z0 += jz; }
+  const gripR = wpLive ? (jz > 0 ? (wpLive.outer.r[Math.max(0, Math.floor(jz / 0.05) - 1)] || wpLive.stockDia / 2) : wpLive.stockDia / 2) : 0;
   const s = Math.min(W / (z1 - z0), (H / 2 - 8) / rTop);
   const X = (z: number) => (z - z0) * s;
   const Y = (r: number) => H / 2 - r * s;
@@ -53,9 +56,10 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
       pts.push([zAt(i), wp.outer.r[i], wp.inner.r[i]]);
     }
     if (!pts.length) return { top: '', inner: '' };
-    top = `M${X(-18)},${Y(wp.stockDia / 2)} L${X(0)},${Y(wp.stockDia / 2)} ` + pts.map(([z, r]) => `L${X(z)},${Y(r)}`).join(' ');
+    const first = pts[0];
+    top = ((wp.jawZ ?? 0) > 0 || wp.origin ? `M${X(0)},${Y(0)} L${X(0)},${Y(first[1])} ` : `M${X(-18)},${Y(wp.stockDia / 2)} L${X(0)},${Y(wp.stockDia / 2)} `) + pts.map(([z, r]) => `L${X(z)},${Y(r)}`).join(' ');
     const last = pts[pts.length - 1];
-    top += ` L${X(last[0])},${Y(last[2])} ` + [...pts].reverse().map(([z, , ri]) => `L${X(z)},${Y(ri)}`).join(' ') + ` L${X(-18)},${Y(0)} Z`;
+    top += ` L${X(last[0])},${Y(last[2])} ` + [...pts].reverse().map(([z, , ri]) => `L${X(z)},${Y(ri)}`).join(' ') + ` L${X((wp.jawZ ?? 0) > 0 || wp.origin ? 0 : -18)},${Y(0)} Z`;
     bottomInner = pts.some((p) => p[2] > 0) ? pts.map(([z, , ri], k) => `${k ? 'L' : 'M'}${X(z)},${Y(ri)}`).join(' ') : '';
     return { top, inner: bottomInner };
   };
@@ -103,11 +107,11 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
       <defs>
         <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#1b1d21" strokeWidth=".6" strokeOpacity=".35" /></pattern>
       </defs>
-      {/* chuck */}
-      <rect x={X(-60)} y={Y(R + 30)} width={(X(-18) - X(-60))} height={(R + 30) * s * 2} fill="#d6d1c4" stroke="#1b1d21" />
+      {/* chuck: body behind the jaws, jaws gripping up to the jaw face */}
+      <rect x={X(jz - 60)} y={Y(R + 30)} width={(X(jz - 18) - X(jz - 60))} height={(R + 30) * s * 2} fill="#d6d1c4" stroke="#1b1d21" />
       {wpLive && <>
-        <rect x={X(-18)} y={Y(wpLive.stockDia / 2 + 9)} width={X(0) - X(-18)} height={9 * s} fill="#b9b3a3" stroke="#1b1d21" />
-        <rect x={X(-18)} y={Y(-wpLive.stockDia / 2)} width={X(0) - X(-18)} height={9 * s} fill="#b9b3a3" stroke="#1b1d21" />
+        <rect x={X(jz - 18)} y={Y(gripR + 9)} width={X(jz) - X(jz - 18)} height={9 * s} fill="#b9b3a3" stroke="#1b1d21" />
+        <rect x={X(jz - 18)} y={Y(-gripR)} width={X(jz) - X(jz - 18)} height={9 * s} fill="#b9b3a3" stroke="#1b1d21" />
       </>}
       {/* axis */}
       <line x1={0} y1={H / 2} x2={W} y2={H / 2} stroke="#1b1d21" strokeDasharray="16 4 3 4" strokeWidth=".8" />

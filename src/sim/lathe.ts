@@ -14,7 +14,7 @@ import {
   LUBE, raTheoretical, secondMoment, SOFTEN_C, specificCuttingForce, taylorLife, type LubeMode,
 } from './physics';
 import {
-  cloneWp, drillHole, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
+  cloneWp, drillHole, flipWp, jawFace, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
   massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, type Workpiece,
 } from './workpiece';
 
@@ -57,7 +57,7 @@ export interface LatheState {
 }
 
 export type MachineCommand =
-  | { kind: 'chuck'; wp?: Workpiece; stock?: { id: string; materialId: string; dia: number; length: number; boreDia?: number }; stickout: number }
+  | { kind: 'chuck'; wp?: Workpiece; flip?: boolean; grip?: number; stock?: { id: string; materialId: string; dia: number; length: number; boreDia?: number }; stickout: number }
   | { kind: 'unchuck' }
   | { kind: 'dial'; axis: 'x' | 'top'; grads: number }
   | { kind: 'zero'; axis: 'x' | 'z'; refDia?: number | null }
@@ -193,7 +193,8 @@ export function workCompliance(wp: Workpiece, m: Material): (z: number) => numbe
   for (let i = 0; i < wp.n; i++) {
     const s = zAt(i);
     const d = 2 * wp.outer.r[i], di = 2 * wp.inner.r[i];
-    const I = solidAt(wp, i) ? Math.max(secondMoment(d, di), 1e-3) : 1e9;
+    // gripped in the jaws (or nothing there): rigid
+    const I = solidAt(wp, i) && s >= jawFace(wp) ? Math.max(secondMoment(d, di), 1e-3) : 1e9;
     A0.push(A0[i] + DZ / I);
     A1.push(A1[i] + (s * DZ) / I);
     A2.push(A2[i] + (s * s * DZ) / I);
@@ -437,8 +438,9 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       const r = split(st.rng, `chuck:${st.setup}`);
       const e = (st.cond.chuckTir / 2) * uniform(r, 0.5, 1);
       if (cmd.wp) {
-        const w = cloneWp(cmd.wp);
+        const w = cmd.flip ? flipWp(cmd.wp) : cloneWp(cmd.wp);
         w.setup = st.setup; w.chuckE = e;
+        if (cmd.grip != null) { w.jawZ = Math.max(0, Math.min(cmd.grip, w.zEnd - 2)); w.gripLength = 0; }
         st.wp = w;
       } else if (cmd.stock) {
         const grip = Math.min(20, Math.max(cmd.stock.length - cmd.stickout, 5));
@@ -554,8 +556,8 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     case 'jogZ': {
       const zFrom = toolZ(st);
       let delta = cmd.delta;
-      if (wp && zFrom + delta < 0.5 && toolX(st) < wp.stockDia / 2 + 12) {
-        delta = Math.min(0, 0.5 - zFrom);
+      if (wp && zFrom + delta < jawFace(wp) + 0.5 && toolX(st) < maxOD(wp) / 2 + 12) {
+        delta = Math.min(0, jawFace(wp) + 0.5 - zFrom);
         events.push({ type: 'crash', message: 'Stopped just short of the chuck jaws.' });
       }
       st.carriage += delta;
@@ -590,8 +592,8 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       st.rng = { s: r.s };
       const zFrom = toolZ(st);
       let targetIdeal = cmd.to + st.zZero;
-      if (toolZ(st) + (targetIdeal - toolZIdeal(st)) < 0.5 && toolX(st) < wp!.stockDia / 2 + 12) {
-        targetIdeal = toolZIdeal(st) + (0.5 - toolZ(st));
+      if (toolZ(st) + (targetIdeal - toolZIdeal(st)) < jawFace(wp!) + 0.5 && toolX(st) < maxOD(wp!) / 2 + 12) {
+        targetIdeal = toolZIdeal(st) + (jawFace(wp!) + 0.5 - toolZ(st));
         events.push({ type: 'crash', message: 'That would run the tool into the chuck jaws — the feed was knocked off 0.5 mm short. Check your Z zero.' });
       }
       const dIdeal = targetIdeal - toolZIdeal(st);

@@ -131,9 +131,12 @@ function SetupTab() {
   const sim = g.lathe.sim!;
   const wp = sim.wp;
   const round = g.stock.filter((s) => s.shape === 'round');
-  const [stockId, setStockId] = useState(round[0]?.id ?? '');
+  const [pick, setPick] = useState(round[0]?.id ?? '');
   const [stick, setStick] = useState(40);
-  const chosen = round.find((s) => s.id === stockId);
+  const [flip, setFlip] = useState(true);
+  const [grip, setGrip] = useState(12);
+  const chosen = round.find((s) => s.id === pick);
+  const part = pick.startsWith('part:') ? g.parts.find((p) => `part:${p.id}` === pick) : undefined;
   const od = wp ? maxOD(wp) : chosen?.dia ?? 25;
   const m = wp ? material(wp.materialId) : chosen ? material(chosen.materialId) : null;
   const rec = m ? spindleRpm((m.hssSpeed[0] + m.hssSpeed[1]) / 2 * (TOOLS[sim.toolId].toolMaterial === 'carbide' ? 2.5 : 1), od) : null;
@@ -141,16 +144,28 @@ function SetupTab() {
     <div className="stack">
       <h3 className="label">Workholding — three-jaw chuck</h3>
       {wp ? (
-        <div className="row"><span className="grow small">Chucked: {material(wp.materialId).name}, Ø{maxOD(wp).toFixed(2)}, {wp.zEnd.toFixed(1)} mm out of the jaws.</span>
+        <div className="row"><span className="grow small">Chucked: {wp.origin ? `${wp.origin.label} — ` : ''}{material(wp.materialId).name}, Ø{maxOD(wp).toFixed(2)}, {(wp.zEnd - (wp.jawZ ?? 0)).toFixed(1)} mm out of the jaws.</span>
           <button className="btn" onClick={() => act((d) => G.unchuck(d))}>Unchuck</button></div>
       ) : (
         <div className="stack">
-          <select value={stockId} onChange={(e) => setStockId(e.target.value)} style={{ width: '100%' }}>
-            {round.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          <select value={pick} onChange={(e) => setPick(e.target.value)} style={{ width: '100%' }} aria-label="What to chuck">
+            <optgroup label="Stock">{round.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
+            {g.parts.length > 0 && <optgroup label="Parts tray (second operation)">{g.parts.map((p) => <option key={p.id} value={`part:${p.id}`}>{p.label}</option>)}</optgroup>}
           </select>
           {chosen && <div className="row"><span className="label">Stickout</span><input type="range" min={8} max={Math.min(120, chosen.length - 8)} value={Math.min(stick, chosen.length - 8)} onChange={(e) => setStick(+e.target.value)} style={{ flex: 1 }} /><span className="mono">{Math.min(stick, chosen.length - 8)} mm</span></div>}
           {chosen && <p className="small muted">L:D {(Math.min(stick, chosen.length - 8) / chosen.dia).toFixed(1)} — past ~3 the work springs away from the tool; past ~5 it chatters.</p>}
-          <button className="btn primary" data-coach="btn:chuck" disabled={!chosen} onClick={() => { const e = act((d) => G.chuckStock(d, stockId, Math.min(stick, (chosen?.length ?? 60) - 8))); if (!e) setUI({ latheTab: 'machine' }); }}>Chuck it (1 min)</button>
+          {part && <>
+            <div className="row"><span className="label">End out</span>
+              <div className="seg"><button className={!flip ? 'on' : ''} onClick={() => setFlip(false)}>As it came off</button><button className={flip ? 'on' : ''} onClick={() => setFlip(true)}>Turned round (parted end out)</button></div></div>
+            <div className="row"><span className="label">In the jaws</span><input type="range" min={5} max={Math.max(5, Math.floor(part.wp.zEnd - 3))} value={Math.min(grip, Math.floor(part.wp.zEnd - 3))} onChange={(e) => setGrip(+e.target.value)} style={{ flex: 1 }} /><span className="mono">{Math.min(grip, Math.floor(part.wp.zEnd - 3))} mm</span></div>
+            <p className="small muted">Grip it on a finished diameter and it carries the chuck’s runout (≈{(sim.cond.chuckTir).toFixed(2)} mm TIR) — check it with the DTI. A soft collar or a bit of shim protects the finish.</p>
+          </>}
+          <button className="btn primary" data-coach="btn:chuck" disabled={!chosen && !part} onClick={() => {
+            const e = part
+              ? act((d) => G.chuckPart(d, part.id, flip, Math.min(grip, part.wp.zEnd - 3)))
+              : act((d) => G.chuckStock(d, pick, Math.min(stick, (chosen?.length ?? 60) - 8)));
+            if (!e) setUI({ latheTab: 'machine' });
+          }}>Chuck it (1 min)</button>
         </div>
       )}
       <h3 className="label">Tailstock drill chuck</h3>
@@ -269,7 +284,7 @@ function MeasureTab() {
         {g.instruments.map((i) => <button key={i} className={`btn sm ${inst === i ? 'on' : ''}`} onClick={() => setInst(i)}>{INSTRUMENTS[i].name}</button>)}
       </div>
       <div className="row">
-        <div className="seg">{(['od', 'id', 'length', 'runout'] as const).map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'od' ? 'Outside Ø' : k === 'id' ? 'Bore Ø' : k === 'length' ? (part ? 'Length' : 'Stickout') : 'Runout'}</button>)}</div>
+        <div className="seg">{(['od', 'id', 'length', 'runout'] as const).map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'od' ? 'Outside Ø' : k === 'id' ? 'Bore Ø' : k === 'length' ? (part || wp?.origin ? 'Length' : 'Stickout') : 'Runout'}</button>)}</div>
       </div>
       {kind !== 'length' && wp && <MeasureDial s={ui.measureS} max={wp.zEnd} />}
       <div className="row">
