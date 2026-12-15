@@ -734,11 +734,15 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     case 'lube': st.lube = cmd.mode; timeCost = 5; break;
     case 'tool': {
       if (cmd.toolId !== st.toolId) {
+        // The Z readout is the carriage's: it keeps your zero, but each tool sits at its own place in the
+        // post, so after a change the readout is out by the difference until you touch off and zero again.
+        const before = toolOffset(st.toolId).z;
         st.toolId = cmd.toolId;
+        st.zZero += toolOffset(st.toolId).z - before;
         st.dialRefDia = null;
         timeCost = 180; // lantern toolpost [BAL][VERIFY]
-        if (wp) rapidToStart(st);
-        events.push({ type: 'info', message: 'Tool changed and brought up to the work. Its tip sits differently — touch off again.' });
+        if (wp) rapidToStart(st, false);
+        events.push({ type: 'info', message: 'Tool changed and brought up to the work. It sits differently in the post: your Z zero no longer fits it — touch it off and zero again.' });
       }
       break;
     }
@@ -808,7 +812,7 @@ export function barCollision(st: LatheState, wp: Workpiece, z: number, x: number
 }
 
 /** Rapid the tool to a safe start: just past the end face, clear of the surface it will cut. */
-function rapidToStart(st: LatheState) {
+function rapidToStart(st: LatheState, resetZ = true) {
   const wp = st.wp!;
   const t = tool(st);
   const o0 = toolOffset(st.toolId);
@@ -831,7 +835,7 @@ function rapidToStart(st: LatheState) {
   // the collar reading means nothing until you touch off: start it at zero
   st.x = zeroDial(st.x);
   st.top = zeroDial(st.top);
-  st.zZero = toolZIdeal(st);
+  if (resetZ) st.zZero = toolZIdeal(st);
   st.touchRefZ = toolZ(st);
 }
 

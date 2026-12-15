@@ -461,6 +461,8 @@ export function latheCmd(g: GameState, cmd: MachineCommand): CmdOutcome {
   const r = apply(sim, cmd);
   g.lathe.sim = r.state;
   if (cmd.kind === 'zero' && cmd.axis === 'x' && g.flags.tutTouched) g.flags.tutZeroed = true;
+  // the parting blade zeroed with its side at the end of the bar (within a few tenths)
+  if (cmd.kind === 'zero' && cmd.axis === 'z' && sim.toolId === 'parting' && sim.wp && Math.abs(toolZ(sim) - sim.wp.zEnd) < 0.4) g.flags.bladeZeroed = true;
   if (cmd.kind === 'zero' && cmd.axis === 'x' && g.flags.thTouched && sim.toolId === 'hss-thread60') g.flags.thZeroed = true;
   for (const e of r.events) {
     if (e.type === 'cut') {

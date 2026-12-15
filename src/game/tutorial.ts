@@ -112,8 +112,18 @@ export const PIN_STEPS: CoachStep[] = [
     done: ({ g }) => (odAt(g, 45) ?? 99) <= 15.0 + 0.03,
   },
   {
-    id: 'part', screen: 'lathe', tab: 'setup', target: 'btn:tool-parting', title: 'Part it off',
-    text: () => 'Setup → fit the parting blade; it comes up just past the end. Machine: move the carriage left until the blade sits on the orange “part here” line (Z ≈ −55 on the readout), start the spindle, and feed the cross-slide in slowly and steadily until the pin drops off. A parting blade can’t move sideways in the cut.',
+    id: 'blade', screen: 'lathe', tab: 'setup', target: 'btn:tool-parting', title: 'Fit the parting blade',
+    text: () => 'Setup → the parting blade. It sits in the toolpost differently from the turning tool, so your Z zero doesn’t fit it — the readout is out by the difference. Next you’ll touch the blade off on the end of the bar.',
+    done: ({ g }) => sim(g)?.toolId === 'parting' || pin(g)?.status === 'delivered',
+  },
+  {
+    id: 'bladeZero', screen: 'lathe', tab: 'machine', target: 'wheel:carriage', title: 'Touch the blade off in Z',
+    text: () => 'Stop the spindle. Wind the cross-slide in until the blade’s tip is a little below the pin’s surface (watch the view) — still just past the end. Crank the carriage left until the blade stops against the end of the bar, then press Zero Z here. Now Z 0 is the blade’s left side at the end of the bar.',
+    done: ({ g }) => !!g.flags.bladeZeroed || pin(g)?.status === 'delivered',
+  },
+  {
+    id: 'part', screen: 'lathe', tab: 'machine', target: 'wheel:cross', title: 'Part it off',
+    text: () => 'Wind the cross-slide out clear of the bar, then move the carriage left to Z −52: 50 for the pin plus 2 for the blade — the orange “part here” line. Start the spindle and feed the cross-slide in slowly and steadily until the pin drops off. A parting blade can’t move sideways in the cut.',
     done: ({ g }) => g.parts.some((p) => p.materialId === 'steel-1018') || pin(g)?.status === 'delivered',
   },
   {

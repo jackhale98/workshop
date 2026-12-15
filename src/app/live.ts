@@ -106,6 +106,7 @@ function frame(now: number) {
       if (e.type === 'parted') { G.addPartedPiece(g, e.piece); toast(`Parted off a ${e.piece.zEnd.toFixed(1)} mm piece — it’s in your parts tray.`, 'good'); }
       else if (e.type === 'crash') { toast(e.message, 'bad'); caption(`✕ ${e.message}`, 'bad'); }
       else if (e.type === 'warn') { toast(e.message, 'warn'); caption(`♪ ${e.message}`, 'warn'); }
+      else if (e.type === 'info') caption(e.message, 'info');
     }
     if (r.touch) { g.flags.tutTouched = true; if (sim.toolId === 'hss-thread60') g.flags.thTouched = true; caption('♪ tick — the tool just marks the work. Zero the dial here if this is your reference.', 'info'); if (!root.ui.muted) audio.tick(); }
     if (r.knockedOff) { hands.powerFeed = 'off'; caption('♪ clack — the feed knocked off against the stop', 'info'); }

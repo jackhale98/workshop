@@ -247,14 +247,19 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   if (pushingIn ||
       (barHit && !barHitBefore) ||
       (t.kind === 'parting' && Math.abs(z1 - z0) > 1e-6 && (wouldCut(st, wp, z0, x0) || cuttingNow))) {
+    // spindle stopped and the carriage brought the tool up against a face it was clear of: that's how
+    // you touch a tool off in Z (a parting blade's side against the end of the bar, say)
+    const againstFace = !st.spindleOn && Math.abs(z1 - z0) > 1e-6 && !(barHit && !barHitBefore) && !wouldCut(st, wp, z0, x0);
     const msg = barHit && !barHitBefore
       ? barHit
-      : t.kind === 'parting' && Math.abs(z1 - z0) > 1e-6
-        ? 'A parting blade can’t cut sideways — wind it out before moving the carriage.'
-        : 'The spindle is stopped — the tool just pushes against the work.';
+      : againstFace
+        ? `The ${t.kind === 'parting' ? 'blade' : 'tool'} is up against the work. Zero Z here if this is your reference.`
+        : t.kind === 'parting' && Math.abs(z1 - z0) > 1e-6
+          ? 'A parting blade can’t cut sideways — wind it out before moving the carriage.'
+          : 'The spindle is stopped — the tool just pushes against the work.';
     Object.assign(st, saved);
     rep.blocked = true;
-    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: msg }); st.live.lastWarnT = st.t; }
+    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: againstFace ? 'info' : 'crash', message: msg }); st.live.lastWarnT = st.t; }
     return rep;
   }
   // ---- Half-nut dropping in ----

@@ -99,7 +99,8 @@ const entries: BinderEntry[] = [
   },
   {
     id: 'parting', title: 'Parting off',
-    body: 'The parting blade is thin and pokes out a long way, so keep the work short in the chuck, the gib snug, the blade square and on centre, and feed steadily. Don’t part off near the free end of long stickout.',
+    body: 'The parting blade is thin and pokes out a long way, so keep the work short in the chuck, the gib snug, the blade square and on centre, and feed steadily. Don’t part off near the free end of long stickout. Every tool sits in the post differently, so a Z zero set with the turning tool doesn’t fit the blade: with the spindle stopped, bring the blade’s side up against the end of the bar, zero Z, then move in the length you want plus the blade’s width.',
+    margin: '50 mm pin, 2 mm blade: zero on the end, part at −52.',
     sources: [],
   },
   {
