@@ -426,7 +426,7 @@ function MachineDeck() {
       {!sim.wp && <p className="warn small">Chuck some stock first (Setup).</p>}
       <div className="wheels">
         <Wheel label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={164}
-          reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'geared 6:1 at the work' : 'clockwise → towards the chuck'} accent={hands.geared} />
+          reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'geared 6:1 at the work' : 'clockwise → right · anticlockwise → left'} accent={hands.geared} />
         <Wheel label="Cross-slide" angle={xDialGrads(sim) * 3.6} grads={100} onTurn={(d) => { hands.crossDeg += d; }} size={164}
           reading={`${xDialGrads(sim).toFixed(1)} div${dd != null ? ` · Ø${dd.toFixed(3)}` : ''}`} hint="clockwise = in · 0.001 in radius / div" />
       </div>

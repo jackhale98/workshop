@@ -48,8 +48,8 @@ function keyRates(dt: number) {
   const k = hands.keys;
   const fine = k.has('Shift') ? 0.2 : 1;
   // degrees of wheel rotation per second while a key is held
-  if (k.has('ArrowLeft')) hands.carriageDeg += 360 * 0.5 * fine * dt;   // towards the chuck
-  if (k.has('ArrowRight')) hands.carriageDeg -= 360 * 0.5 * fine * dt;
+  if (k.has('ArrowLeft')) hands.carriageDeg -= 360 * 0.5 * fine * dt;   // anticlockwise: left, towards the chuck
+  if (k.has('ArrowRight')) hands.carriageDeg += 360 * 0.5 * fine * dt;  // clockwise: right, towards the tailstock
   if (k.has('ArrowUp')) hands.crossDeg += 360 * 0.25 * fine * dt;       // in
   if (k.has('ArrowDown')) hands.crossDeg -= 360 * 0.25 * fine * dt;
   if (k.has('[')) hands.topDeg += 360 * 0.1 * fine * dt;
@@ -78,7 +78,8 @@ function frame(now: number) {
   hands.carriageDeg = hands.crossDeg = hands.topDeg = hands.quillDeg = 0;
   const kRel = 1 - Math.exp(-realDt / TAU);
   const take = (k: keyof typeof pending) => { const v = Math.abs(pending[k]) < 0.01 ? pending[k] : pending[k] * kRel; pending[k] -= v; return v; };
-  const carriageMm = -(take('carriage') / 360) * WHEEL.carriageMmPerRev * (near ? 1 / 6 : 1);
+  // clockwise (+deg) moves the carriage to the right, towards the tailstock (+Z), as it reads on screen
+  const carriageMm = (take('carriage') / 360) * WHEEL.carriageMmPerRev * (near ? 1 / 6 : 1);
   const crossGrads = (take('cross') / 360) * WHEEL.crossGradsPerRev;
   const topGrads = (take('top') / 360) * WHEEL.topGradsPerRev;
   const quillMm = (take('quill') / 360) * WHEEL.quillMmPerRev;
