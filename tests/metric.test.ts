@@ -28,10 +28,14 @@ function setup(train: MetricTrain, seed: string): LatheState {
 }
 
 /** Passes with the half-nut closed throughout: cut to 27 mm, stop, wind out, reverse back, stop, wind in, forward. */
-function metricPasses(st: LatheState, openNut = false) {
+/** Long synchronous runs starve the test runner's heartbeat: give the event loop a turn between passes. */
+const breathe = () => new Promise((r) => setImmediate(r));
+
+async function metricPasses(st: LatheState, openNut = false) {
   st.thread.halfNut = 'closing';
   for (let i = 0; i < 20000 && (st.thread.halfNut as string) !== 'closed'; i++) step(st, idle(), DT);
   for (const d of [6, 5, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1]) {
+    await breathe();
     for (let i = 0; i < 10; i++) step(st, { ...idle(), dTop: d / 10 }, DT);
     if (openNut) { st.thread.halfNut = 'closing'; for (let i = 0; i < 20000 && (st.thread.halfNut as string) !== 'closed'; i++) step(st, idle(), DT); }
     const zStop = st.wp!.zEnd - 27;
@@ -71,9 +75,9 @@ describe('metric threads on the Southfield', () => {
     expect(cheat).toBeLessThan(0.025);
   });
 
-  it('half-nut kept closed, back in reverse: one clean M10 × 1.5 that the nut runs onto', () => {
+  it('half-nut kept closed, back in reverse: one clean M10 × 1.5 that the nut runs onto', async () => {
     const st = setup('127', 'm3');
-    metricPasses(st);
+    await metricPasses(st);
     expect(st.wp!.thread!.crossed).toBe(false);
     expect(st.wp!.thread!.metric).toBe(1.5);
     const f = tryNut(st.wp!, M10_STUD);
@@ -81,9 +85,9 @@ describe('metric threads on the Southfield', () => {
     expect(['good', 'snug']).toContain(f.verdict);
   }, 180_000);
 
-  it('open the half-nut on a metric thread and the dial can’t find the groove again', () => {
+  it('open the half-nut on a metric thread and the dial can’t find the groove again', async () => {
     const st = setup('127', 'm4');
-    metricPasses(st, true);
+    await metricPasses(st, true);
     expect(st.wp!.thread!.crossed).toBe(true);
   }, 180_000);
 
