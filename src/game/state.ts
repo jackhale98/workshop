@@ -8,7 +8,7 @@ import { material } from '../content/materials';
 import { makeRng, normal, split, type RngState } from '../core/rng';
 import { apply, initLathe, placeFour, settingFor, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
-import { evaluateNut, tryNut, type NutFit, type StudFit } from '../sim/fit';
+import { AXLE_STUD, CLAMP_STUD, evaluateNut, tryNut, type NutFit, type StudFit } from '../sim/fit';
 import { maxOD, MAX_OUT_SUPPORTED } from '../sim/lathe';
 import { cloneWp, makeRoundStock, type Workpiece } from '../sim/workpiece';
 import { lathePose, squareSection, translation, type PartGeom } from '../geom/history';
@@ -233,6 +233,10 @@ function storyCheck(g: GameState) {
     note(g, 'Millbrook Makerspace', 'Another one for the big printer: a long, thin axle. 150 mm of 12 mm shaft that has to be the same size end to end.');
     note(g, 'Margin note, binder p.34', 'Long and thin: hold the end with the tailstock centre, or it springs away and comes out fat in the middle of nowhere. And if you hold it with the centre, the tailstock had better be on the spindle’s axis — this one isn’t.', 'tailstock');
   }
+  if (g.lathe.tailLocked && !g.jobs.some((j) => j.key === 'adjuster')) {
+    g.jobs.push(keyJob('adjuster', g.day));
+    note(g, 'Spoke & Chain bikes', 'You can cut threads now? I’ve a track bike with a stripped chain adjuster. ½-20 — I’ll leave the nut with you.');
+  }
   if (g.lathe.tailAligned && !f.bearingNote) {
     f.bearingNote = true;
     note(g, 'Margin note, binder p.36', 'Lever the chuck up with the indicator on it. If it lifts more than a hundredth, the headstock bearings want taking up — shims and cap nuts, a bit at a time, and feel it after a run. (R5)', 'bearings');
@@ -289,7 +293,7 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
     g.parts = g.parts.filter((p) => !itemIds.includes(p.id));
     g.capability.latheParts += itemIds.length;
     if (res.reports.every((r) => r.ok)) {
-      const tightest = Math.min(...j.features.map((f) => (f.kind === 'length' ? Infinity : f.kind === 'tir' ? f.max : Math.max(f.plus, f.minus))));
+      const tightest = Math.min(...j.features.map((f) => (f.kind === 'length' || f.kind === 'thread' ? Infinity : f.kind === 'tir' ? f.max : Math.max(f.plus, f.minus))));
       g.capability.bestTol = Math.min(g.capability.bestTol, tightest);
     }
   }
@@ -815,15 +819,22 @@ export function halfNut(g: GameState, close: boolean): string | null {
 }
 
 /** Run the clamp nut onto the thread of the work in the chuck, or of a part (spindle stopped). */
+/** Which nut on the bench fits this thread: the customer's ½-20 when there's one to try, else the old clamp nut. */
+export function nutFor(g: GameState, wp: Workpiece | null | undefined): { spec: typeof CLAMP_STUD; name: string } {
+  if (wp?.thread?.tpi === 20 && g.jobs.some((j) => j.key === 'adjuster')) return { spec: AXLE_STUD, name: 'the customer’s ½-20 nut' };
+  return { spec: CLAMP_STUD, name: 'the clamp nut' };
+}
+
 export function tryClampNut(g: GameState, partId?: string): StudFit | string {
   const p = partId ? g.parts.find((x) => x.id === partId) : null;
   const wp = p ? p.wp : g.lathe.sim?.wp;
   if (!wp) return 'Nothing to try the nut on.';
   if (!p && g.lathe.sim?.spindleOn) return 'Stop the spindle before you put a nut on it.';
   spend(g, 1);
-  const r = tryNut(wp);
-  if (r.verdict === 'good' || r.verdict === 'snug') g.flags.thNutGood = true;
-  log(g, `Tried the clamp nut: ${r.feel}`);
+  const nut = nutFor(g, wp);
+  const r = tryNut(wp, nut.spec);
+  if (nut.spec === CLAMP_STUD && (r.verdict === 'good' || r.verdict === 'snug')) g.flags.thNutGood = true;
+  log(g, `Tried ${nut.name}: ${r.feel}`);
   flagBinder(g, 'threading');
   return r;
 }

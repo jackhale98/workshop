@@ -2,6 +2,7 @@
  * game/jobs — customers, key jobs, template jobs, inspection reports and pay (GAME_DESIGN §14; ECONOMY §5).
  */
 import { next, pick, uniform, type RngState } from '../core/rng';
+import { AXLE_STUD, tryNut } from '../sim/fit';
 import { flipWp, idxFromEnd, poseOf, solidAt, zoneStats, type Workpiece } from '../sim/workpiece';
 import { buildSolid, contoursAt } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
@@ -23,7 +24,9 @@ export type Feature =
   /** throw: how far the outside's centre sits from the bore's centre at s from the end (an eccentric) */
   | { kind: 'ecc'; label: string; s: number; nominal: number; plus: number; minus: number; ref?: 'bore' | 'body'; sRef?: number }
   /** runout: the outside over [s0, s1] turned on the datum zone [r0, r1] (in V-blocks), total indicated */
-  | { kind: 'tir'; label: string; s0: number; s1: number; r0: number; r1: number; max: number };
+  | { kind: 'tir'; label: string; s0: number; s1: number; r0: number; r1: number; max: number }
+  /** an outside thread from the end, tried in the customer's nut */
+  | { kind: 'thread'; label: string; spec: 'axle-stud' };
 
 export interface Job {
   id: string;
@@ -102,6 +105,18 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       const ok = dev <= f.plus + 1e-9 && -dev <= f.minus + 1e-9;
       worst = Math.max(worst, Math.abs(dev) / Math.max(dev >= 0 ? f.plus : f.minus, 1e-6));
       checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ±${f.plus}`, actual: fmt(e, 3), ok });
+      continue;
+    }
+    if (f.kind === 'thread') {
+      const spec = AXLE_STUD;
+      const r = tryNut(part, spec);
+      const pdOk = r.pd != null && r.pd >= spec.pd[0] - 1e-9 && r.pd <= spec.pd[1] + 1e-9;
+      const fits = r.verdict === 'good' || r.verdict === 'snug';
+      const lenOk = r.threadLen >= spec.threadLen - 0.5;
+      const ok = fits && lenOk;
+      worst = Math.max(worst, ok ? (pdOk ? 0.5 : 0.95) : 2);
+      checks.push({ label: `${f.label} — the nut`, spec: `½-20 UNF, ${spec.threadLen} long, runs on by hand`, actual: r.feel, ok });
+      if (r.pd != null) checks.push({ label: `${f.label} pitch Ø`, spec: `${fmt(spec.pd[0], 3)}–${fmt(spec.pd[1], 3)}`, actual: fmt(r.pd, 3), ok: pdOk || fits });
       continue;
     }
     if (f.kind === 'tir') {
@@ -282,6 +297,14 @@ export function keyJob(key: string, day: number): Job {
           { kind: 'length', label: 'Length', nominal: 120.0, plus: 0.2, minus: 0.2 },
         ],
         pay: 140, refHours: 3.5, deadlineDay: day + 7 };
+    case 'adjuster':
+      return { ...base, customer: 'bikeshop', title: 'Axle adjuster stud ½-20', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'imperial',
+        brief: 'A chain adjuster stud for a track bike: ½ in steel, 40 long, threaded ½-20 UNF for 20 from one end. My nut’s on your bench — it has to run on by hand, all the way, without rocking.',
+        features: [
+          { kind: 'thread', label: 'Thread', spec: 'axle-stud' },
+          { kind: 'length', label: 'Length', nominal: 40.0, plus: 0.3, minus: 0.3 },
+        ],
+        pay: 60, refHours: 1.5, deadlineDay: day + 4 };
     case 'pin':
       return { ...base, customer: 'makerspace', title: 'Hinge pin for the laser-cutter lid', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
         brief: 'Our laser-cutter lid hinge pin sheared. Needs to be 12 mm, 45 long. Not fussy, but it has to slide into the hinge.',

@@ -34,6 +34,11 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0r. A customer's thread
+
+- **The adjuster stud** (Spoke & Chain, offered once R3 is done): ½-20 UNF, 20 long from the end of a 40 mm stud, inspected the way the customer would — with their nut (`tryNut` against the ½-20 2A/2B spec, `AXLE_STUD`). 20 TPI is even, so the half-nut picks up on any line; the test closes on whatever line comes round next and gets one clean thread.
+- **Job features** gain `thread` (the nut test, plus the pitch Ø shown). The lathe's *Try the nut* button uses whichever nut fits the thread on the work (the clamp nut for 13, the customer's for 20).
+
 ## 0q. R5: the headstock bearings, and the arc so far
 
 - **Bearings.** The headstock's plain bronze bearings have 0.05 mm clearance as found (`cond.bearing`). The spindle's stiffness at the tool falls with clearance beyond 0.012 (`spindleStiff`: ~26 kN/mm as found vs 60), which shows up as more deflection and an earlier chatter limit, and the finish is ~11 % rougher (`bearingRa`). The earlier arc still balances (all tests unchanged).

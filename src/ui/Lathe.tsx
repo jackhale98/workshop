@@ -366,7 +366,7 @@ function MeasureTab() {
           if (typeof r !== 'string' && !r.ok && r.note) toast(r.note, 'warn');
         }}>Take reading ({INSTRUMENTS[inst].timeMin} min)</button>
         <button className="btn" onClick={() => act((d) => G.waitCool(d, 10))}>Let it cool 10 min</button>
-        {wp?.thread && <button className="btn" data-coach="btn:trynut" onClick={() => { const r = act((d) => G.tryClampNut(d, part?.id)); toast(typeof r === 'string' ? r : r.feel, typeof r === 'string' ? 'warn' : r.verdict === 'good' || r.verdict === 'snug' ? 'good' : 'warn'); }}>Try the clamp nut (1 min)</button>}
+        {wp?.thread && <button className="btn" data-coach="btn:trynut" onClick={() => { const r = act((d) => G.tryClampNut(d, part?.id)); toast(typeof r === 'string' ? r : r.feel, typeof r === 'string' ? 'warn' : r.verdict === 'good' || r.verdict === 'snug' ? 'good' : 'warn'); }}>Try {G.nutFor(g, wp).name} (1 min)</button>}
       </div>
       {wp && kind === 'od' && <p className="small muted">Rule of ten: {INSTRUMENTS[inst].name.split(' (')[0]} is good for tolerances of about ±{(INSTRUMENTS[inst].resolution * (INSTRUMENTS[inst].units === 'imperial' ? 25.4 : 1) * 5).toFixed(3)} mm.</p>}
       <table className="paper">

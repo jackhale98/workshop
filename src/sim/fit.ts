@@ -82,6 +82,18 @@ export const CLAMP_STUD = {
   shank: [12.0, 12.75] as [number, number],
 };
 
+/** ½-20 UNF class 2A, and the customer's nut (2B, mid-band) [VERIFY R-10]. */
+export const AXLE_STUD: typeof CLAMP_STUD = {
+  tpi: 20,
+  major: [12.461, 12.667],                        // 0.4906–0.4987 in
+  pd: [11.732, 11.841],                           // 0.4619–0.4662 in
+  nutPd: 11.94,
+  nutMinor: 11.45,
+  threadLen: 20,
+  length: [39.7, 40.3],
+  shank: [12.0, 12.75],
+};
+
 export type NutVerdict = 'none' | 'wrongPitch' | 'crossed' | 'wontStart' | 'binds' | 'snug' | 'good' | 'loose';
 export interface StudFit {
   verdict: NutVerdict;
