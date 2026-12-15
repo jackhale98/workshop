@@ -34,6 +34,9 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0j. 3D spike (D-3)
+See docs/SPIKE_3D.md. manifold-3d works in the browser and on a throttled phone profile when booleans run per setup (chucking ~0.1–0.2 s at 4× CPU slowdown, unchucking < 15 ms); per-frame coverage must use a precomputed ray table. `src/geom/solid.ts`, `tests/spike-solid.test.ts`, and a demo at `/spike.html` (not cached offline, not loaded by the game).
+
 ## 0i. Z zero survives tool changes; each tool is touched off (owner choice, 2026-12-14)
 - A tool change used to re-zero the Z readout 3 mm past the end of the bar (where the new tool is brought up), silently replacing the player's zero — the guide then said “Z ≈ −55” for a 50 mm pin. Now the readout is the carriage's: it keeps the zero, and since each tool sits differently in the post it is out by the difference after a change (the parting blade by 3.4 mm) until you touch the new tool off and zero again. Chucking new work still starts the readout at the work.
 - With the spindle stopped, bringing a tool up against a face it was clear of is a Z touch-off (“The blade is up against the work. Zero Z here…”), not a crash.

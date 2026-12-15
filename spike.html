@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Workshop — 3D spike (off-centre work)</title>
+    <link rel="icon" type="image/png" href="./icons/favicon-64.png" />
+    <style>
+      body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #f4f1ea; color: #1b1d21; }
+      header { padding: 10px 14px; border-bottom: 2px solid #1b1d21; }
+      h1 { font-size: 16px; margin: 0 0 4px; }
+      #view { width: 100%; height: 46vh; display: block; background: #fffdf8; touch-action: none; }
+      .row { display: flex; gap: 10px; align-items: center; padding: 8px 14px; flex-wrap: wrap; }
+      pre { margin: 0; padding: 8px 14px; font-size: 12px; white-space: pre-wrap; }
+      button { font: inherit; padding: 6px 12px; border: 2px solid #1b1d21; background: #fffdf8; }
+    </style>
+  </head>
+  <body>
+    <header><h1>3D spike: a turned part, re-chucked off-centre, skimmed, inspected</h1>
+      <div>Drag to orbit. Timings are the median of 5 runs on this device.</div></header>
+    <canvas id="view"></canvas>
+    <div class="row"><label>Offset e <input id="e" type="range" min="0" max="4" step="0.25" value="2" /></label><span id="ev">2.00 mm</span><button id="run">Run again</button></div>
+    <pre id="out">loading…</pre>
+    <script type="module" src="/src/spike/main.ts"></script>
+  </body>
+</html>

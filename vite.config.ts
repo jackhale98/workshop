@@ -18,7 +18,8 @@ function serviceWorker(): Plugin {
       const files = Object.keys(bundle);
       const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [relative('public', join(d, e.name))]));
       const pub = walk('public').map((f) => f.split('\\').join('/'));
-      const all = ['./', ...[...files, ...pub].filter((f) => !f.endsWith('.map'))];
+      // the 3D spike page and its WASM aren't part of the game yet: don't make every install download them
+      const all = ['./', ...[...files, ...pub].filter((f) => !f.endsWith('.map') && !/spike|\.wasm$|manifold/.test(f))];
       const version = createHash('sha256').update(all.join('|')).digest('hex').slice(0, 12);
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: swSource(version, all) });
     },
@@ -54,6 +55,10 @@ export default defineConfig(({ mode }) => ({
   plugins: mode === 'single' ? [react(), viteSingleFile()] : [react(), serviceWorker()],
   // relative asset paths so the build works under https://<user>.github.io/<repo>/
   base: './',
-  build: { outDir: mode === 'single' ? 'dist-single' : 'dist' },
+  build: {
+    outDir: mode === 'single' ? 'dist-single' : 'dist',
+    // the 3D spike page ships beside the game so it can be tried on a phone (not in the single-file build)
+    rollupOptions: mode === 'single' ? undefined : { input: { main: 'index.html', spike: 'spike.html' } },
+  },
   test: { globals: true, environment: 'node', include: ['tests/**/*.test.ts'], testTimeout: 30000 },
 }));
