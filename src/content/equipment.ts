@@ -68,5 +68,6 @@ export const SOUTHFIELD_9: LatheDef = LatheDefSchema.parse({
     chuckTirMm: 0.08,
     spindleStiffness: 60000,
     tailstockOffsetMm: 0.11,
+    spindleBearingClearanceMm: 0.05,
   },
 });

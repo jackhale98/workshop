@@ -29,7 +29,16 @@ export interface LatheCond {
   tailOff: number;
   /** the tailstock clamps where it's put (R3's stud): a centre can take a load */
   tailLocks?: boolean;
+  /** clearance in the headstock's plain bearings, mm (as found 0.05; adjusted ~0.01) */
+  bearing?: number;
 }
+
+/** Bearings set right: about this much clearance. Looser and the spindle lifts under a cut. [BAL][VERIFY] */
+export const BEARING_GOOD = 0.012;
+/** The spindle's radial stiffness at the tool: the bearings' clearance lets it lift. N/mm [BAL] */
+export const spindleStiff = (st: LatheState) => st.cond.spindleK / (1 + Math.max(0, (st.cond.bearing ?? BEARING_GOOD) - BEARING_GOOD) / 0.03);
+/** A spindle wandering in loose bearings leaves a rougher surface. [BAL] */
+export const bearingRa = (st: LatheState) => 1 + 3 * Math.max(0, (st.cond.bearing ?? BEARING_GOOD) - BEARING_GOOD);
 
 export interface LatheState {
   version: 1;
@@ -207,7 +216,7 @@ export function initLathe(seed: string, cond?: Partial<LatheCond>): LatheState {
   const c = SOUTHFIELD_9.components;
   const condFull: LatheCond = {
     backlashX: c.crossNutBacklashMm, gib: c.gibCondition, misalign: c.headstockMisalignRad,
-    chuckTir: c.chuckTirMm, spindleK: c.spindleStiffness, tailOff: c.tailstockOffsetMm, ...cond,
+    chuckTir: c.chuckTirMm, spindleK: c.spindleStiffness, tailOff: c.tailstockOffsetMm, bearing: c.spindleBearingClearanceMm, ...cond,
   };
   const mmPerGrad = (SOUTHFIELD_9.crossSlide.leadIn * MM_PER_INCH) / SOUTHFIELD_9.crossSlide.grads;
   return {
@@ -461,7 +470,7 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
     const kc = specificCuttingForce(m, h, t.rakeDeg, wear) * skinF;
 
     // Deflection (2 iterations: deflection reduces the real depth of cut)
-    const cW = cw(zc) + 1 / st.cond.spindleK;
+    const cW = cw(zc) + 1 / spindleStiff(st);
     let cBar = 0;
     if (isBore) {
       const over = Math.max(wp.zEnd - zt + 8, 10);
@@ -525,6 +534,7 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
     // Surface finish (§4.5)
     const floor = t.toolMaterial === 'hss' ? 0.4 : 0.3;
     let ra = Math.max(floor, raTheoretical(o.f, Math.max(rEps, 0.05))) * (1 + 2 * wear * wear);
+    ra *= bearingRa(st);
     if (bue) ra *= 3;
     if (chatter) ra *= 4;
     if (stall) ra *= 1.5;
@@ -1023,7 +1033,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       const pieceGeom = historyForPiece(st, zLeft + (tool(st).width ?? 2));
       const m = material(wp!.materialId);
       const t = tool(st);
-      const cw = workComplianceFor(st, wp!, m)(zLeft + 1) + 1 / st.cond.spindleK;
+      const cw = workComplianceFor(st, wp!, m)(zLeft + 1) + 1 / spindleStiff(st);
       const kEff = 1 / (cw + 1 / toolTipKStiffness(st.cond.gib));
       const f = 0.04;
       const kc = specificCuttingForce(m, f, t.rakeDeg, st.wear.parting ?? 0);

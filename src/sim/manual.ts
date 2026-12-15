@@ -16,7 +16,7 @@ import { clamp } from '../core/units';
 import { zeroContrib } from './errors';
 import {
   barCollision, cool, feedMm, heatStep, historyForPiece, maxOD, placeFour, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workComplianceFor,
-  centreHole, centreSeatZ, tailAxisOffset, tailSupported,
+  centreHole, centreSeatZ, tailAxisOffset, tailSupported, spindleStiff, bearingRa,
   BUE_RADIAL, E_HSS, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
@@ -320,7 +320,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   let kc = specificCuttingForce(m, h, t.rakeDeg, wear0);
   const cwFn = workComplianceFor(st, wp, m);
   const zc = z1 + t.noseRadius;
-  const cW = cwFn(clamp(zc, 0, wp.zEnd)) + 1 / st.cond.spindleK;
+  const cW = cwFn(clamp(zc, 0, wp.zEnd)) + 1 / spindleStiff(st);
   let cBar = 0;
   if (isBore) cBar = (Math.max(wp.zEnd - z1 + 8, 10) ** 3) / (3 * E_HSS * secondMoment(t.diameter ?? 8));
   const cT = 1 / kTool + cBar;
@@ -333,6 +333,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   const rub = st.live.engaged && (h < H_MIN || apLag < 0.01 || wear0 > 0.8);
   const floor = t.toolMaterial === 'hss' ? 0.4 : 0.3;
   let ra = Math.max(floor, raTheoretical(Math.max(f, 0.005), Math.max(t.noseRadius, 0.05))) * (1 + 2 * wear0 * wear0);
+  ra *= bearingRa(st);
   if (bue) ra *= 3;
   if (st.live.chatter) ra *= 4;
   if (rub) ra *= 1.3;

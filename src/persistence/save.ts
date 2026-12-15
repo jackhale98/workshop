@@ -64,6 +64,13 @@ const migrations: Record<number, (g: any) => any> = {
     }
     return g;
   },
+  // v7 → v8: the headstock bearings (R5): as found they're loose
+  7: (g) => {
+    const sim = g.lathe?.sim;
+    if (sim?.cond) sim.cond.bearing ??= 0.05;
+    if (g.lathe) { g.lathe.bearingsAdjusted ??= false; g.lathe.bearingRunIn ??= false; g.lathe.bearingLift ??= null; }
+    return g;
+  },
 };
 
 /** Every saved surface (in the sim, the parts tray, stock offcuts, four-jaw bases) gets a zero array for a new error source. */

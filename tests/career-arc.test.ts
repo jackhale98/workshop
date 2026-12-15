@@ -17,6 +17,11 @@ function idealPart(g: G.GameState, job: Job, k = 0): string {
   const D = od ? od.nominal + (od.plus - od.minus) / 2 : 20;
   const wp = makeRoundStock({ id: `ideal-${job.id}-${k}`, materialId: job.materialId, dia: D, stickout: L, gripLength: 0, chuckE: 0, setup: 1 });
   if (id) { const b = (id.nominal + (id.plus - id.minus) / 2) / 2; for (let i = 0; i < wp.n; i++) wp.inner.r[i] = b; }
+  // a stepped part: each diameter over its span (measured from the end)
+  for (const f of job.features) if (f.kind === 'od' && f.span) {
+    const d = f.nominal + (f.plus - f.minus) / 2;
+    for (let i = 0; i < wp.n; i++) { const sEnd = L - (i + 0.5) * 0.05; if (sEnd >= f.span[0] && sEnd <= f.span[1]) wp.outer.r[i] = d / 2; }
+  }
   for (let i = 0; i < wp.n; i++) { wp.outer.pass[i] = 1; wp.outer.ra[i] = 1.2; }
   g.parts.push({ id: wp.id, label: job.title, materialId: job.materialId, wp, madeDay: g.day, tapped: false });
   return wp.id;
@@ -99,16 +104,35 @@ function play(seed: string) {
   expect(G.buyItem(g, 'fourjaw')).toBeNull();
   expect(G.buyItem(g, 'dial-ind')).toBeNull();
   mark(`bought the four-jaw and indicator after ${waited} more day(s) of template work`);
+
+  // R3 (covered by the threading tests), then the four-jaw work (covered by the four-jaw tests): booked, paid
+  g.lathe.tailLocked = true; g.lathe.sim!.cond.tailLocks = true; work(3); mark('R3: clamp stud fitted');
+  for (const k of ['block', 'eccentric']) {
+    const j = key(k)!; G.acceptJob(g, j.id); work(j.refHours * 1.5);
+    j.status = 'delivered'; g.cash += j.pay; mark(`delivered ${j.title} (four-jaw, ${j.pay} ¤)`);
+  }
+  G.endDay(g);
+  // the long axle: R4 first, then the job
+  expect(key('axle')).toBeTruthy();
+  work(2); g.lathe.sim!.cond.tailOff = 0.005; g.lathe.tailAligned = true; mark('R4: tailstock lined up by test cut');
+  expect(G.buyStock(g, G.STOCK_CATALOG.findIndex((c) => Math.abs(c.dia - 15.875) < 0.01))).toBeNull();
+  doJob(key('axle')!);
+  // the magneto shaft between centres
+  expect(key('shaft')).toBeTruthy();
+  expect(G.buyStock(g, G.STOCK_CATALOG.findIndex((c) => Math.abs(c.dia - 15.875) < 0.01))).toBeNull();
+  doJob(key('shaft')!);
+  expect(key('shaft')!.result!.reports[0].ok).toBe(true);
+  templateDay();
   return { g, trail, minCash: minCash() };
 }
 
-describe('the first arc, start to the eccentric', () => {
-  it('every gate opens in order, cash never drops below a week’s rent, and the arc fits in a couple of shop weeks', () => {
+describe('the first arc, start to the magneto shaft', () => {
+  it('every gate opens in order, cash never drops below a week’s rent, and the arc fits in about three shop weeks', () => {
     for (const seed of ['arc-a', 'arc-b', 'arc-c']) {
       const { g, trail, minCash } = play(seed);
       if (seed === 'arc-a') console.log(trail.map((t) => `day ${t.day} · ${t.cash} ¤ · ${t.event}`).join('\n'));
       expect(minCash).toBeGreaterThanOrEqual(G.RENT);
-      expect(g.day).toBeLessThanOrEqual(14);
+      expect(g.day).toBeLessThanOrEqual(21);
       expect(g.hasFourJaw).toBe(true);
     }
   });

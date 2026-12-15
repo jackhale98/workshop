@@ -29,6 +29,9 @@ npm run e2e            # browser playthroughs on the build (phone + desktop); PW
 4. **Restoration R1:** turn, drill, part off and tap a bronze nut on the same worn lathe, then install it. Its fit sets the new backlash. **R2:** adjust the gib (chatter drops). Make a **carriage stop**, and a **bar stop** for batch work: each spacer is pull the bar to the stop, turn, drill, part off; the ledger counts the minutes the stops save.
 5. **R3, the first thread:** single-point a ½-13 tailstock clamp stud — change gears, thread dial and half-nut, top slide at 29½°, gauge it with the old nut (or three wires).
 6. Customer work from the bike shop (aluminium spacers), the restorer (a ±0.01 mm bronze bushing, which needs a micrometer by the rule of ten) and the makerspace (a slender pin, where deflection bites), plus template jobs.
+7. **The four-jaw:** dial work in with an indicator, or set it off on purpose — the restorer's oil-pump eccentric, the makerspace's spigot on a square block.
+8. **The tailstock:** centre drill, hold long work with the live centre, and **R4** — line the tailstock up by test cut, or long work comes out tapered (the makerspace's 150 mm printer axle needs it).
+9. **Between centres:** catch plate, dog and two centres. Turned end for end, the work stays on one axis (the restorer's magneto shaft, journals true to 0.02 TIR). **R5:** take up the headstock's plain bearings — lift test, cap nuts, run it in and feel it.
 
 ## Layout
 

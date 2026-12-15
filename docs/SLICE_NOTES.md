@@ -34,6 +34,13 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0q. R5: the headstock bearings, and the arc so far
+
+- **Bearings.** The headstock's plain bronze bearings have 0.05 mm clearance as found (`cond.bearing`). The spindle's stiffness at the tool falls with clearance beyond 0.012 (`spindleStiff`: ~26 kN/mm as found vs 60), which shows up as more deflection and an earlier chatter limit, and the finish is ~11 % rougher (`bearingRa`). The earlier arc still balances (all tests unchanged).
+- **R5.** *Lift test* (needs a dial indicator; reads the clearance ±0.002, to the instrument's resolution). *Bearing caps* wheel (1 turn ≈ 0.02 mm), set them (15 min; 10 % scatter). *Run it in* (20 min at 760): the headstock's temperature after the run comes from how tight they are — over ~55 °C is too tight (back them off), over 0.025 mm still rumbles. Done when a run-in comes back right. Nothing reveals the clearance except the lift test.
+- Story: once R4 is done, a margin note points at the bearings. The balancing playthrough now runs on to the magneto shaft (day 6 for an ideal player; cash never under a week's rent).
+- Save v8 (loose bearings for older saves).
+
 ## 0p. Between centres, and where each setting's axis was
 
 - **Poses.** Every setting a part is held in now records where its axis of rotation sat, in the part's own frame (`wp.poses[setup]`). A three-jaw puts the axis on whatever surface it grips, off by its runout in a random direction; the four-jaw puts it where the jaws were dialled; a pulled-out bar starts from the raw bar. Flipping a part mirrors the poses; parting gives the piece the end's record. Runout between two surfaces is twice the distance between their settings' axes — the indicator reading in the lathe and the new **TIR** inspection feature both use it.

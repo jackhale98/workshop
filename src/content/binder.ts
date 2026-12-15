@@ -62,6 +62,11 @@ const entries: BinderEntry[] = [
     margin: 'Grease the dead centre if you use one. The live centre in the drawer doesn’t need it.', sources: [],
   },
   {
+    id: 'bearings', title: 'Spindle bearings',
+    body: 'The Southfield’s spindle runs in plain bronze bearings, each with a cap held down on shims. As they wear the spindle gets room to lift, and under a cut it does: the work chatters and the finish goes grey. To check, put an indicator on the chuck rim, push a bar under the chuck and lift gently. A hundredth or so is right. To take it up, ease a shim out or snug the cap nuts, a little at a time, both bearings evenly. Then run it at a good speed for twenty minutes and put your hand on the headstock: warm is fine, too hot to hold means too tight. Back it off before it scores the bronze.',
+    margin: 'Oil the cups every morning. A dry plain bearing is a ruined one.', sources: [],
+  },
+  {
     id: 'deflection', title: 'Stickout and deflection',
     body: 'Work held only in the chuck is a cantilever: the cutting force pushes it away from the tool, and the further from the jaws, the more it springs — it goes up with the cube of the length. The free end comes out oversize. Keep stickout short: past about three diameters it starts to show, past five you need support or very light cuts.',
     sources: ['Cooper & DeRuntz (2007), L/D and surface roughness', 'beam tables: δ = F·L³/(3EI)'],

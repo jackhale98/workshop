@@ -453,6 +453,7 @@ function RestoreTab() {
       </div>
       <StudCard />
       <TailstockCard />
+      <BearingsCard />
       <div className="card">
         <div className="title">Tooling · carriage stop</div>
         <p className="small">A shop-made stop clamped to the bed: power-fed shoulders and parting positions repeat to ±0.01 mm.</p>
@@ -497,6 +498,36 @@ function StudCard() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** R5: the headstock's plain bearings — lift test, take up the caps a little, run it in and feel it. */
+function BearingsCard() {
+  const g = useGame();
+  const sim = g.lathe.sim!;
+  const [turned, setTurned] = useState(0);   // degrees on the cap nuts (1 turn ≈ 0.02 mm of clearance)
+  const [msg, setMsg] = useState('');
+  const mm = (turned / 360) * 0.02;
+  const hasInd = g.instruments.includes('dial-ind') || g.instruments.includes('dti');
+  return (
+    <div className="card">
+      <div className="title">R5 · Spindle bearings</div>
+      <p className="small">The spindle runs in two plain bronze bearings with shimmed caps. Worn loose, it lifts under a cut: chatter and a poorer finish. Indicator on the chuck, lever it up and read the lift. Take the caps up a little at a time — too tight and the bearing runs hot. Run it in and feel the headstock.</p>
+      <p className="small">{g.lathe.bearingsAdjusted ? <b className="good">Taken up and run in ✓</b> : 'As found: it rocks when you lever the chuck.'}{g.lathe.bearingLift != null ? ` Last lift test: ${g.lathe.bearingLift.toFixed(2)} mm.` : ''} <button className="btn sm" onClick={() => setUI({ screen: 'binder', binderPage: 'bearings' })}>Binder: spindle bearings</button></p>
+      <div className="row tight">
+        <button className="btn sm" disabled={!hasInd || g.lathe.seized || sim.spindleOn} onClick={() => { let m = ''; act((d) => { m = G.liftTest(d); }); setMsg(m); }}>Lift test (5 min)</button>
+        <button className="btn sm" disabled={g.lathe.seized || sim.spindleOn} onClick={() => { let m = ''; act((d) => { m = G.bearingRunIn(d).text; }); setMsg(m); }}>Run it in, feel it (20 min)</button>
+      </div>
+      {!hasInd && <p className="small muted">A dial indicator (Market) to read the lift.</p>}
+      {msg && <p className="small mono">{msg}</p>}
+      <div className="row" style={{ alignItems: 'center' }}>
+        <Wheel label="Bearing caps" angle={turned} onTurn={(d) => setTurned((t) => t + d)} size={112}
+          reading={`${mm >= 0 ? 'up ' : 'off '}${Math.abs(mm).toFixed(3)} mm`} hint="clockwise = tighter · 0.02 mm a turn" />
+        <div className="stack" style={{ gap: 6 }}>
+          <button className="btn primary" disabled={Math.abs(mm) < 0.0005 || g.lathe.seized || sim.spindleOn} onClick={() => { act((d) => G.adjustBearings(d, mm)); setTurned(0); setMsg(''); }}>Set the caps (15 min)</button>
+        </div>
+      </div>
     </div>
   );
 }

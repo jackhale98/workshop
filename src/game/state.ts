@@ -17,7 +17,7 @@ import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -57,6 +57,10 @@ export interface GameState {
     /** R4: times the tailstock's been set over and locked; and whether it's now on the spindle axis (to ~0.02 mm) */
     tailSetovers?: number;
     tailAligned?: boolean;
+    /** R5: the headstock bearings — adjusted (and run in to check), and the last lift-test reading */
+    bearingsAdjusted?: boolean;
+    bearingRunIn?: boolean;
+    bearingLift?: number | null;
   };
   jobs: Job[];
   rel: Record<CustomerId, number>;
@@ -229,6 +233,10 @@ function storyCheck(g: GameState) {
     note(g, 'Millbrook Makerspace', 'Another one for the big printer: a long, thin axle. 150 mm of 12 mm shaft that has to be the same size end to end.');
     note(g, 'Margin note, binder p.34', 'Long and thin: hold the end with the tailstock centre, or it springs away and comes out fat in the middle of nowhere. And if you hold it with the centre, the tailstock had better be on the spindle’s axis — this one isn’t.', 'tailstock');
   }
+  if (g.lathe.tailAligned && !f.bearingNote) {
+    f.bearingNote = true;
+    note(g, 'Margin note, binder p.36', 'Lever the chuck up with the indicator on it. If it lifts more than a hundredth, the headstock bearings want taking up — shims and cap nuts, a bit at a time, and feel it after a run. (R5)', 'bearings');
+  }
   if (done('axle') && !g.jobs.some((j) => j.key === 'shaft')) {
     g.jobs.push(keyJob('shaft', g.day));
     note(g, 'H. Lindqvist Restorations', 'Your axle went down well at the makerspace. I’ve a shaft for you: two journals that have to run true to each other. Turn it end for end in a chuck and you’ll be chasing your tail.');
@@ -356,6 +364,58 @@ export function adjustGib(g: GameState) {
   spend(g, 35);
   log(g, 'Adjusted the cross-slide gib: the slide moves smoothly with a little drag now. (Restoration R2)');
   flagBinder(g, 'gibs');
+}
+
+/* ---------------- R5: the spindle bearings ---------------- */
+
+/** Lift test: indicator on the chuck, a bar under it, lift. Reads the bearing clearance (if you own an indicator). */
+export function liftTest(g: GameState): string {
+  const sim = g.lathe.sim; if (!sim) return 'No lathe.';
+  if (g.lathe.seized) return 'Free the lathe first.';
+  const inst = g.instruments.includes('dial-ind') ? 'dial-ind' : g.instruments.includes('dti') ? 'dti' : null;
+  if (!inst) return 'You need a dial indicator on a magnetic base for this (Market).';
+  if (sim.spindleOn) return 'Stop the spindle first.';
+  const n = (g.flags.liftTests as number | undefined ?? 0) + 1; g.flags.liftTests = n;
+  const c = sim.cond.bearing ?? 0.012;
+  const read = Math.max(0, c + normal(split(g.rng, `lift:${n}`), 0, 0.002));
+  const shown = inst === 'dti' ? Math.round(read / 0.0127) * 0.0127 : Math.round(read / 0.01) * 0.01;
+  g.lathe.bearingLift = shown;
+  spend(g, 5);
+  return `The chuck lifts ${shown.toFixed(inst === 'dti' ? 3 : 2)} mm on the indicator.`;
+}
+
+/** Take up the bearing caps by `tightenMm` of clearance (negative = ease them off). Shims and cap nuts never land exactly. */
+export function adjustBearings(g: GameState, tightenMm: number): string | null {
+  const sim = g.lathe.sim; if (!sim) return 'No lathe.';
+  if (g.lathe.seized) return 'Free the lathe first.';
+  if (sim.spindleOn) return 'Stop the spindle first.';
+  const n = (g.flags.bearingAdj as number | undefined ?? 0) + 1; g.flags.bearingAdj = n;
+  const r = split(g.rng, `bearing:${n}`);
+  sim.cond.bearing = Math.max(0.001, (sim.cond.bearing ?? 0.012) - tightenMm * (1 + normal(r, 0, 0.1)) + normal(split(r, 'seat'), 0, 0.001));
+  g.lathe.bearingRunIn = false;
+  g.lathe.bearingLift = null;
+  spend(g, 15);
+  log(g, `${tightenMm >= 0 ? 'Took up' : 'Eased off'} the headstock bearing caps by about ${Math.abs(tightenMm).toFixed(3)} mm.`);
+  return null;
+}
+
+/** How the headstock feels after twenty minutes at 760 rpm. Bearings that are too tight run hot. [BAL] */
+export function bearingRunIn(g: GameState): { ok: boolean; text: string } {
+  const sim = g.lathe.sim!;
+  const c = sim.cond.bearing ?? 0.012;
+  const pf = Math.max(0.4, 1 + (0.012 - c) / 0.004);
+  const temp = 20 + 15 * pf;
+  spend(g, 20);
+  let text: string, ok = false;
+  if (temp > 55) text = `Too hot to keep a hand on (about ${temp.toFixed(0)} °C) — the caps are too tight. Ease them off before it seizes.`;
+  else if (c > 0.025) text = 'It runs cool, but there’s a rumble and the chuck still rocks when you lever it. More to take up.';
+  else { ok = true; text = `Warm to the touch (about ${temp.toFixed(0)} °C) and quiet. That’ll do.`; }
+  g.lathe.bearingRunIn = ok;
+  if (ok && !g.lathe.bearingsAdjusted) {
+    g.lathe.bearingsAdjusted = true;
+    log(g, 'Headstock bearings taken up and run in: the spindle doesn’t lift any more. Less chatter, better finish. (Restoration R5)');
+  }
+  return { ok, text };
 }
 
 /** What the witness lines on the tailstock base show: only a big set-over is visible this way. */

@@ -84,6 +84,7 @@ export const LatheDefSchema = z.object({
     chuckTirMm: z.number(),
     spindleStiffness: z.number(),           // N/mm
     tailstockOffsetMm: z.number(),          // set-over of the tailstock centre off the spindle axis, + towards the operator
+    spindleBearingClearanceMm: z.number(),  // diametral clearance in the headstock's plain bearings
   }),
 });
 export type LatheDef = z.infer<typeof LatheDefSchema>;
