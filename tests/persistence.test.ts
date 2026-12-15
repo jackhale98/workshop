@@ -25,6 +25,20 @@ describe('persistence contract', () => {
     expect((env.game.lathe.sim as any).tail).toEqual({ drill: null, tip: 200 });
     expect((env.game.lathe.sim as any).stopZ).toBeNull();
   });
+  it('v4 saves gain threading: gears, half-nut, top-slide swing, the 60° tool and the ½ in bar', () => {
+    const g: any = newGame('v4');
+    delete g.lathe.sim.thread; delete g.lathe.sim.compoundDeg; delete g.lathe.sim.wear['hss-thread60'];
+    g.tools = g.tools.filter((t: string) => t !== 'hss-thread60');
+    g.stock = g.stock.filter((s: any) => s.id !== 'stk-steel-half');
+    delete g.lathe.tailLocked;
+    const env = migrate({ saveVersion: 4, contentVersions: { core: 1 }, savedAt: '', game: g });
+    const sim = env.game.lathe.sim!;
+    expect(sim.thread).toEqual({ tpi: null, rev: 0, ls: 0, halfNut: 'open', phase: 0 });
+    expect(sim.compoundDeg).toBe(0);
+    expect(env.game.tools).toContain('hss-thread60');
+    expect(env.game.stock.some((s) => s.dia === 12.7)).toBe(true);
+    expect(env.game.lathe.tailLocked).toBe(false);
+  });
   it('rejects files that are not saves', async () => {
     await expect(importFile(new Blob(['{"hello":1}']))).rejects.toThrow();
   });

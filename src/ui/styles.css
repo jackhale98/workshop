@@ -255,3 +255,7 @@ html, body { overflow-x: hidden; }
   .sheet-handle button { height: 34px !important; }
   .sheet-handle .grip { width: 72px !important; height: 6px !important; pointer-events: none; }
 }
+/* threading: thread dial beside the half-nut lever and the chart plate */
+.threading { display: flex; gap: 10px; align-items: center; }
+.threading svg { flex: none; }
+.threading .btn.lever { width: 100%; }

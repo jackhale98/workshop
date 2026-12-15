@@ -34,6 +34,17 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0h. Single-point threading (D-4, Q-6)
+- **Leadscrew and thread dial.** 8 TPI leadscrew, 32-tooth thread dial (numbered lines 1–4 every inch of carriage travel, half lines between). The change gears tie leadscrew to spindle all the time; the sim counts spindle turns (its fraction is the spindle angle) and leadscrew turns. Dial reading D = leadscrew turns + 8 × carriage (in). The half-nut can only drop in where D is a whole number, so closing the lever waits for the next mesh. The chart on the apron is the classic one (even — any line; odd — numbered lines; ½ threads — 1 or 3; divisors of 8 — anywhere) and it falls out of the arithmetic rather than being coded.
+- **Helix on a radius map.** Every slice of a helix is the same shape, so the work keeps the slice at spindle angle 0: while the half-nut is closed the tool's form is stamped at z ≡ phase (mod pitch) as the carriage passes. The phase of each engagement (from the carriage position and spindle angle at the mesh) is compared with the first pass; more than 0.03 mm out is a crossed thread, and the stamps really do land on the lands. The top slide's deliberate z offset (flank infeed) shifts the tool, not the phase.
+- **Top slide swing.** 0° (parallel, facing) or 60.5° from the bed (29½° off the cross-slide). Swung over, top-slide travel moves the tool in and left along the trailing flank, so the trailing flank is held and the leading edge does the cutting — the sim reproduces this without special-casing.
+- **60° HSS threading tool** with a 0.24 mm flat (≈ p/8 at 13 TPI). Chip load per turn is the area the form takes; chip thickness = area ÷ flank contact; chatter width = flank contact (plunging on both flanks chatters sooner).
+- **Gauging.** The old clamp nut (1/2-13 2B, pitch Ø 11.46) is run on pitch by pitch: won't start / binds after N turns (taper) / snug / runs on / rocks / crossed. Three wires (0.0444 in) under the micrometer read M; PD = M − 3W + 0.866p. Pitch diameter in the sim is the median radius over whole pitches (where groove and land are equally wide), so thin crossed lands read small, as they do over wires.
+- **R3 tailstock clamp stud** (story note after R1): ½ in bar in the rack, ½-13 for ≥ 18 mm, 46–54 mm long. Fitting it locks the tailstock: drilled holes run less oversize.
+- Crashes: with the half-nut closed the carriage stop or the chuck jaws stop the carriage and the belt slips. Winding out less than the slack between passes drags the tool back over the crests and shaves them — a real mistake, left in.
+- Tests: tests/threading.test.ts (a 13 TPI thread to 2A pitch Ø in 14 passes on the same line; numbered lines in step, a half line crosses; the leadscrew drives one pitch per turn; nut and three-wire checks), e2e/threading.spec.ts.
+- Not yet: picking up a thread after re-chucking (always crosses), metric threads (127-tooth gear, later job), inside threads (the Acme nut still uses the bought tap), tool squaring with the centre gauge (the tool is assumed square), a guided first thread.
+
 ## 0g. Browser playthroughs gate every deploy (M2-22)
 - `npm run e2e` (Playwright, `e2e/`) plays the production build in a Pixel 7–sized and a desktop Chromium: the guided first job from the shop to the end of the first pass by dragging the wheels, then stops the spindle mid-cut and backs off both ways; a touch drag on a wheel that slides off it must not scroll; the arrow keys; the batch inspection report from a fixture save; manifest + offline reload. Any uncaught page error fails a test.
 - CI runs it after the build and before deploy; on failure the report, traces and screenshots are uploaded as an artifact. Locally, `PW_CHROME=/path/to/chrome npm run e2e` uses an installed Chrome.
@@ -92,7 +103,7 @@ A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHI
 
 ## 2. Not built yet (next, in plan order)
 
-free play (M2-20), single-point threading (M3-06, Q-6), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), **four-jaw dial-in + manifold CSG** (M3-11…M3-13), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
+free play (M2-20), metric threading and inside threads (M3-06 remainder), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), **four-jaw dial-in + manifold CSG** (M3-11…M3-13), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
 
 ## 3. Engineering content (status)
 

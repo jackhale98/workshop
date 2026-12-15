@@ -6,6 +6,8 @@ const tools: Tool[] = [
   { schemaVersion: 1, id: 'carbide-rh', name: 'Brazed carbide right-hand tool', kind: 'turning', toolMaterial: 'carbide', noseRadius: 0.4, rakeDeg: 6, priceIndex: 2 },
   { schemaVersion: 1, id: 'hss-boring', name: 'HSS boring bar 8 mm', kind: 'boring', toolMaterial: 'hss', noseRadius: 0.2, rakeDeg: 10, diameter: 8, minBore: 9.5, priceIndex: 2 },
   { schemaVersion: 1, id: 'parting', name: 'Parting blade 2.0 mm', kind: 'parting', toolMaterial: 'hss', noseRadius: 0.05, rakeDeg: 5, width: 2.0, priceIndex: 2 },
+  // ground to a 60° point with a centre gauge; the tip flat is about p/8 for coarse inch threads [VERIFY]
+  { schemaVersion: 1, id: 'hss-thread60', name: 'HSS threading tool 60°', kind: 'threading', toolMaterial: 'hss', noseRadius: 0.12, rakeDeg: 0, includedDeg: 60, priceIndex: 1 },
 ];
 export const TOOLS: Record<string, Tool> = Object.fromEntries(tools.map((t) => [t.id, ToolSchema.parse(t)]));
 
@@ -25,6 +27,8 @@ const instruments: Instrument[] = [
   { schemaVersion: 1, id: 'mic-0-1', name: 'Micrometer 0–1 in (0.0001 in vernier)', units: 'imperial', resolution: 0.0001, sigmaMm: 0.002, biasRangeMm: 0.002, range: [0, 25.4], measures: ['od'], timeMin: 0.6, price: 60, status: 'VERIFY' },
   { schemaVersion: 1, id: 'mic-25-50', name: 'Micrometer 25–50 mm (0.002 mm)', units: 'metric', resolution: 0.002, sigmaMm: 0.002, biasRangeMm: 0.002, range: [25, 50], measures: ['od'], timeMin: 0.6, price: 70, status: 'VERIFY' },
   { schemaVersion: 1, id: 'tele-gauge', name: 'Telescoping gauges + mic', units: 'imperial', resolution: 0.0001, sigmaMm: 0.006, biasRangeMm: 0.005, range: [8, 25.4], measures: ['id'], timeMin: 1.0, price: 30, status: 'VERIFY' },
+  // three wires of 0.0444 in (best size for 13 TPI) under the 0–1 in micrometer; reads the measurement over wires M [VERIFY]
+  { schemaVersion: 1, id: 'thread-wires', name: 'Thread wires 0.0444 in + micrometer', units: 'imperial', resolution: 0.0001, sigmaMm: 0.004, biasRangeMm: 0.003, range: [0, 25.4], measures: ['pd'], timeMin: 1.5, price: 25, status: 'VERIFY' },
   { schemaVersion: 1, id: 'dti', name: 'Dial test indicator + mag base', units: 'imperial', resolution: 0.0005, sigmaMm: 0.002, biasRangeMm: 0, range: [0, 1], measures: ['runout'], timeMin: 0.8, price: 70, status: 'VERIFY' },
 ];
 export const INSTRUMENTS: Record<string, Instrument> = Object.fromEntries(instruments.map((i) => [i.id, InstrumentSchema.parse(i)]));
@@ -46,6 +50,11 @@ export const SOUTHFIELD_9: LatheDef = LatheDefSchema.parse({
   motorW: 370,
   efficiency: 0.75,
   maxStickout: 120,
+  // 8 TPI leadscrew; a 32-tooth thread dial: numbered lines every inch of carriage travel, half lines between
+  leadscrewTpi: 8,
+  threadDialTeeth: 32,
+  threadsTpi: [8, 9, 10, 11, 11.5, 12, 13, 14, 16, 18, 20, 24, 28, 32, 40],
+  gearChangeMin: 10,
   components: {
     crossNutBacklashMm: 0.38,
     gibCondition: 0.45,

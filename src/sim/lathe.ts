@@ -54,6 +54,25 @@ export interface LatheState {
   spindleOn: boolean;
   t: number;
   dialRefDia: number | null; // assist: the diameter the player says the X zero corresponds to
+  /** top slide swing from parallel to the bed: 0 for facing, 60.5° (= 29.5° off the cross-slide) for threading */
+  compoundDeg: number;
+  thread: ThreadingState;
+}
+
+/**
+ * The leadscrew side of the lathe. The change gears tie the leadscrew to the spindle all the time;
+ * the half-nut ties the carriage to the leadscrew. `rev` counts spindle turns (its fraction is the
+ * spindle's angle), `ls` counts leadscrew turns. Thread dial reading D = ls + TPI_ls · carriage(in):
+ * the half-nut can only drop in where D is a whole number.
+ */
+export interface ThreadingState {
+  /** change gears set for this many threads per inch; null = set up for the power feeds */
+  tpi: number | null;
+  rev: number;
+  ls: number;
+  halfNut: 'open' | 'closing' | 'closed';
+  /** helix phase of the current engagement (mm), valid while closed */
+  phase: number;
 }
 
 export type MachineCommand =
@@ -74,6 +93,10 @@ export type MachineCommand =
   | { kind: 'tool'; toolId: string }
   | { kind: 'touchOff'; axis: 'x' | 'z' }
   | { kind: 'wait'; seconds: number }
+  /** swap the change gears: threading at `tpi`, or back to the power feeds */
+  | { kind: 'gears'; tpi: number | null }
+  /** swing the top slide: 0 = parallel to the bed, 60.5 = set over 29½° for threading */
+  | { kind: 'compound'; deg: number }
   | { kind: 'regrind'; toolId: string };
 
 export interface CutSummary {
@@ -120,6 +143,7 @@ const TOOL_OFFSET: Record<string, { x: number; z: number }> = {
   'carbide-rh': { x: 0.62, z: -0.9 },
   'hss-boring': { x: -14.3, z: 2.1 },
   parting: { x: 1.37, z: 3.4 },
+  'hss-thread60': { x: 0.45, z: 1.6 },
 };
 export const toolOffset = (id: string) => TOOL_OFFSET[id] ?? { x: 0, z: 0 };
 
@@ -156,7 +180,7 @@ export function initLathe(seed: string, cond?: Partial<LatheCond>): LatheState {
     feedIdx: 2,
     lube: 'dry',
     toolId: 'hss-rh',
-    wear: { 'hss-rh': 0.05, 'carbide-rh': 0, 'hss-boring': 0, parting: 0 },
+    wear: { 'hss-rh': 0.05, 'carbide-rh': 0, 'hss-boring': 0, parting: 0, 'hss-thread60': 0 },
     wp: null,
     pass: 0,
     setup: 0,
@@ -169,16 +193,26 @@ export function initLathe(seed: string, cond?: Partial<LatheCond>): LatheState {
     spindleOn: false,
     t: 0,
     dialRefDia: null,
+    compoundDeg: 0,
+    thread: { tpi: null, rev: 0, ls: 0, halfNut: 'open', phase: 0 },
   };
 }
 
 /* ---------------- derived positions ---------------- */
 
 export const tool = (st: LatheState): Tool => TOOLS[st.toolId];
-export const toolZ = (st: LatheState) => st.carriage + st.top.p + toolOffset(st.toolId).z;
-export const toolZIdeal = (st: LatheState) => st.carriageIdeal + idealPos(st.top) + toolOffset(st.toolId).z;
-export const toolX = (st: LatheState) => st.x.p + toolOffset(st.toolId).x;
-export const toolXIdeal = (st: LatheState) => idealPos(st.x) + toolOffset(st.toolId).x;
+const cosC = (st: LatheState) => Math.cos(((st.compoundDeg ?? 0) * Math.PI) / 180);
+const sinC = (st: LatheState) => Math.sin(((st.compoundDeg ?? 0) * Math.PI) / 180);
+/** the top slide's share of the tool's x position (non-zero only when it's swung over for threading) */
+export const topX = (st: LatheState) => st.top.p * sinC(st);
+export const toolZ = (st: LatheState) => st.carriage + st.top.p * cosC(st) + toolOffset(st.toolId).z;
+export const toolZIdeal = (st: LatheState) => st.carriageIdeal + idealPos(st.top) * cosC(st) + toolOffset(st.toolId).z;
+export const toolX = (st: LatheState) => st.x.p + topX(st) + toolOffset(st.toolId).x;
+export const toolXIdeal = (st: LatheState) => idealPos(st.x) + idealPos(st.top) * sinC(st) + toolOffset(st.toolId).x;
+/** thread pitch the gears are set for, mm (null when they're on the feeds) */
+export const threadPitch = (st: LatheState) => (st.thread?.tpi ? MM_PER_INCH / st.thread.tpi : null);
+/** thread dial reading in leadscrew turns (D); its value mod the dial's teeth is where the dial points */
+export const threadDial = (st: LatheState) => (st.thread?.ls ?? 0) + SOUTHFIELD_9.leadscrewTpi * (st.carriage / MM_PER_INCH);
 /** Readout values the player sees. X dial: graduations, positive = moved IN since zero. */
 export const xDialGrads = (st: LatheState) => (st.x.zero - st.x.s) / st.x.mmPerGrad;
 export const zReadout = (st: LatheState) => toolZIdeal(st) - st.zZero;
@@ -442,6 +476,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       if (cmd.wp) {
         const w = cmd.flip ? flipWp(cmd.wp) : cloneWp(cmd.wp);
         w.setup = st.setup; w.chuckE = e;
+        if (w.thread) w.thread.phaseValid = false; // a thread picked up again: its angle to the spindle is unknown
         if (cmd.grip != null) { w.jawZ = Math.max(0, Math.min(cmd.grip, w.zEnd - 2)); w.gripLength = 0; }
         st.wp = w;
       } else if (cmd.stock) {
@@ -553,7 +588,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         // Back off past the slack, then approach in the working direction so the slack is taken up.
         const isBore = t.kind === 'boring';
         const backOff = Math.max(0.5, st.x.b + 0.2);
-        const pDesired = target + normal(r, 0, 0.004) - toolOffset(st.toolId).x;
+        const pDesired = target + normal(r, 0, 0.004) - toolOffset(st.toolId).x - topX(st);
         if (isBore) {
           st.x = moveBy(st.x, pDesired - backOff - st.x.s).state;   // retract towards the axis
           st.x = moveBy(st.x, pDesired + st.x.b - st.x.s).state;    // approach outward: p = s − b
@@ -717,6 +752,27 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       timeCost = cmd.seconds;
       break;
     }
+    case 'gears': {
+      if (st.thread.halfNut !== 'open') { events.push({ type: 'warn', message: 'Open the half-nut before touching the gears.' }); break; }
+      if (cmd.tpi != null && !SOUTHFIELD_9.threadsTpi.includes(cmd.tpi)) { events.push({ type: 'warn', message: `The gear chart has no ${cmd.tpi} TPI.` }); break; }
+      if (cmd.tpi === st.thread.tpi) break;
+      st.thread.tpi = cmd.tpi;
+      // re-meshing the train puts the leadscrew at some new angle to the spindle
+      st.thread.ls = uniform(split(st.rng, `gears:${st.t}:${cmd.tpi}`), 0, SOUTHFIELD_9.threadDialTeeth);
+      st.spindleOn = false;
+      timeCost = SOUTHFIELD_9.gearChangeMin * 60;
+      events.push({ type: 'info', message: cmd.tpi ? `Change gears set for ${cmd.tpi} TPI.` : 'Gears back on the power feeds.' });
+      break;
+    }
+    case 'compound': {
+      if (cmd.deg === st.compoundDeg) break;
+      // the tool goes wherever the swung slide now puts it; the collar means nothing until you zero it
+      st.compoundDeg = cmd.deg;
+      st.top = zeroDial(st.top);
+      timeCost = 180;
+      events.push({ type: 'info', message: cmd.deg ? 'Top slide swung over to 29½° for threading — infeed on the left flank.' : 'Top slide back parallel to the bed.' });
+      break;
+    }
   }
   st.t += timeCost;
   // passive cooling during anything that took time (except cutting, already integrated)
@@ -755,7 +811,8 @@ export function barCollision(st: LatheState, wp: Workpiece, z: number, x: number
 function rapidToStart(st: LatheState) {
   const wp = st.wp!;
   const t = tool(st);
-  const off = toolOffset(st.toolId);
+  const o0 = toolOffset(st.toolId);
+  const off = { x: o0.x + topX(st), z: o0.z };
   const dz = wp.zEnd + 3 - toolZ(st);
   st.carriage += dz; st.carriageIdeal += dz;
   const iEnd = Math.max(0, idxAt(wp.zEnd) - 1);

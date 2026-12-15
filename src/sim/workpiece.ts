@@ -54,7 +54,13 @@ export interface Workpiece {
   origin?: { kind: 'part'; id: string; label: string; tapped: boolean; madeDay: number };
   /** how the bar was last pulled out of the chuck before this length was cut (batch work) */
   pulledBy?: 'stop' | 'rule';
+  /** a single-point thread on the outside: its TPI, the helix phase of the first pass (mm, at spindle
+   *  angle 0), whether that phase still means anything (false once the part has left the chuck), and
+   *  whether any pass landed out of the groove */
+  thread?: ThreadRec;
 }
+
+export interface ThreadRec { tpi: number; phase: number; phaseValid: boolean; crossed: boolean; passes: number }
 
 export const jawFace = (wp: Workpiece) => wp.jawZ ?? 0;
 
@@ -75,6 +81,7 @@ export function shiftOut(wp: Workpiece, d: number): Workpiece {
   w.n += k;
   w.zEnd += d;
   w.gripLength = Math.max(0, w.gripLength - d);
+  if (w.thread) w.thread.phaseValid = false; // the chuck was opened: the thread's angle to the spindle is lost
   return w;
 }
 
@@ -90,6 +97,7 @@ export function flipWp(wp: Workpiece): Workpiece {
     rev(s.r); rev(s.ideal); rev(s.ra); rev(s.flags); rev(s.pass); rev(s.setup); rev(s.skin); rev(s.skinFactor);
     for (const k of ERROR_SOURCES) rev(s.contrib[k]);
   }
+  if (w.thread) w.thread.phaseValid = false;
   const end = w.endFace;
   w.endFace = w.startFace ?? { ra: 3.2, pass: -3, label: 'parted' };
   w.startFace = end;
@@ -147,7 +155,7 @@ export function cloneWp(wp: Workpiece): Workpiece {
     setup: s.setup.slice(), skin: s.skin.slice(), skinFactor: s.skinFactor.slice(),
     contrib: Object.fromEntries(ERROR_SOURCES.map((k) => [k, s.contrib[k].slice()])) as Record<ErrSource, number[]>,
   });
-  return { ...wp, outer: cs(wp.outer), inner: cs(wp.inner), endFace: { ...wp.endFace }, startFace: wp.startFace ? { ...wp.startFace } : undefined };
+  return { ...wp, outer: cs(wp.outer), inner: cs(wp.inner), endFace: { ...wp.endFace }, startFace: wp.startFace ? { ...wp.startFace } : undefined, thread: wp.thread ? { ...wp.thread } : undefined };
 }
 
 /** Tool-shape offset from the tip at axial distance dzp ahead of the tip (nose arc then trailing edge). */
@@ -177,18 +185,37 @@ const TRAIL_WINDOW = 0.6; // mm of trailing edge evaluated per stamp
  * (sum of Δr·DZ, mm²) for diagnostics. Records are written on every sample the stamp lowered.
  */
 export function stampOD(wp: Workpiece, zTip: number, xTip: number, rEps: number, rec: StampRecord): number {
+  return stampODShape(wp, zTip, xTip, (dz) => noseShape(dz, rEps), zTip, zTip + rEps + TRAIL_WINDOW, rec);
+}
+
+/** Threading tool: a symmetric V of the given included angle with a small flat at the tip. Height of
+ *  the form above the tip at axial offset dz from the tip centre. `lean` tilts it (an unsquared tool). */
+export function vShape(dz: number, flat: number, includedDeg = 60, lean = 0): number {
+  const half = (includedDeg / 2) * (Math.PI / 180);
+  const a = Math.abs(dz) - flat / 2;
+  if (a <= 0) return 0;
+  const side = half + (dz < 0 ? lean : -lean);
+  return a / Math.tan(side);
+}
+/** How far either side of the tip a threading form is evaluated, mm. */
+export const V_WINDOW = 1.9;
+
+export interface StampStats { touched: number }
+/** Stamp an OD tool of any shape: geom(z − zTip) is the height of the tool edge above its tip. */
+export function stampODShape(wp: Workpiece, zTip: number, xTip: number, geomFn: (dz: number) => number, zLo: number, zHi: number, rec: StampRecord, stats?: StampStats): number {
   let removed = 0;
-  const i0 = Math.max(0, idxAt(zTip));
-  const i1 = Math.min(wp.n - 1, idxAt(zTip + rEps + TRAIL_WINDOW));
+  const i0 = Math.max(0, idxAt(zLo));
+  const i1 = Math.min(wp.n - 1, idxAt(zHi));
   const o = wp.outer;
   for (let i = i0; i <= i1; i++) {
     const z = zAt(i);
     if (z > wp.zEnd) break;
-    const geom = noseShape(z - zTip, rEps);
+    const geom = geomFn(z - zTip);
     if (!isFinite(geom)) continue;
     const bound = xTip + geom;
     if (bound < o.r[i] - 1e-9 && o.r[i] > wp.inner.r[i]) {
       removed += (o.r[i] - Math.max(bound, wp.inner.r[i])) * DZ;
+      if (stats) stats.touched++;
       if (bound <= wp.inner.r[i]) {
         o.r[i] = 0; wp.inner.r[i] = 0; // wall cut through: ring of material gone
       } else {
@@ -384,4 +411,31 @@ export function zoneContrib(wp: Workpiece, samples: number[], which: 'od' | 'id'
     ideal: nIdeal ? ideal / nIdeal : NaN,
     covered: nIdeal / Math.max(samples.length, 1),
   };
+}
+
+/* ---------------- threads ---------------- */
+
+/**
+ * Pitch diameter of an outside thread between s0 and s1 from the end (mm). On a symmetric thread the
+ * pitch line is where groove and land are equally wide, i.e. the median radius over whole pitches —
+ * so a thin, cross-threaded land shows up as a small pitch diameter, as it does over wires.
+ */
+export function pitchDiameter(wp: Workpiece, s0: number, s1: number, pitch: number): number | null {
+  const nP = Math.floor((s1 - s0) / pitch + 1e-9);
+  if (nP < 1) return null;
+  const zHi = wp.zEnd - s0, zLo = zHi - nP * pitch;
+  const rs: number[] = [];
+  for (let i = Math.max(0, idxAt(zLo)); i < wp.n && zAt(i) <= zHi; i++) if (solidAt(wp, i)) rs.push(wp.outer.r[i]);
+  if (rs.length < 4) return null;
+  rs.sort((a, b) => a - b);
+  const m = rs.length >> 1;
+  return rs.length % 2 ? 2 * rs[m] : rs[m - 1] + rs[m];
+}
+
+/** Major / minor diameter of a threaded zone (crest and root). */
+export function threadExtremes(wp: Workpiece, s0: number, s1: number): { major: number; minor: number } | null {
+  const zHi = wp.zEnd - s0, zLo = wp.zEnd - s1;
+  let mx = 0, mn = Infinity;
+  for (let i = Math.max(0, idxAt(zLo)); i < wp.n && zAt(i) <= zHi; i++) if (solidAt(wp, i)) { mx = Math.max(mx, wp.outer.r[i]); mn = Math.min(mn, wp.outer.r[i]); }
+  return mx > 0 ? { major: 2 * mx, minor: 2 * mn } : null;
 }

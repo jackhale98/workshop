@@ -72,6 +72,12 @@ const entries: BinderEntry[] = [
     sources: ['UF EML2322L speeds and feeds handout', 'Machinery’s Handbook (to cite edition, R-2)'],
   },
   {
+    id: 'threading', title: 'Cutting a thread with a single point',
+    body: 'Set the change gears for the thread from the chart, slow the spindle right down, and put the 60° tool in square to the work — use the centre gauge. Swing the top slide over 29½° so you feed in along one flank: the tool cuts on its leading edge and the trailing edge just shaves. Turn the end to the thread’s outside diameter first. Then each pass is the same: cross-slide in to your number, a few divisions on the top slide, wait for your line on the thread dial and drop the half-nut in as it comes up to the mark. Watch the end of the thread and open the half-nut there — not a turn later. Wind the cross-slide out a FULL turn (the slack eats the first part of it), crank back to the start, wind in to the same number, more top slide, and go again. Lighter passes as it gets deeper. Stop when the nut runs on.',
+    margin: 'Chart on the apron: even threads — any line. Odd — any numbered line. Half threads — 1 or 3. Threads that go into 8 (8, 16, 32) — anywhere. Get it wrong once and the tool lands on a land: that’s a crossed thread and it’s scrap.',
+    sources: ['South Bend “How to Run a Lathe” (threading chapter; to cite edition, R-2)', 'ASME B1.1 unified inch screw threads (to verify limits, R-10)'],
+  },
+  {
     id: 'tool-wear', title: 'Tool wear and regrinding',
     body: 'Edges wear. The finish gets duller, the cut gets louder and the work comes out a hair big as the edge recedes. Too fast and an HSS edge overheats and fails in minutes. Touch it up on the grinder before it gets that far.',
     sources: ['Taylor tool life: V·Tⁿ = C'],

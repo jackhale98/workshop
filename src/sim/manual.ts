@@ -15,7 +15,7 @@ import { SOUTHFIELD_9 } from '../content/equipment';
 import { clamp } from '../core/units';
 import { zeroContrib } from './errors';
 import {
-  barCollision, cool, feedMm, heatStep, maxOD, tool, toolOffset, toolTipKStiffness, toolX, toolZ, workCompliance,
+  barCollision, cool, feedMm, heatStep, maxOD, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workCompliance,
   BUE_RADIAL, E_HSS, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
@@ -25,8 +25,10 @@ import {
 } from './physics';
 import {
   DZ, jawFace, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, faceAt, idxAt, massKg, partOff, solidAt,
-  stampID, stampOD, surfaceAreaM2, zAt, type Workpiece,
+  stampID, stampOD, stampODShape, surfaceAreaM2, vShape, V_WINDOW, zAt, type StampStats, type Workpiece,
 } from './workpiece';
+import { MM_PER_INCH } from '../core/units';
+import type { Tool } from '../content/schemas';
 
 /** Handwheel ratios: travel per handwheel revolution. [BAL; VERIFY against a real 9 in lathe] */
 export const WHEEL = {
@@ -87,6 +89,12 @@ function emptyReport(st: LatheState): FrameReport {
 /** Would the tool envelope at (z, x) touch material? (cheap test used to block moves with the spindle stopped) */
 export function wouldCut(st: LatheState, wp: Workpiece, z: number, x: number): boolean {
   const t = tool(st);
+  if (t.kind === 'threading') {
+    for (let i = Math.max(0, idxAt(z - V_WINDOW)); i <= idxAt(z + V_WINDOW) && i < wp.n; i++) {
+      if (solidAt(wp, i) && x + vShape(zAt(i) - z, threadFlat(t), t.includedDeg) < wp.outer.r[i] - 1e-6) return true;
+    }
+    return false;
+  }
   if (t.kind === 'parting') {
     for (let zz = z; zz <= z + (t.width ?? 2); zz += DZ) { const i = idxAt(zz); if (solidAt(wp, i) && wp.outer.r[i] > x + 1e-6) return true; }
     return false;
@@ -104,6 +112,16 @@ export function wouldCut(st: LatheState, wp: Workpiece, z: number, x: number): b
  *  wind out, take up backlash, or back off along a surface you've already cut. */
 export function penetration(st: LatheState, wp: Workpiece, z: number, x: number): number {
   const t = tool(st);
+  if (t.kind === 'threading') {
+    let a = 0;
+    const i0 = idxAt(z - V_WINDOW), n = Math.ceil((2 * V_WINDOW) / DZ) + 1;
+    for (let i = Math.max(0, i0); i < i0 + n && i < wp.n; i++) {
+      if (!solidAt(wp, i)) continue;
+      const d = wp.outer.r[i] - (x + vShape(zAt(i) - z, threadFlat(t), t.includedDeg));
+      if (d > 0) a += d * DZ;
+    }
+    return a;
+  }
   const width = t.kind === 'parting' ? (t.width ?? 2) : t.noseRadius + DZ;
   let area = 0;
   // a fixed number of samples from the tool's left edge, so the measure doesn't jitter as z moves
@@ -116,19 +134,66 @@ export function penetration(st: LatheState, wp: Workpiece, z: number, x: number)
   return area;
 }
 
+/** Phase difference that still lands in the groove (mm): beyond this the tool shaves a land. [BAL] */
+export const PHASE_TOL = 0.03;
+
+/** Record where this pass lands on the work's helix, and whether it matches the passes before it. */
+function engageThread(st: LatheState, wp: Workpiece, phase: number, rep: FrameReport) {
+  const tpi = st.thread.tpi!;
+  const pitch = MM_PER_INCH / tpi;
+  const tr = wp.thread;
+  if (!tr) { wp.thread = { tpi, phase, phaseValid: true, crossed: false, passes: 1 }; return; }
+  tr.passes += 1;
+  if (tr.tpi !== tpi) {
+    tr.crossed = true;
+    rep.events.push({ type: 'warn', message: `The gears are on ${tpi} TPI but this thread was started at ${tr.tpi} — that pass ruins it.` });
+    return;
+  }
+  if (!tr.phaseValid) {
+    // a thread re-chucked: we don't model picking it up again, so this pass is out of the groove
+    tr.crossed = true; tr.phaseValid = true; tr.phase = phase;
+    rep.events.push({ type: 'warn', message: 'This thread came out of the chuck: the tool can’t find its old groove. Finish a thread in one setting.' });
+    return;
+  }
+  const d = (((phase - tr.phase) % pitch) + pitch) % pitch;
+  const off = Math.min(d, pitch - d);
+  if (off > PHASE_TOL) {
+    tr.crossed = true;
+    rep.events.push({ type: 'warn', message: `Cross-threaded: the half-nut dropped in ${off.toFixed(2)} mm out of step with the first pass. Check the thread-dial chart for ${tpi} TPI.` });
+  }
+}
+
+/** Width of the flat on a threading tool's point, mm. */
+export const threadFlat = (t: Tool) => 2 * t.noseRadius;
+
 export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport {
   const rep = emptyReport(st);
   const wp = st.wp;
   const t = tool(st);
-  const off = toolOffset(st.toolId);
   st.t += dt;
   const rpm = st.spindleOn ? st.rpm : 0;
   const revPerSec = rpm / 60;
 
+  // ---- 0. Spindle angle, change gears, leadscrew (threading) ----
+  const th = st.thread;
+  const dRev = revPerSec * dt;
+  const rev0 = th.rev;
+  const D0 = threadDial(st);
+  const pitch = threadPitch(st);
+  if (dRev > 0) { th.rev += dRev; if (th.tpi) th.ls += (dRev * SOUTHFIELD_9.leadscrewTpi) / th.tpi; }
+  const nutClosed = th.halfNut === 'closed' && pitch != null;
+
   // ---- 1. Motions requested this frame ----
   let dz = inp.dCarriage;
   let dCross = inp.dCross;
-  if (st.spindleOn && inp.powerFeed === 'long') dz -= feedMm(st) * revPerSec * dt;
+  if (nutClosed) {
+    // the leadscrew has the carriage: one pitch towards the chuck per spindle turn; the handwheel won't turn
+    dz = -pitch! * dRev;
+    if (Math.abs(inp.dCarriage) > 1e-9 && st.t - st.live.lastWarnT > 2) {
+      rep.events.push({ type: 'info', message: 'The half-nut is closed — the leadscrew has the carriage. Open it to move the carriage by hand.' });
+      st.live.lastWarnT = st.t;
+    }
+  } else if (st.spindleOn && inp.powerFeed === 'long') dz -= feedMm(st) * revPerSec * dt;
   if (st.spindleOn && inp.powerFeed === 'cross') dCross += (feedMm(st) * 0.5 * revPerSec * dt) / st.x.mmPerGrad;
 
   // carriage stop: the stop is a hard limit for the carriage moving towards the chuck
@@ -136,22 +201,30 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     dz = Math.min(0, st.stopZ - st.carriage);
     rep.atStop = true;
     if (inp.powerFeed === 'long') rep.knockedOff = true;
+    if (nutClosed) {
+      st.spindleOn = false; rep.stall = true;
+      rep.events.push({ type: 'crash', message: 'The carriage ran into the stop with the half-nut closed and the belt slipped. Open the half-nut.' });
+    }
   }
   // chuck jaws
   if (wp && toolZ(st) + dz < jawFace(wp) + 0.5 && toolX(st) < maxOD(wp) / 2 + 12 && dz < 0) {
     dz = Math.min(0, jawFace(wp) + 0.5 - toolZ(st));
     if (inp.powerFeed === 'long') rep.knockedOff = true;
-    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: 'Stopped just short of the chuck jaws.' }); st.live.lastWarnT = st.t; }
+    if (nutClosed) {
+      st.spindleOn = false; rep.stall = true;
+      rep.events.push({ type: 'crash', message: 'The leadscrew drove the tool up to the chuck jaws — open the half-nut at the end of the thread! The belt slipped just in time.' });
+      st.live.lastWarnT = st.t;
+    } else if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: 'Stopped just short of the chuck jaws.' }); st.live.lastWarnT = st.t; }
   }
 
   // ---- 2. Apply them through the mechanisms (backlash lives here) ----
-  const z0 = toolZ(st), x0 = toolX(st), xi0 = idealPos(st.x) + off.x;
+  const z0 = toolZ(st), x0 = toolX(st), xi0 = toolXIdeal(st);
   const saved = { carriage: st.carriage, carriageIdeal: st.carriageIdeal, x: st.x, top: st.top };
   st.carriage += dz;
   st.carriageIdeal += dz;
   if (dCross !== 0) st.x = turnDial(st.x, -dCross).state;
   if (inp.dTop !== 0) st.top = turnDial(st.top, -inp.dTop).state;
-  const z1 = toolZ(st), x1 = toolX(st), xi1 = idealPos(st.x) + off.x;
+  const z1 = toolZ(st), x1 = toolX(st), xi1 = toolXIdeal(st);
 
   // tailstock quill (drill)
   const drill = st.tail.drill;
@@ -184,6 +257,26 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'crash', message: msg }); st.live.lastWarnT = st.t; }
     return rep;
   }
+  // ---- Half-nut dropping in ----
+  // It can only close where the leadscrew's thread lines up with the nut: where the thread dial
+  // reading D passes a whole number. Which whole number decides where on the work's helix the tool lands.
+  if (th.halfNut === 'closing' && pitch != null && dRev > 0) {
+    const D1 = threadDial(st);
+    if (Math.floor(D1) !== Math.floor(D0)) {
+      const k = D1 > D0 ? Math.floor(D0) + 1 : Math.floor(D0);
+      const u = clamp((k - D0) / (D1 - D0), 0, 1);
+      const zm = z0 + u * (z1 - z0);
+      const thetaM = rev0 + u * dRev;
+      const mod = (v: number) => ((v % pitch) + pitch) % pitch;
+      th.halfNut = 'closed';
+      // where the tool's point lands on the helix (stamping), and where the carriage does (in step or not:
+      // the top slide's deliberate offset for flank infeed isn't cross-threading)
+      th.phase = mod(zm + pitch * thetaM);
+      const cm = saved.carriage + u * (st.carriage - saved.carriage);
+      engageThread(st, wp, mod(cm + pitch * thetaM), rep);
+    }
+  }
+
   // ---- Tailstock drilling ----
   // Only feeding IN counts; backing the quill out is always allowed (that's how you recover).
   const feeding = drill ? quillFrom - st.tail.tip : 0;
@@ -204,9 +297,9 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   const backlashOff = pLoad - idealPos(sl);
   const D = isBore ? 2 * Math.max(x1, 0.5) : 2 * Math.max(Math.min(x1 + st.live.lastAp, maxOD(wp) / 2), 0.5);
   const vc = cuttingSpeed(rpm, D);
-  const h = chipThickness(Math.max(f, 1e-4));
+  let h = chipThickness(Math.max(f, 1e-4));
   const wear0 = st.wear[st.toolId] ?? 0;
-  const kc = specificCuttingForce(m, h, t.rakeDeg, wear0);
+  let kc = specificCuttingForce(m, h, t.rakeDeg, wear0);
   const cwFn = workCompliance(wp, m);
   const zc = z1 + t.noseRadius;
   const cW = cwFn(clamp(zc, 0, wp.zEnd)) + 1 / st.cond.spindleK;
@@ -225,6 +318,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   if (bue) ra *= 3;
   if (st.live.chatter) ra *= 4;
   if (rub) ra *= 1.3;
+  if (nutClosed) ra = 1.6 * (st.live.chatter ? 4 : 1) * (1 + wear0); // thread flanks: a formed surface, not a feed-mark one
   let flags = FLAG_HANDFEED * (inp.powerFeed === 'off' ? 1 : 0);
   if (st.live.chatter) flags |= FLAG_CHATTER;
   if (bue) flags |= FLAG_BUE;
@@ -232,26 +326,39 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
 
   let removed = 0;
   const passId = Math.floor(st.t * 2) + 1; // surfaces generated in the same half-second share an id
-  if (pathLen > 1e-9 && st.spindleOn && t.kind !== 'drill') {
+  const recAt = (zt: number, xIdeal: number) => {
+    const c = zeroContrib();
+    c.backlash = backlashOff;
+    c.misalignment = st.cond.misalign * (zt - st.touchRefZ);
+    c.workDeflection = sgn * dW;
+    c.toolDeflection = sgn * dTl;
+    c.toolWear = sgn * WEAR_RADIAL * wear0;
+    c.bue = bue ? -sgn * BUE_RADIAL : 0;
+    const xWarm = xIdeal + c.backlash + c.misalignment + c.workDeflection + c.toolDeflection + c.toolWear + c.bue;
+    const xCool = xWarm / (1 + m.alpha * (wp.tempC - 20));
+    c.thermal = xCool - xWarm;
+    return { xCool, rec: { idealTip: xIdeal, contrib: c, ra, flags, pass: passId, skin: 0, skinFactor: 1 } };
+  };
+  const vStats: StampStats = { touched: 0 };
+  let helixStamps = 0;
+  if (nutClosed && st.spindleOn && t.kind !== 'drill' && z1 < z0) {
+    // Threading: the work turns under a tool travelling one pitch per turn. Every slice of a helix is
+    // the same shape, so we keep the slice at spindle angle 0, where the tool passes at z ≡ phase (mod p).
+    const p = pitch!, ph = th.phase;
+    for (let k = Math.floor((z1 - ph) / p) + 1; k <= Math.floor((z0 - ph) / p); k++) {
+      const zk = ph + k * p;
+      const u = (z0 - zk) / (z0 - z1);
+      const { xCool, rec } = recAt(zk, xi0 + (xi1 - xi0) * u);
+      removed += stampTool(wp, t, zk, xCool, rec, ra, vStats);
+      helixStamps++;
+    }
+  } else if (pathLen > 1e-9 && st.spindleOn && t.kind !== 'drill') {
     const n = Math.min(600, Math.max(1, Math.ceil(Math.max(Math.abs(z1 - z0), Math.abs(x1 - x0)) / (DZ / 2))));
     for (let k = 1; k <= n; k++) {
       const u = k / n;
       const zt = z0 + (z1 - z0) * u;
-      const xIdeal = xi0 + (xi1 - xi0) * u;
-      const c = zeroContrib();
-      c.backlash = backlashOff;
-      c.misalignment = st.cond.misalign * (zt - st.touchRefZ);
-      c.workDeflection = sgn * dW;
-      c.toolDeflection = sgn * dTl;
-      c.toolWear = sgn * WEAR_RADIAL * wear0;
-      c.bue = bue ? -sgn * BUE_RADIAL : 0;
-      const xWarm = xIdeal + c.backlash + c.misalignment + c.workDeflection + c.toolDeflection + c.toolWear + c.bue;
-      const xCool = xWarm / (1 + m.alpha * (wp.tempC - 20));
-      c.thermal = xCool - xWarm;
-      const rec = { idealTip: xIdeal, contrib: c, ra, flags, pass: passId, skin: 0, skinFactor: 1 };
-      if (t.kind === 'parting') removed += stampBlade(wp, zt, xCool, t.width ?? 2, ra);
-      else if (isBore) removed += stampID(wp, zt, xCool, t.noseRadius, rec);
-      else removed += stampOD(wp, zt, xCool, t.noseRadius, rec);
+      const { xCool, rec } = recAt(zt, xi0 + (xi1 - xi0) * u);
+      removed += stampTool(wp, t, zt, xCool, rec, ra, vStats);
     }
   }
 
@@ -314,6 +421,15 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     }
   }
 
+  // threading: the chip is the area the form took this turn, spread along the flank(s) in contact
+  let contactLen = 0;
+  if (helixStamps > 0 && removed > 0) {
+    const A = removed / helixStamps;
+    contactLen = Math.max((vStats.touched / helixStamps) * DZ * 2, 0.1); // 60° flank: contact ≈ 2 × its axial span
+    h = clamp(A / contactLen, 0.01, 0.4);
+    kc = specificCuttingForce(m, h, t.rakeDeg, wear0);
+  }
+
   // ---- 5. Frame physics from what was actually removed ----
   // the lathe tool and the tailstock drill are judged separately: only the tool can chatter or rub here
   const toolEngaged = removedByTool > 1e-6 || (st.live.engaged && st.spindleOn && wouldCut(st, wp, z1, x1 + sgn * 0.005));
@@ -350,7 +466,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     const FcNow = kc * apEff * f;
     const pW = (FcNow * vc) / 60 + drillP;
     const kEff = 1 / (cW + cT);
-    const width = t.kind === 'parting' ? (t.width ?? 2) : apEff;
+    const width = t.kind === 'parting' ? (t.width ?? 2) : contactLen > 0 ? contactLen : apEff;
     const blim = chatterLimit(kEff, ZETA, kc) * (t.kind === 'parting' ? 1.6 : 1);
     const chatter = f > 0.003 && width > blim && apEff > 0.02;
     const mass = massKg(wp, m.density);
@@ -404,6 +520,14 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     cool(wp, m, dt);
   }
   return rep;
+}
+
+/** Put the tool's shape into the work at (z, x). */
+function stampTool(wp: Workpiece, t: Tool, z: number, x: number, rec: Parameters<typeof stampOD>[4], ra: number, stats: StampStats): number {
+  if (t.kind === 'parting') return stampBlade(wp, z, x, t.width ?? 2, ra);
+  if (t.kind === 'boring') return stampID(wp, z, x, t.noseRadius, rec);
+  if (t.kind === 'threading') return stampODShape(wp, z, x, (dz) => vShape(dz, threadFlat(t), t.includedDeg), z - V_WINDOW, z + V_WINDOW, rec, stats);
+  return stampOD(wp, z, x, t.noseRadius, rec);
 }
 
 /** Parting blade: a flat-ended rectangle [z, z+w] fed radially. */

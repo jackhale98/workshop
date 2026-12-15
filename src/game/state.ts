@@ -8,13 +8,13 @@ import { material } from '../content/materials';
 import { makeRng, split, type RngState } from '../core/rng';
 import { apply, initLathe, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
-import { evaluateNut, type NutFit } from '../sim/fit';
+import { evaluateNut, tryNut, type NutFit, type StudFit } from '../sim/fit';
 import { maxOD } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -46,6 +46,8 @@ export interface GameState {
   lathe: {
     owned: boolean; seized: boolean; sim: LatheState | null; nutInstalled: boolean; gibAdjusted: boolean;
     spindleSeconds: number; nutFit: NutFit | null;
+    /** R3: a new tailstock clamp stud holds the tailstock where you lock it */
+    tailLocked?: boolean;
   };
   jobs: Job[];
   rel: Record<CustomerId, number>;
@@ -70,9 +72,10 @@ export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
       { id: 'stk-steel-scrap', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 110, label: 'Mild steel offcut Ø25.4 × 110 mm' },
       { id: 'stk-steel-2', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 150, label: 'Mild steel bar Ø25.4 × 150 mm' },
       { id: 'stk-bronze-slug', materialId: 'bronze-932', shape: 'round', dia: 25.4, length: 60, label: 'Bronze slug Ø25.4 × 60 mm (offcut)' },
+      { ...STUD_BAR },
     ],
     parts: [],
-    tools: ['hss-rh', 'parting', 'hss-boring'],
+    tools: ['hss-rh', 'parting', 'hss-boring', 'hss-thread60'],
     instruments: ['rule', 'calipers'],
     hasTap: false, hasOil: true,
     lathe: { owned: true, seized: true, sim: initLathe(seed), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
@@ -183,6 +186,7 @@ export const SHOP_ITEMS = [
   { id: 'mic-25-50', label: INSTRUMENTS['mic-25-50'].name, price: 70, kind: 'instrument' as const },
   { id: 'tele-gauge', label: INSTRUMENTS['tele-gauge'].name, price: 30, kind: 'instrument' as const },
   { id: 'dti', label: INSTRUMENTS['dti'].name, price: 70, kind: 'instrument' as const },
+  { id: 'thread-wires', label: INSTRUMENTS['thread-wires'].name, price: 25, kind: 'instrument' as const },
   { id: 'carbide-rh', label: TOOLS['carbide-rh'].name, price: 12, kind: 'tool' as const },
   { id: 'tap', label: '1/2-10 Acme LH tap (for the cross-slide nut)', price: 40, kind: 'tap' as const },
 ];
@@ -520,7 +524,7 @@ export function regrind(g: GameState, toolId: string) {
 
 export function tapNut(g: GameState, partId: string): string | null {
   const p = g.parts.find((x) => x.id === partId); if (!p) return null;
-  if (!g.hasTap) return 'You need the 1/2-10 Acme tap (buy it), or single-point the thread (not in this build).';
+  if (!g.hasTap) return 'You need the 1/2-10 Acme tap (buy it). Single-pointing an inside Acme thread is for later.';
   if (p.tapped) return 'Already tapped.';
   const fit = evaluateNut(p.wp);
   spend(g, 25);
@@ -554,7 +558,57 @@ export function installNut(g: GameState, partId: string): { fit: NutFit } | stri
   g.parts = g.parts.filter((x2) => x2.id !== partId);
   log(g, `Installed the new cross-slide nut. Backlash ${(before / 25.4).toFixed(3)} in → ${(fit.backlashMm / 25.4).toFixed(3)} in. (Restoration R1)`);
   flagBinder(g, 'backlash');
+  if (!g.lathe.tailLocked) note(g, 'Margin note, binder p.33', 'Next: the tailstock clamp stud is stripped, so the tailstock creeps when you drill. Cut a new one, ½-13, on the end of a ½ in bar — single-point it. Gears for 13 are on the chart; 60° tool is in the drawer. Use the old nut as your gauge.', 'threading');
   return { fit };
+}
+
+/* ---------------- threading (D-4) and R3, the tailstock clamp stud ---------------- */
+
+/** ½ in mild steel in the rack, for the tailstock clamp stud. */
+export const STUD_BAR: StockItem = { id: 'stk-steel-half', materialId: 'steel-1018', shape: 'round', dia: 12.7, length: 150, label: 'Mild steel bar Ø12.7 × 150 mm (½ in)' };
+
+/** Drilled holes run over size; less so once the tailstock locks (R3). [VERIFY] */
+export function drillOversize(g: GameState): number {
+  const spread = ((g.day * 7 + g.parts.length * 3 + Math.round(g.minute)) % 5) * 0.012;
+  return g.lathe.tailLocked ? 0.015 + spread * 0.3 : 0.03 + spread;
+}
+
+/** Close or open the half-nut lever. Closing only drops it in where the leadscrew lines up (sim). */
+export function halfNut(g: GameState, close: boolean): string | null {
+  const sim = g.lathe.sim; if (!sim) return null;
+  if (close) {
+    if (!sim.thread.tpi) return 'Set the change gears for a thread first (Setup).';
+    if (sim.thread.halfNut === 'open') sim.thread.halfNut = 'closing';
+  } else sim.thread.halfNut = 'open';
+  return null;
+}
+
+/** Run the clamp nut onto the thread of the work in the chuck, or of a part (spindle stopped). */
+export function tryClampNut(g: GameState, partId?: string): StudFit | string {
+  const p = partId ? g.parts.find((x) => x.id === partId) : null;
+  const wp = p ? p.wp : g.lathe.sim?.wp;
+  if (!wp) return 'Nothing to try the nut on.';
+  if (!p && g.lathe.sim?.spindleOn) return 'Stop the spindle before you put a nut on it.';
+  spend(g, 1);
+  const r = tryNut(wp);
+  log(g, `Tried the clamp nut: ${r.feel}`);
+  flagBinder(g, 'threading');
+  return r;
+}
+
+/** R3: fit the new stud. A good thread lets the tailstock lock solid — drilled holes stop wandering oversize. */
+export function installStud(g: GameState, partId: string): StudFit | string {
+  const p = g.parts.find((x) => x.id === partId); if (!p) return 'No part.';
+  if (g.lathe.tailLocked) return 'The new stud is already in.';
+  if (p.materialId.indexOf('steel') !== 0) return 'The clamp stud should be steel.';
+  const r = tryNut(p.wp);
+  spend(g, 15);
+  if (!r.installable) return `Won’t do: ${[r.feel, ...r.notes].join(' ')}`;
+  g.lathe.tailLocked = true;
+  g.parts = g.parts.filter((x) => x.id !== partId);
+  log(g, 'Fitted the new tailstock clamp stud. The tailstock locks solid now. (Restoration R3)');
+  note(g, 'Margin note, binder p.33', 'Tailstock locks now. Your drilled holes will come out truer — it was creeping under the drill.', 'threading');
+  return r;
 }
 
 /** Shop practice for a nut a hair too big: ease the body with emery in the vise/lathe (≈0.015 mm on Ø). */

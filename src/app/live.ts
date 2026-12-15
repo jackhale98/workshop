@@ -91,7 +91,8 @@ function frame(now: number) {
   const topGrads = (take('top') / 360) * WHEEL.topGradsPerRev;
   const quillMm = (take('quill') / 360) * WHEEL.quillMmPerRev;
 
-  const simDt = realDt * (hands.powerFeed !== 'off' ? hands.warp : 1);
+  // time can run faster while the machine feeds itself: the power feed, or the leadscrew with the half-nut closed
+  const simDt = realDt * (hands.powerFeed !== 'off' || sim.thread?.halfNut === 'closed' ? hands.warp : 1);
   const n = Math.max(1, Math.ceil(simDt / SUB));
   let rep: FrameReport | null = null;
   const agg = { removed: 0, engaged: false };

@@ -98,6 +98,11 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
         <path d={`M${P(tz, tx)} L${P(tz + 0.6, tx)} L${P(tz + 2.4, top)} L${P(tz + 1.0, top - 1.2)} Z`} fill="#1f4e79" stroke="#1b1d21" />
       </g>;
     }
+    if (t.kind === 'threading') {
+      // 60° point with a small flat, drawn as the form the sim cuts with
+      const f = t.noseRadius, k = Math.tan(Math.PI / 6), hgt = 7;
+      return <path d={`M${P(tz - f, tx)} L${P(tz + f, tx)} L${P(tz + f + hgt * k, tx + hgt)} L${P(tz + 5, tx + 30)} L${P(tz - 5, tx + 30)} L${P(tz - f - hgt * k, tx + hgt)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
+    }
     if (t.kind === 'parting') return <path d={`M${P(tz, tx)} L${P(tz + 2, tx)} L${P(tz + 2, tx + 30)} L${P(tz, tx + 30)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
     return <path d={`M${P(tz, tx + 0.4)} L${P(tz + 0.4, tx)} L${P(tz + 6, tx + 1.6)} L${P(tz + 14, tx + 7)} L${P(tz + 14, tx + 30)} L${P(tz + 2, tx + 30)} L${P(tz - 1.5, tx + 6)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
   })();

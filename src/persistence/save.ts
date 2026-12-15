@@ -2,7 +2,7 @@
  * persistence — IndexedDB autosave, versioned envelope, forward migrations, .workshop export/import
  * (TECHNICAL_ARCHITECTURE §5.5, task M2-16). No dependencies: tiny promise wrapper over IndexedDB.
  */
-import { SAVE_VERSION, upgradeToLatheOpening, type GameState } from '../game/state';
+import { SAVE_VERSION, STUD_BAR, upgradeToLatheOpening, type GameState } from '../game/state';
 
 export interface SaveEnvelope {
   saveVersion: number;
@@ -29,6 +29,21 @@ const migrations: Record<number, (g: any) => any> = {
   2: (g) => upgradeToLatheOpening(g),
   // v3 → v4: shop-made bar stop
   3: (g) => { g.barStop ??= { made: false, setting: null, uses: 0, minutesSaved: 0 }; return g; },
+  // v4 → v5: single-point threading — change gears, half-nut, top-slide swing, the 60° tool, ½ in bar for R3
+  4: (g) => {
+    const sim = g.lathe?.sim;
+    if (sim) {
+      sim.compoundDeg ??= 0;
+      sim.thread ??= { tpi: null, rev: 0, ls: 0, halfNut: 'open', phase: 0 };
+      sim.wear ??= {};
+      sim.wear['hss-thread60'] ??= 0;
+    }
+    g.tools ??= [];
+    if (!g.tools.includes('hss-thread60')) g.tools.push('hss-thread60');
+    if (!(g.stock ?? []).some((s: any) => s.id === STUD_BAR.id)) g.stock.push({ ...STUD_BAR });
+    g.lathe.tailLocked ??= false;
+    return g;
+  },
 };
 
 export function migrate(env: SaveEnvelope): SaveEnvelope {

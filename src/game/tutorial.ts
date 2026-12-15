@@ -168,7 +168,7 @@ export function coachHints({ g, live }: CoachCtx): CoachHint[] {
   if (g.flags.tutZeroed && s.x.lastDir === 1 && s.x.s - s.x.p > 0.05 && toolZ(s) < w.zEnd) {
     push('backlash', `You wound the cross-slide back out. The first ${Math.round(s.x.b / s.x.mmPerGrad)} or so divisions only take up slack (backlash) — the dial turns, the tool doesn’t. If you went past your number, back out half a turn, then come in again to it.`);
   }
-  if (live?.engaged && live.f > 0.3 && live.removed > 0) push('feed', `Easy on the wheel — you’re feeding faster than about 0.3 mm per turn of the spindle. 0.1–0.2 is a good roughing feed; slower still for finishing.`);
+  if (live?.engaged && live.f > 0.3 && live.removed > 0 && s.thread?.halfNut !== 'closed') push('feed', `Easy on the wheel — you’re feeding faster than about 0.3 mm per turn of the spindle. 0.1–0.2 is a good roughing feed; slower still for finishing.`);
   if (live?.chatter) push('chatter', 'That screech is chatter: the setup is vibrating. Take a lighter cut, or shorten the stickout.');
   return out;
 }

@@ -13,7 +13,8 @@ import { liveCommit } from '../app/store';
 import { fitDrill, removeDrill } from '../sim/manual';
 import { Breakdown } from './Breakdown';
 import { LatheScene } from '../render/latheScene';
-import { evaluateNut } from '../sim/fit';
+import { evaluateNut, CLAMP_STUD, tryNut } from '../sim/fit';
+import { ThreadingControls } from './ThreadDial';
 import type { MeasureTarget } from '../sim/measure';
 
 export function LatheStation() {
@@ -27,6 +28,7 @@ export function LatheStation() {
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return;
       if (e.key === ' ') { hands.powerFeed = hands.powerFeed === 'off' ? 'long' : 'off'; liveCommit(); e.preventDefault(); return; }
+      if (e.key === 'h' || e.key === 'H') { const sim = getRoot().game.lathe.sim; if (sim?.thread.tpi) { act((d) => { G.halfNut(d, d.lathe.sim!.thread.halfNut === 'open'); }); } return; }
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '[', ']', 'PageUp', 'PageDown', 'Shift'].includes(e.key)) {
         hands.keys.add(e.key);
         if (e.key !== 'Shift') e.preventDefault();
@@ -187,6 +189,7 @@ function SetupTab() {
         {SOUTHFIELD_9.feedsIn.map((f, i) => <button key={f} className={`btn sm ${sim.feedIdx === i ? 'on' : ''}`} onClick={() => lathe({ kind: 'feed', idx: i })}>{(f * 25.4).toFixed(2)}</button>)}
       </div>
       <p className="small muted">The gearbox is marked {SOUTHFIELD_9.feedsIn[sim.feedIdx].toFixed(3)} in/rev. Theoretical Ra = f²/(32·r<sub>ε</sub>) ≈ {((feedMm(sim) ** 2) / (32 * Math.max(TOOLS[sim.toolId].noseRadius, 0.05)) * 1000).toFixed(2)} µm.</p>
+      <ThreadSetup />
       <h3 className="label">Lubrication</h3>
       <div className="seg">{(['dry', 'oil'] as LubeMode[]).map((l) => <button key={l} className={sim.lube === l ? 'on' : ''} onClick={() => lathe({ kind: 'lube', mode: l })}>{LUBE[l].label}</button>)}</div>
       <div className="row" style={{ marginTop: 8 }}>
@@ -194,6 +197,31 @@ function SetupTab() {
         <button className="btn" onClick={() => setUI({ latheTab: 'machine' })}>Go to the machine →</button>
       </div>
     </div>
+  );
+}
+
+function ThreadSetup() {
+  const g = useGame();
+  const sim = g.lathe.sim!;
+  const [tpi, setTpi] = useState<string>(sim.thread.tpi ? String(sim.thread.tpi) : 'feeds');
+  const cur = sim.thread.tpi ? String(sim.thread.tpi) : 'feeds';
+  return (
+    <>
+      <h3 className="label">Change gears — threading</h3>
+      <div className="row tight">
+        <select aria-label="Change gears" value={tpi} onChange={(e) => setTpi(e.target.value)}>
+          <option value="feeds">Power feeds</option>
+          {SOUTHFIELD_9.threadsTpi.map((t) => <option key={t} value={String(t)}>{t} TPI</option>)}
+        </select>
+        <button className="btn sm" disabled={tpi === cur || sim.thread.halfNut !== 'open'} onClick={() => lathe({ kind: 'gears', tpi: tpi === 'feeds' ? null : +tpi })}>Change gears ({SOUTHFIELD_9.gearChangeMin} min)</button>
+        <span className="small muted">Now: {cur === 'feeds' ? 'power feeds' : `${cur} TPI`}</span>
+      </div>
+      <h3 className="label">Top slide</h3>
+      <div className="seg">
+        <button className={sim.compoundDeg === 0 ? 'on' : ''} onClick={() => lathe({ kind: 'compound', deg: 0 })}>Parallel to the bed</button>
+        <button className={sim.compoundDeg !== 0 ? 'on' : ''} onClick={() => lathe({ kind: 'compound', deg: 60.5 })}>Swung to 29½° (threading)</button>
+      </div>
+    </>
   );
 }
 
@@ -280,10 +308,10 @@ function MeasureTab() {
         </select>
       </div>
       <div className="row tight">
-        {g.instruments.map((i) => <button key={i} className={`btn sm ${inst === i ? 'on' : ''}`} onClick={() => setInst(i)}>{INSTRUMENTS[i].name}</button>)}
+        {g.instruments.map((i) => <button key={i} className={`btn sm ${inst === i ? 'on' : ''}`} onClick={() => { setInst(i); if (!INSTRUMENTS[i].measures.includes(kind)) setKind(INSTRUMENTS[i].measures[0]); }}>{INSTRUMENTS[i].name}</button>)}
       </div>
       <div className="row">
-        <div className="seg">{(['od', 'id', 'length', 'runout'] as const).map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'od' ? 'Outside Ø' : k === 'id' ? 'Bore Ø' : k === 'length' ? (part || wp?.origin ? 'Length' : 'Stickout') : 'Runout'}</button>)}</div>
+        <div className="seg">{(['od', 'id', 'length', 'runout', 'pd'] as const).filter((k) => k !== 'pd' || INSTRUMENTS[inst].measures.includes('pd')).map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'od' ? 'Outside Ø' : k === 'id' ? 'Bore Ø' : k === 'length' ? (part || wp?.origin ? 'Length' : 'Stickout') : k === 'pd' ? 'Thread pitch Ø' : 'Runout'}</button>)}</div>
       </div>
       {kind !== 'length' && wp && <MeasureDial s={ui.measureS} max={wp.zEnd} />}
       <div className="row">
@@ -292,6 +320,7 @@ function MeasureTab() {
           if (typeof r !== 'string' && !r.ok && r.note) toast(r.note, 'warn');
         }}>Take reading ({INSTRUMENTS[inst].timeMin} min)</button>
         <button className="btn" onClick={() => act((d) => G.waitCool(d, 10))}>Let it cool 10 min</button>
+        {wp?.thread && <button className="btn" onClick={() => { const r = act((d) => G.tryClampNut(d, part?.id)); toast(typeof r === 'string' ? r : r.feel, typeof r === 'string' ? 'warn' : r.verdict === 'good' || r.verdict === 'snug' ? 'good' : 'warn'); }}>Try the clamp nut (1 min)</button>}
       </div>
       {wp && kind === 'od' && <p className="small muted">Rule of ten: {INSTRUMENTS[inst].name.split(' (')[0]} is good for tolerances of about ±{(INSTRUMENTS[inst].resolution * (INSTRUMENTS[inst].units === 'imperial' ? 25.4 : 1) * 5).toFixed(3)} mm.</p>}
       <table className="paper">
@@ -376,6 +405,7 @@ function RestoreTab() {
         <p className="small">Snug the gib so the slide moves smoothly with a little drag. Stiffer tool support: less chatter, better finish.</p>
         <button className="btn" disabled={g.lathe.seized || g.lathe.gibAdjusted} onClick={() => act((d) => G.adjustGib(d))}>{g.lathe.gibAdjusted ? 'Done ✓' : 'Adjust (35 min)'}</button>
       </div>
+      <StudCard />
       <div className="card">
         <div className="title">Tooling · carriage stop</div>
         <p className="small">A shop-made stop clamped to the bed: power-fed shoulders and parting positions repeat to ±0.01 mm.</p>
@@ -394,6 +424,31 @@ function RestoreTab() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** R3: a new tailstock clamp stud — the first single-point thread. */
+function StudCard() {
+  const g = useGame();
+  const studs = g.parts.filter((p) => p.wp.thread);
+  const S = CLAMP_STUD;
+  return (
+    <div className="card">
+      <div className="title">R3 · Tailstock clamp stud</div>
+      <p className="small">The old stud is stripped, so the tailstock creeps when you drill. Make a new one from the ½ in bar: {S.length[0]}–{S.length[1]} mm long, the end turned to about Ø12.5 and single-pointed ½-13 for at least {S.threadLen} mm. The old clamp nut is your gauge — it should run on smoothly.</p>
+      <p className="small muted">Setup: gears on 13 TPI, the 60° threading tool, top slide swung to 29½°, slow speed. Then: set the cross-slide, infeed on the top slide, drop the half-nut in on your number, open it at the end of the thread, wind out a full turn, back to the start, in again — repeat.</p>
+      <p className="small">Tailstock: {g.lathe.tailLocked ? <b className="good">locks solid ✓</b> : 'creeps under the drill'} · <button className="btn sm" onClick={() => setUI({ screen: 'binder', binderPage: 'threading' })}>Binder: cutting a thread</button></p>
+      {!g.lathe.tailLocked && studs.map((p) => {
+        const f = tryNut(p.wp);
+        return (
+          <div key={p.id} className="list-item">
+            <div className="grow small">{p.label}<div className="muted">{f.feel}</div></div>
+            <button className="btn sm primary" disabled={!f.installable} onClick={() => { const r = act((d) => G.installStud(d, p.id)); if (typeof r === 'string') toast(r, 'warn'); else toast('Fitted. The tailstock locks solid now.', 'good'); }}>Fit it (15 min)</button>
+            <button className="btn sm danger" onClick={() => act((d) => G.scrapPart(d, p.id))}>Scrap</button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -485,7 +540,7 @@ function TailstockSetup() {
       <select value={drillId} onChange={(e) => setDrillId(e.target.value)}>{DRILLS.map((d) => <option key={d.id} value={d.id}>{d.label} ({d.dia.toFixed(2)} mm)</option>)}</select>
       <button className="btn sm" disabled={!sim.wp} onClick={() => act((d) => {
         const dr = DRILLS.find((x) => x.id === drillId)!;
-        const over = 0.03 + ((d.day * 7 + d.parts.length * 3 + Math.round(d.minute)) % 5) * 0.012; // drilled holes run slightly over [VERIFY]
+        const over = G.drillOversize(d); // drilled holes run slightly over; less once the tailstock locks (R3) [VERIFY]
         fitDrill(d.lathe.sim!, dr.dia, dr.label, over);
         G.spend(d, 2);
       })}>Fit drill (centre-drilled first)</button>
@@ -524,6 +579,7 @@ function MachineDeck() {
   return (
     <div className="stack">
       {!sim.wp && <p className="warn small">Chuck some stock first (Setup).</p>}
+      {sim.thread.tpi != null && <ThreadingControls sim={sim} />}
       <div className="wheels">
         <Wheel ownKeys={false} coach="wheel:carriage" label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={164}
           reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'slows 6:1 into the work' : 'clockwise → right · anticlockwise → left'} accent={hands.geared} />
@@ -532,7 +588,7 @@ function MachineDeck() {
       </div>
       <div className="wheels">
         <Wheel ownKeys={false} label="Top slide" angle={((sim.top.zero - sim.top.s) / sim.top.mmPerGrad) * 3.6} grads={100} onTurn={(d) => { hands.topDeg += d; }} size={112}
-          reading={`${((sim.top.zero - sim.top.s) / sim.top.mmPerGrad).toFixed(1)} div`} hint="facing depth" />
+          reading={`${((sim.top.zero - sim.top.s) / sim.top.mmPerGrad).toFixed(1)} div`} hint={sim.compoundDeg ? 'thread infeed · 29½°' : 'facing depth'} />
         {sim.tail.drill ? (
           <Wheel ownKeys={false} label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={112}
             reading={sim.wp ? `${Math.max(0, sim.wp.zEnd - sim.tail.tip).toFixed(1)} mm deep` : ''} hint={`${sim.tail.drill.label} · slow, steady turns`} />
@@ -567,7 +623,7 @@ function MachineDeck() {
           ? <button className="btn sm" onClick={() => act((d) => { d.lathe.sim!.stopZ = d.lathe.sim!.carriage; G.spend(d, 1); })}>Clamp carriage stop here</button>
           : <button className="btn sm on" onClick={() => act((d) => { d.lathe.sim!.stopZ = null; })}>Carriage stop set · remove</button>)}
       </div>
-      <p className="small muted">Keys: ← → carriage · ↓ cross-slide in, ↑ out · [ ] top slide · PgUp/PgDn quill · hold Shift for slow · Space = power feed.</p>
+      <p className="small muted">Keys: ← → carriage · ↓ cross-slide in, ↑ out · [ ] top slide · PgUp/PgDn quill · hold Shift for slow · Space = power feed{sim.thread.tpi ? ' · H = half-nut' : ''}.</p>
       <details open={ui.showAssists} onToggle={(e) => setUI({ showAssists: (e.target as HTMLDetailsElement).open })}>
         <summary className="label" style={{ cursor: 'pointer', padding: '6px 0' }}>Assists (touch-off helpers, exact increments, automatic passes)</summary>
         <AssistsPanel />

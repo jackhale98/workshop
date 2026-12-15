@@ -32,13 +32,14 @@ export const ToolSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string(),
   name: z.string(),
-  kind: z.enum(['turning', 'boring', 'parting', 'drill', 'tap']),
+  kind: z.enum(['turning', 'boring', 'parting', 'drill', 'tap', 'threading']),
   toolMaterial: z.enum(['hss', 'carbide']),
   noseRadius: z.number().min(0),            // mm
   rakeDeg: z.number(),
   width: z.number().optional(),             // parting blade width, mm
   diameter: z.number().optional(),          // drill or bar diameter, mm
   minBore: z.number().optional(),           // boring bar: smallest bore it enters, mm
+  includedDeg: z.number().optional(),       // threading tool: included angle of the form, degrees
   priceIndex: z.number(),
 });
 export type Tool = z.infer<typeof ToolSchema>;
@@ -52,7 +53,7 @@ export const InstrumentSchema = z.object({
   sigmaMm: z.number().min(0),
   biasRangeMm: z.number().min(0),
   range: z.tuple([z.number(), z.number()]), // mm
-  measures: z.array(z.enum(['od', 'id', 'length', 'runout'])),
+  measures: z.array(z.enum(['od', 'id', 'length', 'runout', 'pd'])),
   timeMin: z.number().positive(),
   price: z.number(),
   status: Status,
@@ -71,6 +72,11 @@ export const LatheDefSchema = z.object({
   motorW: z.number(),
   efficiency: z.number(),
   maxStickout: z.number(),
+  /** threading: leadscrew pitch, thread-dial worm wheel teeth, and the inch threads the change gears give */
+  leadscrewTpi: z.number(),
+  threadDialTeeth: z.number(),
+  threadsTpi: z.array(z.number()),
+  gearChangeMin: z.number(),
   components: z.object({
     crossNutBacklashMm: z.number(),
     gibCondition: z.number().min(0).max(1),

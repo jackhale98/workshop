@@ -7,13 +7,20 @@ import type { Instrument } from '../content/schemas';
 import { hashString, makeRng, normal, type RngState } from '../core/rng';
 import { MM_PER_INCH } from '../core/units';
 import { sizeAtTemp } from './physics';
-import { idAt, odOverWindow, solidAt, idxFromEnd, type Workpiece } from './workpiece';
+import { idAt, odOverWindow, pitchDiameter, solidAt, idxFromEnd, type Workpiece } from './workpiece';
+
+/** Three-wire measurement of a 60° thread: M = PD + 3W − 0.86603·p (W = wire size). */
+export const WIRE_MM = 0.0444 * MM_PER_INCH;
+export const overWires = (pd: number, pitch: number) => pd + 3 * WIRE_MM - 0.86603 * pitch;
+export const pdFromWires = (m: number, pitch: number) => m - 3 * WIRE_MM + 0.86603 * pitch;
 
 export type MeasureTarget =
   | { kind: 'od'; s: number }
   | { kind: 'id'; s: number }
   | { kind: 'length' }
-  | { kind: 'runout'; s: number };
+  | { kind: 'runout'; s: number }
+  /** pitch diameter of an outside thread, over three wires, centred s mm from the end */
+  | { kind: 'pd'; s: number };
 
 export interface Reading {
   instrumentId: string;
@@ -54,6 +61,11 @@ export function trueValue(wp: Workpiece, target: MeasureTarget, contactHalfWidth
     case 'od': return odOverWindow(wp, target.s, contactHalfWidth);
     case 'id': return idAt(wp, target.s);
     case 'length': return wp.zEnd;
+    case 'pd': {
+      const p = MM_PER_INCH / (wp.thread?.tpi ?? 13);
+      const s0 = Math.max(0.3, target.s - 1.5 * p);
+      return pitchDiameter(wp, s0, s0 + 3 * p, p) ?? 0;
+    }
     case 'runout': {
       const i = idxFromEnd(wp, target.s);
       if (!solidAt(wp, i)) return 0;
@@ -76,10 +88,17 @@ export function measure(wp: Workpiece, inst: Instrument, target: MeasureTarget, 
   if (target.kind !== 'runout' && (truth20 <= 0 || truth20 < inst.range[0] || truth20 > inst.range[1])) {
     return { ...base, shown: NaN, mm: NaN, text: 'out of range', ok: false, note: `Outside the ${inst.name}’s range.`, truth20 };
   }
-  const atTemp = target.kind === 'runout' ? truth20 : sizeAtTemp(truth20, m.alpha, wp.tempC);
+  const atTemp0 = target.kind === 'runout' ? truth20 : sizeAtTemp(truth20, m.alpha, wp.tempC);
+  // over wires the micrometer reads M, not the pitch diameter itself
+  const pitchMm = MM_PER_INCH / (wp.thread?.tpi ?? 13);
+  const atTemp = target.kind === 'pd' ? overWires(atTemp0, pitchMm) : atTemp0;
   const technique = target.kind === 'id' && inst.id === 'calipers' ? normal(rng, -0.01, 0.015) : 0; // inside jaws read small
   const raw = atTemp + (target.kind === 'runout' ? 0 : bias) + normal(rng, 0, inst.sigmaMm) + technique;
   const q = quantize(Math.max(raw, 0), inst);
   const warm = wp.tempC > 28 ? ` Part is warm (${wp.tempC.toFixed(0)} °C).` : '';
+  if (target.kind === 'pd') {
+    const pd = pdFromWires(q.mm, pitchMm);
+    return { ...base, shown: q.shown, mm: pd, text: `M ${formatShown(q.shown, inst)}`, ok: true, note: `Pitch Ø = M − 3W + 0.866p = ${pd.toFixed(3)} mm.${warm}`, truth20 };
+  }
   return { ...base, shown: q.shown, mm: q.mm, text: formatShown(q.shown, inst), ok: true, note: warm || undefined, truth20 };
 }

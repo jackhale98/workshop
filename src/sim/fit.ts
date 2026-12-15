@@ -3,7 +3,7 @@
  * MVP slot: the Southfield cross-slide nut. Values [BAL][VERIFY] pending research R-6, R-10.
  */
 import { clamp } from '../core/units';
-import { zoneStats, type Workpiece } from './workpiece';
+import { pitchDiameter, threadExtremes, zoneStats, type Workpiece } from './workpiece';
 
 export interface NutSlot {
   /** housing bore the nut body sits in, mm */
@@ -63,4 +63,88 @@ export function evaluateNut(part: Workpiece, slot = CROSS_NUT_SLOT): NutFit {
   if (len < slot.length[0]) threadClear += (slot.length[0] - len) * 0.02;
   const backlash = threadClear + rock;
   return { ok: installable, installable, backlashMm: backlash, notes, odMax, odMin, bore: boreD, length: len };
+}
+
+/* ---------------- R3: the tailstock clamp stud (an outside 1/2-13 UNC thread) ---------------- */
+
+/**
+ * 1/2-13 UNC class 2A outside thread, and the old tailstock clamp nut it has to run into
+ * (ASME B1.1 limits, converted; the nut is a worn-in 2B nut near the middle of its band) [VERIFY R-10].
+ */
+export const CLAMP_STUD = {
+  tpi: 13,
+  major: [12.344, 12.662] as [number, number],    // 0.4860–0.4985 in
+  pd: [11.265, 11.392] as [number, number],       // 0.4435–0.4485 in
+  nutPd: 11.46,                                   // the nut's pitch diameter
+  nutMinor: 10.65,                                // the nut's crests: a stud root above this rides on them
+  threadLen: 18,                                  // full thread wanted from the end, mm
+  length: [46, 54] as [number, number],
+  shank: [12.0, 12.75] as [number, number],
+};
+
+export type NutVerdict = 'none' | 'wrongPitch' | 'crossed' | 'wontStart' | 'binds' | 'snug' | 'good' | 'loose';
+export interface StudFit {
+  verdict: NutVerdict;
+  /** what the nut does on it, in words */
+  feel: string;
+  /** how many turns the nut runs on before it binds (when it binds) */
+  turns: number;
+  pd: number | null;
+  major: number | null;
+  minor: number | null;
+  threadLen: number;
+  installable: boolean;
+  notes: string[];
+}
+
+/**
+ * Run the nut onto the thread by hand. Pitch diameter is checked a pitch at a time from the end,
+ * so a tapered thread lets the nut start and then binds, as it does in the hand.
+ */
+export function tryNut(wp: Workpiece, spec = CLAMP_STUD): StudFit {
+  const tr = wp.thread;
+  const p = 25.4 / spec.tpi;
+  const base = { pd: null, major: null, minor: null, threadLen: 0, installable: false, turns: 0 };
+  if (!tr) return { ...base, verdict: 'none', feel: 'There’s no thread to put a nut on.', notes: [] };
+  if (tr.tpi !== spec.tpi) return { ...base, verdict: 'wrongPitch', feel: `The nut won’t go past the first thread: this is ${tr.tpi} TPI, the nut is ${spec.tpi}.`, notes: [] };
+  // how far from the end the thread form runs (root clearly below the crest)
+  const ex0 = threadExtremes(wp, 0.5, 0.5 + 2 * p);
+  let len = 0;
+  for (let s = 0.5; s + p <= wp.zEnd; s += p) {
+    const e = threadExtremes(wp, s, s + p);
+    if (!e || e.major - e.minor < 1.0) break;
+    len = s + p;
+  }
+  const pdWhole = len >= 2 * p ? pitchDiameter(wp, 0.5, len, p) : null;
+  const ext = len > 0 ? threadExtremes(wp, 0.5, len) : null;
+  const out = { pd: pdWhole, major: ext?.major ?? ex0?.major ?? null, minor: ext?.minor ?? null, threadLen: len };
+  if (len < 2 * p || pdWhole == null) return { ...base, ...out, verdict: 'wontStart', feel: 'The nut won’t start — there’s hardly any thread form yet.', notes: [] };
+  if (tr.crossed) return { ...base, ...out, verdict: 'crossed', feel: 'The nut spins on but rocks and grates: the lands are cut away. This thread is crossed.', notes: ['Cross-threaded: some passes dropped in out of step.'] };
+  if ((ext?.minor ?? 0) > spec.nutMinor) return { ...base, ...out, verdict: 'wontStart', feel: 'The nut won’t start: its crests ride on the root. Cut deeper.', notes: [] };
+  // pitch by pitch from the end: the nut runs on while the thread is under its own size
+  let turns = 0;
+  for (let s = 0.5; s + 2 * p <= len + 1e-9; s += p) {
+    const pd = pitchDiameter(wp, s, s + 2 * p, p);
+    if (pd == null || pd > spec.nutPd - 0.005) break;
+    turns++;
+  }
+  // how far the nut got; the last pitch or two is the run-out where the tool came out, and the nut stops there
+  const reach = 0.5 + (turns + 1) * p;
+  const fullTo = Math.min(len - 2 * p, spec.threadLen);
+  const notes: string[] = [];
+  const clear = spec.nutPd - pdWhole;
+  let verdict: NutVerdict;
+  let feel: string;
+  if (turns === 0) { verdict = 'wontStart'; feel = 'The nut won’t start — the thread is still too full. Another pass or two.'; }
+  else if (reach < fullTo) { verdict = 'binds'; feel = `The nut runs on ${turns} turn${turns > 1 ? 's' : ''} and binds — the thread is fuller further in (taper, or the work sprang away).`; }
+  else if (clear < 0.03) { verdict = 'snug'; feel = 'The nut runs on, snug all the way — a good class 2 fit, on the tight side.'; }
+  else if (clear <= 0.2) { verdict = 'good'; feel = 'The nut runs on smoothly with just a whisper of play. That’s the one.'; }
+  else { verdict = 'loose'; feel = 'The nut runs on but rocks on the thread — too deep.'; }
+  if (pdWhole < spec.pd[0]) notes.push(`Pitch Ø ${pdWhole.toFixed(3)} is under the class 2A limit.`);
+  if (pdWhole > spec.pd[1] && (verdict === 'snug' || verdict === 'good')) notes.push(`Pitch Ø ${pdWhole.toFixed(3)} is a hair over the 2A limit, but the nut likes it.`);
+  if (len < spec.threadLen) notes.push(`Only ${len.toFixed(1)} mm of full thread — ${spec.threadLen} wanted.`);
+  const lenOk = wp.zEnd >= spec.length[0] && wp.zEnd <= spec.length[1];
+  if (!lenOk) notes.push(`${wp.zEnd.toFixed(1)} mm long — the clamp wants ${spec.length[0]}–${spec.length[1]}.`);
+  const installable = (verdict === 'good' || verdict === 'snug') && len >= spec.threadLen - 2 && lenOk;
+  return { verdict, feel, turns, ...out, installable, notes };
 }
