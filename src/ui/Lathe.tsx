@@ -142,7 +142,9 @@ function SetupTab() {
       {wp ? (
         <div className="row"><span className="grow small">Chucked: {wp.origin ? `${wp.origin.label} — ` : ''}{material(wp.materialId).name}, Ø{maxOD(wp).toFixed(2)}, {(wp.zEnd - (wp.jawZ ?? 0)).toFixed(1)} mm out of the jaws.</span>
           <button className="btn" onClick={() => act((d) => G.unchuck(d))}>Unchuck</button></div>
-      ) : (
+      ) : null}
+      {wp && !wp.origin && <BarControls />}
+      {wp ? null : (
         <div className="stack">
           <select value={pick} onChange={(e) => setPick(e.target.value)} style={{ width: '100%' }} aria-label="What to chuck">
             <optgroup label="Stock">{round.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
@@ -379,6 +381,11 @@ function RestoreTab() {
         <button className="btn" disabled={g.lathe.seized || g.carriageStop.made} onClick={() => act((d) => G.makeCarriageStop(d))}>{g.carriageStop.made ? 'Made ✓' : 'Make one (≈1 h, steel offcut)'}</button>
       </div>
       <div className="card">
+        <div className="title">Tooling · bar stop</div>
+        <p className="small">A rod in the spindle bore with a collar you set once. Pull the bar out against it and every piece sticks out exactly the same — no measuring between parts.</p>
+        <button className="btn" disabled={g.lathe.seized || g.barStop.made} onClick={() => act((d) => G.makeBarStop(d))}>{g.barStop.made ? 'Made ✓' : 'Make one (45 min, steel offcut)'}</button>
+      </div>
+      <div className="card">
         <div className="title">Bench grinder · touch up HSS tools</div>
         <div className="row tight">
           {g.tools.filter((t) => TOOLS[t].toolMaterial === 'hss').map((t) => (
@@ -434,6 +441,32 @@ function SheetHandle() {
       <button aria-label="Pull the controls up" onClick={() => setUI({ sheet: ui.sheet === 'min' ? 'half' : 'full' })} disabled={ui.sheet === 'full'}>▲</button>
       <span className="grip" />
       <button aria-label="Push the controls down" onClick={() => setUI({ sheet: ui.sheet === 'full' ? 'half' : 'min' })} disabled={ui.sheet === 'min'}>▼</button>
+    </div>
+  );
+}
+
+/** Pull the bar further out of the chuck for the next part: by eye, or against the shop-made bar stop. */
+function BarControls() {
+  const g = useGame();
+  const wp = g.lathe.sim!.wp!;
+  const [mm, setMm] = useState(14);
+  const bs = g.barStop;
+  return (
+    <div className="stack" style={{ borderLeft: '3px solid var(--line)', paddingLeft: 8 }}>
+      <div className="small muted">Bar: {wp.zEnd.toFixed(1)} mm out, about {wp.gripLength.toFixed(0)} mm still in the jaws.</div>
+      <div className="row tight">
+        <button className="btn sm" onClick={() => act((d) => G.pullBar(d, mm))}>Pull out about</button>
+        <input type="number" value={mm} min={2} max={60} onChange={(e) => setMm(+e.target.value)} style={{ width: 70 }} aria-label="mm to pull out" /><span className="mono">mm</span>
+        <span className="small muted">by eye — ±½ mm</span>
+      </div>
+      {bs.made && (
+        <div className="row tight">
+          <button className="btn sm" onClick={() => act((d) => G.setBarStop(d))}>Set the bar stop here ({wp.zEnd.toFixed(1)} mm)</button>
+          <button className="btn sm primary" disabled={bs.setting == null || bs.setting - wp.zEnd <= 0.5} onClick={() => act((d) => G.pullBar(d, 'stop'))}>
+            Pull out to the bar stop{bs.setting != null ? ` (${bs.setting.toFixed(1)} mm)` : ''}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

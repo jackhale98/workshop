@@ -15,12 +15,14 @@ export function Ledger() {
       <div className="panel">
         <header><h2>Tooling ledger</h2><span className="grow" /><span className="small muted">the shop’s pride (D7)</span></header>
         <div className="body">
-          {!g.carriageStop.made && <p className="muted small">No shop-made tooling yet. Every stop, mandrel and fixture you make is recorded here with the time it gives back.</p>}
-          {g.carriageStop.made && (
+          {!g.carriageStop.made && !g.barStop.made && <p className="muted small">No shop-made tooling yet. Every stop, mandrel and fixture you make is recorded here with the time it gives back.</p>}
+          {(g.carriageStop.made || g.barStop.made) && (
             <table className="paper">
               <thead><tr><th>Item</th><th>Made</th><th>Uses</th><th>Time saved</th><th>Value returned</th></tr></thead>
               <tbody>
+                {g.barStop.made && <tr><td>Bar stop<div className="small muted">the bar comes out to within ±0.01 mm, not ±½ mm by eye</div></td><td className="num">—</td><td className="num">{g.barStop.uses}</td><td className="num">{g.barStop.minutesSaved.toFixed(0)} min</td><td className="num">{((g.barStop.minutesSaved / 60) * RATE).toFixed(0)} ¤</td></tr>}
                 {g.carriageStop.made && <tr><td>Carriage stop<div className="small muted">feed disengages within ±0.01 mm instead of ±0.08</div></td><td className="num">—</td><td className="num">{g.carriageStop.uses}</td><td className="num">{g.carriageStop.minutesSaved.toFixed(0)} min</td><td className="num">{((g.carriageStop.minutesSaved / 60) * RATE).toFixed(0)} ¤</td></tr>}
+                <tr><td><b>Total given back</b></td><td /><td className="num">{g.barStop.uses + g.carriageStop.uses}</td><td className="num"><b>{(g.barStop.minutesSaved + g.carriageStop.minutesSaved).toFixed(0)} min</b></td><td className="num"><b>{(((g.barStop.minutesSaved + g.carriageStop.minutesSaved) / 60) * RATE).toFixed(0)} ¤</b></td></tr>
               </tbody>
             </table>
           )}

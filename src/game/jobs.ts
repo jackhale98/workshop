@@ -127,10 +127,10 @@ export function keyJob(key: string, day: number): Job {
         pay: 25, refHours: 0.75, deadlineDay: day + 2 };
     case 'spacers':
       return { ...base, customer: 'bikeshop', title: 'Hub spacers ×4', kind: 'lathe', qty: 4, materialId: 'al-6061', units: 'metric',
-        brief: 'Four axle spacers for a hub conversion. Aluminium is fine. Drawing attached.',
+        brief: 'Four axle spacers for a hub conversion — they have to be the same length, they stack on the axle. Aluminium is fine. Drawing attached.',
         features: [
           { kind: 'od', label: 'Outside Ø', s0: 1, s1: 11, nominal: 19.0, plus: 0.05, minus: 0.05 },
-          { kind: 'id', label: 'Bore Ø', s0: 1, s1: 11, nominal: 10.4, plus: 0.12, minus: 0.0 },
+          { kind: 'id', label: 'Bore Ø', s0: 1, s1: 11, nominal: 10.4, plus: 0.15, minus: 0.1 },
           { kind: 'length', label: 'Length', nominal: 12.0, plus: 0.1, minus: 0.1 },
         ],
         pay: 70, refHours: 2.0, deadlineDay: day + 4 };

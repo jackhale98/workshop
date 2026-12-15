@@ -57,6 +57,26 @@ export interface Workpiece {
 export const jawFace = (wp: Workpiece) => wp.jawZ ?? 0;
 
 /**
+ * Pull the bar further out of the chuck by d mm: raw stock comes out of the jaws at z = 0 and
+ * everything already there moves d further out. (Sample grid kept: the shift is rounded to DZ for
+ * the surface arrays; the end-face position moves by d exactly.)
+ */
+export function shiftOut(wp: Workpiece, d: number): Workpiece {
+  const w = cloneWp(wp);
+  const k = Math.max(0, Math.round(d / DZ));
+  const pre = <T,>(a: T[], v: T) => { const head = new Array(k).fill(v); a.unshift(...head); };
+  pre(w.outer.r, w.stockDia / 2); pre(w.inner.r, 0);
+  for (const s of [w.outer, w.inner]) {
+    pre(s.ideal, NaN); pre(s.ra, 3.2); pre(s.flags, 0); pre(s.pass, -1); pre(s.setup, w.setup); pre(s.skin, 0); pre(s.skinFactor, 1);
+    for (const c of ERROR_SOURCES) pre(s.contrib[c], 0);
+  }
+  w.n += k;
+  w.zEnd += d;
+  w.gripLength = Math.max(0, w.gripLength - d);
+  return w;
+}
+
+/**
  * Turn a part end for end (for chucking it the other way round). Samples are mirrored about the
  * middle of the part; the length is kept exactly; the two end faces swap.
  */

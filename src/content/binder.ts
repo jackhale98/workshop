@@ -27,8 +27,8 @@ const entries: BinderEntry[] = [
     sources: [],
   },
   {
-    id: 'jigs', title: 'Jigs: pay once, use forever',
-    body: 'When you have to put the same holes in the same place more than twice, make a jig. Mark out and drill one plate as carefully as you can, then clamp it over every blank and drill through it. Every part then has the jig’s accuracy — including its mistakes, so make it well. Write down every time you use it; you’ll be surprised how many hours it gives back.',
+    id: 'jigs', title: 'Stops, jigs and fixtures: pay once, use forever',
+    body: 'When you have to make the same thing more than twice, make something that makes it for you. A carriage stop clamped to the bed puts the tool in the same place every time; a bar stop in the spindle bore puts the bar out the same distance every time. Set them up as carefully as you can on the first part — every part after that has their accuracy, including their mistakes. Write down every time you use one; you’ll be surprised how many hours they give back.',
     sources: [],
   },
   {

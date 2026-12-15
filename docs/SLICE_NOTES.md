@@ -24,6 +24,13 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Phone: the lathe controls sit in a bottom sheet (min / half / full) under a fixed view, with the coach at the top of the sheet. Toasts move to the top on phones.
 - The carriage wheel slows down 6:1 only while cutting or closing in on the work, not when backing off to the right. Sliding back over a finished surface no longer counts as rubbing.
 
+## 0d. Batch spacers: shop-made tooling pays back (2026-12-14)
+- The bike-shop spacers (qty 4, length 12 ± 0.1) are now a batch job. The bar stays in the chuck: turn, drill, part off, then pull the bar out for the next one.
+- **Pulling out by eye** against a rule is ±½ mm, so lengths wander and each part needs facing back. **Bar stop** (make it on the free lathe from ≥70 mm of steel, 45 min): set it once at the current stick-out, then each pull lands within ~0.01 mm and saves 2 min.
+- The **carriage stop** now counts every time the carriage comes up against it (1½ min saved each). The Paperwork ledger lists both stops with uses and minutes saved.
+- The tool must be wound clear before the bar is pulled out, because the bar comes out towards it.
+- Save format v4 (bar stop state); older saves upgrade.
+
 ## 1. What was built
 
 A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHITECTURE.md with a pure, tested simulation core, and the D18 opening played end to end, through restoration R1 (cross-slide nut).

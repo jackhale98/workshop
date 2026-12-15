@@ -14,7 +14,7 @@ import {
   LUBE, raTheoretical, secondMoment, SOFTEN_C, specificCuttingForce, taylorLife, type LubeMode,
 } from './physics';
 import {
-  cloneWp, drillHole, flipWp, jawFace, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
+  cloneWp, drillHole, flipWp, jawFace, shiftOut, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
   massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, type Workpiece,
 } from './workpiece';
 
@@ -59,6 +59,8 @@ export interface LatheState {
 export type MachineCommand =
   | { kind: 'chuck'; wp?: Workpiece; flip?: boolean; grip?: number; stock?: { id: string; materialId: string; dia: number; length: number; boreDia?: number }; stickout: number }
   | { kind: 'unchuck' }
+  /** loosen the chuck, pull the bar out `distance` mm (± sigma: by eye vs against a bar stop), re-tighten */
+  | { kind: 'pullOut'; distance: number; sigma: number }
   | { kind: 'dial'; axis: 'x' | 'top'; grads: number }
   | { kind: 'zero'; axis: 'x' | 'z'; refDia?: number | null }
   | { kind: 'jogZ'; delta: number }
@@ -443,8 +445,9 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         if (cmd.grip != null) { w.jawZ = Math.max(0, Math.min(cmd.grip, w.zEnd - 2)); w.gripLength = 0; }
         st.wp = w;
       } else if (cmd.stock) {
-        const grip = Math.min(20, Math.max(cmd.stock.length - cmd.stickout, 5));
         const stickout = Math.min(cmd.stickout, cmd.stock.length - 5, SOUTHFIELD_9.maxStickout);
+        // everything not sticking out is in the jaws or behind them in the spindle bore (pull-out stock)
+        const grip = Math.max(cmd.stock.length - stickout, 5);
         st.wp = makeRoundStock({
           id: cmd.stock.id, materialId: cmd.stock.materialId, dia: cmd.stock.dia, stickout, gripLength: grip,
           boreDia: cmd.stock.boreDia, chuckE: e, setup: st.setup,
@@ -454,6 +457,25 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       st.dialRefDia = null;
       if (st.wp) rapidToStart(st);
       events.push({ type: 'info', message: 'Chucked in the three-jaw. Touch off before trusting the dials.' });
+      break;
+    }
+    case 'pullOut': {
+      if (!needWork()) break;
+      if (wp!.origin) { events.push({ type: 'warn', message: 'That’s a finished part, not bar stock.' }); break; }
+      const r = split(st.rng, `pull:${st.setup}:${st.pass}`);
+      st.rng = { s: r.s };
+      const d = Math.max(0, cmd.distance + normal(r, 0, cmd.sigma));
+      if (wp!.gripLength - d < 8) { events.push({ type: 'warn', message: `Only ${wp!.gripLength.toFixed(0)} mm of bar left in the jaws — not enough to grip if you pull it out ${cmd.distance.toFixed(0)} mm. Time for a new bar.` }); break; }
+      if (wp!.zEnd + d > SOUTHFIELD_9.maxStickout) { events.push({ type: 'warn', message: 'That would leave too much sticking out of the chuck.' }); break; }
+      st.setup += 1;
+      const e = (st.cond.chuckTir / 2) * uniform(split(st.rng, `chuck:${st.setup}`), 0.5, 1);
+      const w = shiftOut(wp!, d);
+      w.setup = st.setup; w.chuckE = e;
+      st.wp = w;
+      st.spindleOn = false;
+      st.carriage += 0; // the carriage doesn't move; the work does
+      timeCost = cmd.sigma <= 0.02 ? 50 : 80;
+      events.push({ type: 'info', message: `Pulled the bar out ${cmd.sigma <= 0.02 ? 'to the bar stop' : `about ${cmd.distance.toFixed(0)} mm`} and re-tightened the chuck.` });
       break;
     }
     case 'unchuck': {

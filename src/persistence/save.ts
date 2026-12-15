@@ -27,6 +27,8 @@ const migrations: Record<number, (g: any) => any> = {
   },
   // v2 → v3: the opening moved from bench brackets to the inherited lathe; bench state removed
   2: (g) => upgradeToLatheOpening(g),
+  // v3 → v4: shop-made bar stop
+  3: (g) => { g.barStop ??= { made: false, setting: null, uses: 0, minutesSaved: 0 }; return g; },
 };
 
 export function migrate(env: SaveEnvelope): SaveEnvelope {

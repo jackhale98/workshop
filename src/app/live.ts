@@ -31,6 +31,7 @@ let wasEngaged = false;
 let wasChatter = false;
 let wasRub = false;
 let lastRemoved = 0;
+let atStop = false;
 const lastCap: Record<string, number> = {};
 /** Onset captions at most every 4 s per kind, so a flickering condition doesn't churn the screen. */
 function onset(kind: string, text: string, level: string) {
@@ -106,6 +107,9 @@ function frame(now: number) {
     }
     if (r.touch) { g.flags.tutTouched = true; caption('♪ tick — the tool just marks the work. Zero the dial here if this is your reference.', 'info'); if (!root.ui.muted) audio.tick(); }
     if (r.knockedOff) { hands.powerFeed = 'off'; caption('♪ clack — the feed knocked off against the stop', 'info'); }
+    // one use per approach: re-armed once the carriage has backed 2 mm away from the stop
+    if (r.atStop && !atStop) { G.noteStopUse(g); atStop = true; }
+    if (atStop && (sim.stopZ == null || sim.carriage > sim.stopZ + 2)) atStop = false;
     if (r.stall) { hands.powerFeed = 'off'; audio.motorOff(); }
     // a blocked move ends the hand motion: drop what's left of the drag instead of re-trying it
     if (r.blocked || r.stall) { pending.carriage = pending.cross = pending.top = pending.quill = 0; }

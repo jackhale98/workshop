@@ -68,6 +68,8 @@ export interface FrameReport {
   chipHex: string;
   removed: number;
   knockedOff: boolean;
+  /** the carriage is sitting against the shop-made stop */
+  atStop: boolean;
   blocked: boolean;
   events: SimEvent[];
 }
@@ -78,7 +80,7 @@ function emptyReport(st: LatheState): FrameReport {
   return {
     engaged: false, touch: false, ap: 0, f: 0, vc: 0, powerW: 0, powerAvail: AVAIL(), rpmActual: st.spindleOn ? st.rpm : 0,
     chatter: false, chatterHz: 0, rub: false, stall: false, soften: false, bue: false, tCut: 20, chip: 'silver',
-    chipHex: '#c8c8c8', removed: 0, knockedOff: false, blocked: false, events: [],
+    chipHex: '#c8c8c8', removed: 0, knockedOff: false, atStop: false, blocked: false, events: [],
   };
 }
 
@@ -114,8 +116,9 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   if (st.spindleOn && inp.powerFeed === 'cross') dCross += (feedMm(st) * 0.5 * revPerSec * dt) / st.x.mmPerGrad;
 
   // carriage stop: the stop is a hard limit for the carriage moving towards the chuck
-  if (st.stopZ != null && dz < 0 && st.carriage + dz < st.stopZ) {
+  if (st.stopZ != null && dz < 0 && st.carriage + dz <= st.stopZ + 1e-9) {
     dz = Math.min(0, st.stopZ - st.carriage);
+    rep.atStop = true;
     if (inp.powerFeed === 'long') rep.knockedOff = true;
   }
   // chuck jaws

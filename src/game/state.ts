@@ -6,7 +6,7 @@
 import { INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
 import { makeRng, split, type RngState } from '../core/rng';
-import { apply, initLathe, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
+import { apply, initLathe, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
 import { evaluateNut, type NutFit } from '../sim/fit';
 import { maxOD } from '../sim/lathe';
@@ -14,7 +14,7 @@ import type { Workpiece } from '../sim/workpiece';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -50,6 +50,8 @@ export interface GameState {
   jobs: Job[];
   rel: Record<CustomerId, number>;
   carriageStop: { made: boolean; uses: number; minutesSaved: number };
+  /** shop-made bar stop: a rod in the spindle bore the bar is pulled out against */
+  barStop: { made: boolean; setting: number | null; uses: number; minutesSaved: number };
   flags: Record<string, number | boolean | string>;
   binderSeen: string[];
   notes: Note[];
@@ -76,6 +78,7 @@ export function newGame(seed = `ws-${Date.now().toString(36)}`): GameState {
     lathe: { owned: true, seized: true, sim: initLathe(seed), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
     jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0 },
     carriageStop: { made: false, uses: 0, minutesSaved: 0 },
+    barStop: { made: false, setting: null, uses: 0, minutesSaved: 0 },
     flags: { tutStep: 0 }, binderSeen: [], notes: [], listings: [], readings: [], log: [],
     capability: { bestTol: 0.2, delivered: 0, latheParts: 0 },
     rng: makeRng(seed),
@@ -207,6 +210,10 @@ export function acceptJob(g: GameState, id: string) {
   const j = g.jobs.find((x) => x.id === id); if (!j) return;
   j.status = 'active';
   spend(g, 5);
+  if (j.key === 'spacers' && !g.flags.batchNote) {
+    g.flags.batchNote = true;
+    note(g, 'Margin note, binder p.12', 'Four the same? Don’t measure four times — make stops. A carriage stop for where you part off, a bar stop for how far the bar comes out. Then every spacer is: pull to the stop, turn, drill, part at the stop. Write down every use.', 'jigs');
+  }
   log(g, `Accepted: ${j.title} (${CUSTOMERS[j.customer].name}).`);
   storyCheck(g);
 }
@@ -317,6 +324,58 @@ export function makeCarriageStop(g: GameState): string | null {
   g.lathe.sim.carriageStop = true;
   spend(g, 55);
   log(g, 'Made a carriage stop from steel offcut: repeatable shoulder and parting lengths. (Tooling ledger)');
+  return null;
+}
+
+/** A use of the carriage stop in manual work (the carriage came up against it). */
+export function noteStopUse(g: GameState) {
+  g.carriageStop.uses += 1;
+  g.carriageStop.minutesSaved += 1.5; // no measuring the shoulder / parting position [BAL]
+}
+
+export function makeBarStop(g: GameState): string | null {
+  if (!g.lathe.sim || g.lathe.seized) return 'Free the lathe first.';
+  if (g.barStop.made) return 'Already made.';
+  if (g.lathe.sim.wp) return 'Unchuck the work first — you need the lathe to make it.';
+  const steel = g.stock.find((s) => s.materialId === 'steel-1018' && s.shape === 'round' && !s.wp && s.length >= 70);
+  if (!steel) return 'Needs a 70 mm piece of mild steel round bar.';
+  steel.length -= 55;
+  g.barStop.made = true;
+  spend(g, 45);
+  log(g, 'Made a bar stop: a steel rod with a screwed collar that sits in the spindle bore. Pull the bar out against it and every piece sticks out the same. (Tooling ledger)');
+  return null;
+}
+
+export function setBarStop(g: GameState): string | null {
+  const wp = g.lathe.sim?.wp;
+  if (!g.barStop.made) return 'Make the bar stop first.';
+  if (!wp || wp.origin) return 'Chuck the bar first.';
+  g.barStop.setting = wp.zEnd;
+  spend(g, 3);
+  log(g, `Set the bar stop for ${wp.zEnd.toFixed(1)} mm out of the jaws.`);
+  return null;
+}
+
+/** Loosen the chuck and pull the bar out: against the bar stop (repeatable) or by eye. */
+export function pullBar(g: GameState, mode: 'stop' | number): string | null {
+  const sim = g.lathe.sim; const wp = sim?.wp;
+  if (!sim || !wp) return 'Nothing in the chuck.';
+  let distance: number, sigma: number;
+  if (mode === 'stop') {
+    if (!g.barStop.made || g.barStop.setting == null) return 'Set the bar stop first.';
+    distance = g.barStop.setting - wp.zEnd;
+    if (distance <= 0.5) return 'The bar is already out to the stop.';
+    sigma = 0.01; // against a stop [BAL]
+  } else { distance = mode; sigma = 0.5; } // by eye against a rule [BAL]
+  // the bar comes out towards the tool: it has to be wound clear first
+  const tz = toolZ(sim), tx = toolX(sim);
+  if (tz < wp.zEnd + distance + 1 && tx < maxOD(wp) / 2 + 1 && tool(sim).kind !== 'boring') return 'Wind the tool out clear of the bar first — the bar comes out towards it.';
+  const r = apply(sim, { kind: 'pullOut', distance, sigma });
+  const warn = r.events.find((e) => e.type === 'warn');
+  if (warn && 'message' in warn) return warn.message;
+  g.lathe.sim = r.state;
+  spend(g, r.timeCost / 60);
+  if (mode === 'stop') { g.barStop.uses += 1; g.barStop.minutesSaved += 2; }
   return null;
 }
 

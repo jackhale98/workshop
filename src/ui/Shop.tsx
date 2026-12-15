@@ -8,6 +8,12 @@ function objective(g: GameState): string {
   if (g.lathe.seized) return 'The Southfield is seized. Lathe → Restore → free it, then you can turn her pin.';
   if (pin?.status === 'active') return 'Turn the pin: Ø5/8 in (15.88 mm, +0 / −0.15), 50 mm long. Chuck the steel bar, touch off, wind in, take passes, measure, part off.';
   if (!g.flags.nutNote) return 'Take a cut and measure it, then check the cross-slide for lost motion (Restore).';
+  const sp = g.jobs.find((j) => j.key === 'spacers');
+  if (sp?.status === 'active') {
+    if (!g.stock.some((s) => s.materialId === 'al-6061') && !(g.lathe.sim?.wp?.materialId === 'al-6061')) return 'Four aluminium spacers: buy a 1 in aluminium bar (Market).';
+    if (!g.carriageStop.made || !g.barStop.made) return 'Four identical spacers: make a carriage stop and a bar stop first (Lathe → Restore). Then you measure once, not four times.';
+    return 'Spacer routine: pull the bar to the bar stop, turn Ø19, drill 13/32, part off with the carriage against the stop. Repeat.';
+  }
   if (!g.lathe.nutInstalled) return 'Make a new cross-slide nut from the bronze slug: Ø3/4 in body, 1 in long, bore 10.3–10.6 mm, tap it, install it.';
   return 'Take on work, improve the machine, and fill the tooling ledger.';
 }
