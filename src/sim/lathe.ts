@@ -17,6 +17,7 @@ import {
   cloneWp, drillHole, flipWp, jawFace, shiftOut, DZ, faceAt, FLAG_BUE, FLAG_CHATTER, FLAG_HANDFEED, FLAG_RUB, FLAG_STALL, idxAt, makeRoundStock,
   massKg, partOff, solidAt, stampID, stampOD, surfaceAreaM2, zAt, type Workpiece,
 } from './workpiece';
+import { roundPartRays, type RayTable } from '../geom/history';
 
 export interface LatheCond {
   backlashX: number;      // mm
@@ -57,7 +58,36 @@ export interface LatheState {
   /** top slide swing from parallel to the bed: 0 for facing, 60.5° (= 29.5° off the cross-slide) for threading */
   compoundDeg: number;
   thread: ThreadingState;
+  /** which chuck is on the spindle nose */
+  chuckKind: 'three' | 'four';
+  /** anything cut since the work was chucked (a part with a history then gains a setting) */
+  cutInSetup?: boolean;
+  /** the four-jaw's hold on the current work (null in the three-jaw or with nothing chucked) */
+  four: FourJaw | null;
 }
+
+/**
+ * Work in the four-jaw. Each pair of opposite jaws sets where the work's own axis sits: (ex, ey) from
+ * the spindle axis in the chuck's frame (jaw 1 at +x, jaw 2 at +y). Within a few hundredths it's just
+ * runout; further out the part is genuinely off-centre: the tool meets it on part of each turn only,
+ * and what it cuts goes into the part's history as a setting (geom/).
+ */
+export interface FourJaw {
+  ex: number; ey: number;
+  /** something has been cut in this chucking: the jaws are committed */
+  cut: boolean;
+  /** the work in its own frame as it went in (flipped already if it went in the other way round) */
+  base: Workpiece;
+  flip: boolean;
+  offAxis: boolean;
+  /** what the tool meets, ray by ray (off-axis only) */
+  rays: RayTable | null;
+  /** a part with a history needs its rays from its solid (game layer); true until they're in */
+  raysStale: boolean;
+}
+
+/** Below this the four-jaw is "dialled in": the offset is runout, not an eccentric. [BAL] */
+export const FOUR_CONCENTRIC = 0.03;
 
 /**
  * The leadscrew side of the lathe. The change gears tie the leadscrew to the spindle all the time;
@@ -97,6 +127,8 @@ export type MachineCommand =
   | { kind: 'gears'; tpi: number | null }
   /** swing the top slide: 0 = parallel to the bed, 60.5 = set over 29½° for threading */
   | { kind: 'compound'; deg: number }
+  /** take one chuck off the spindle nose and put the other on */
+  | { kind: 'mountChuck'; chuck: 'three' | 'four' }
   | { kind: 'regrind'; toolId: string };
 
 export interface CutSummary {
@@ -195,6 +227,8 @@ export function initLathe(seed: string, cond?: Partial<LatheCond>): LatheState {
     dialRefDia: null,
     compoundDeg: 0,
     thread: { tpi: null, rev: 0, ls: 0, halfNut: 'open', phase: 0 },
+    chuckKind: 'three',
+    four: null,
   };
 }
 
@@ -447,6 +481,51 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
   return sum;
 }
 
+/* ---------------- the four-jaw ---------------- */
+
+/**
+ * Put the four-jaw's work where its pose says: dialled in (within FOUR_CONCENTRIC) it is just the part
+ * with that much runout; further out, the lathe works on what the tool meets about the spindle axis —
+ * the swept outside and the hole around the axis — built from the rays.
+ */
+export function placeFour(st: LatheState) {
+  const f = st.four; if (!f) return;
+  const b = f.base;
+  const e = Math.hypot(f.ex, f.ey);
+  if (!b.geom && e < FOUR_CONCENTRIC) {
+    const w = cloneWp(b); w.chuckE = e; w.setup = st.setup;
+    st.wp = w; f.offAxis = false; f.rays = null;
+    return;
+  }
+  f.offAxis = true;
+  const radiusAt = (z: number) => { const i = Math.min(b.n - 1, Math.max(0, idxAt(z))); return { R: solidAt(b, i) ? b.outer.r[i] : 0, rb: solidAt(b, i) ? b.inner.r[i] : 0 }; };
+  // a part with a history gets proper rays from its solid (game layer); until then, treat it as round
+  if (!b.geom || !f.rays || f.raysStale) {
+    if (!b.geom || !f.rays) f.rays = roundPartRays(b.zEnd, radiusAt, f.ex, f.ey);
+  }
+  const t = f.rays!;
+  const w = cloneWp(b);
+  w.chuckE = e; // what was turned before this chucking runs out by 2e
+  w.thread = undefined;
+  for (let i = 0; i < w.n; i++) {
+    if (!solidAt(b, i)) continue;
+    const z = zAt(i);
+    if (!b.geom) {
+      const { R, rb } = radiusAt(z);
+      w.outer.r[i] = R + e;
+      w.inner.r[i] = rb > e ? rb - e : 0;
+    } else {
+      const iz = Math.min(t.nz - 1, Math.floor(z / t.dz));
+      let mx = 0, mn = Infinity, axisIn = false;
+      for (let k = 0; k < t.nRays; k++) { mx = Math.max(mx, t.rout[iz * t.nRays + k]); const a = t.rin[iz * t.nRays + k]; if (a === 0) axisIn = true; mn = Math.min(mn, a); }
+      w.outer.r[i] = mx; w.inner.r[i] = axisIn ? 0 : mn;
+    }
+    // surfaces from earlier settings: older than this setup (they show the runout)
+    w.outer.setup[i] = Math.min(w.outer.setup[i], st.setup - 1);
+  }
+  st.wp = w;
+}
+
 /* ---------------- apply ---------------- */
 
 export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
@@ -454,6 +533,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     ...prev,
     x: { ...prev.x }, top: { ...prev.top }, wear: { ...prev.wear }, rng: { ...prev.rng }, tail: { ...prev.tail }, live: { ...prev.live },
     wp: prev.wp ? cloneWp(prev.wp) : null,
+    four: prev.four ? { ...prev.four } : null,
   };
   const events: SimEvent[] = [];
   let timeCost = 0;
@@ -467,12 +547,42 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     return true;
   };
 
+  const r0 = st.wp;
+  const out = applySwitch();
+  // the first cut in a four-jaw chucking commits the jaws: adjusting them now would lose the setting
+  if (out.events.some((e) => e.type === 'cut') && r0) { st.cutInSetup = true; if (st.four) st.four.cut = true; }
+  if (cmd.kind === 'chuck' || cmd.kind === 'unchuck') st.cutInSetup = false;
+  return out;
+
+  function applySwitch(): StepResult {
   switch (cmd.kind) {
     case 'chuck': {
       if (st.wp) { events.push({ type: 'warn', message: 'Unchuck the current piece first.' }); break; }
       st.setup += 1;
       const r = split(st.rng, `chuck:${st.setup}`);
       const e = (st.cond.chuckTir / 2) * uniform(r, 0.5, 1);
+      if (st.chuckKind === 'four') {
+        // the four-jaw: set roughly central by eye against the rings on the chuck face
+        let base: Workpiece;
+        if (cmd.wp) {
+          base = cmd.flip ? flipWp(cmd.wp) : cloneWp(cmd.wp);
+          if (cmd.grip != null) { base.jawZ = Math.max(0, Math.min(cmd.grip, base.zEnd - 2)); base.gripLength = 0; }
+        } else if (cmd.stock) {
+          const stickout = Math.min(cmd.stickout, cmd.stock.length - 5, SOUTHFIELD_9.maxStickout);
+          base = makeRoundStock({ id: cmd.stock.id, materialId: cmd.stock.materialId, dia: cmd.stock.dia, stickout, gripLength: Math.max(cmd.stock.length - stickout, 5), boreDia: cmd.stock.boreDia, chuckE: 0, setup: st.setup });
+        } else break;
+        if (base.thread) base.thread.phaseValid = false;
+        base.setup = st.setup; base.chuckE = 0;
+        const r2 = split(st.rng, `four:${st.setup}`);
+        const eBy = uniform(r2, 0.15, 0.6), ang = uniform(split(r2, 'a'), 0, 2 * Math.PI);
+        st.four = { ex: eBy * Math.cos(ang), ey: eBy * Math.sin(ang), cut: false, base, flip: !!cmd.flip, offAxis: false, rays: null, raysStale: !!base.geom };
+        placeFour(st);
+        timeCost = 120; // four separate jaws to snug up [BAL][VERIFY]
+        st.dialRefDia = null;
+        if (st.wp) rapidToStart(st);
+        events.push({ type: 'info', message: 'Chucked in the four-jaw, centred by eye against the rings. Dial it in — or set it off-centre on purpose.' });
+        break;
+      }
       if (cmd.wp) {
         const w = cmd.flip ? flipWp(cmd.wp) : cloneWp(cmd.wp);
         w.setup = st.setup; w.chuckE = e;
@@ -515,7 +625,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       break;
     }
     case 'unchuck': {
-      st.wp = null; st.spindleOn = false; timeCost = 30;
+      st.wp = null; st.four = null; st.spindleOn = false; timeCost = 30;
       break;
     }
     case 'dial': {
@@ -706,6 +816,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     case 'partOff': {
       if (!needWork() || !needSpindle()) break;
       if (st.toolId !== 'parting') { events.push({ type: 'warn', message: 'Fit the parting blade first.' }); break; }
+      if (st.four?.offAxis || wp!.geom) { events.push({ type: 'warn', message: 'Part off in a plain round setting. (Parting parts with an off-centre history isn’t in yet.)' }); break; }
       const zLeft = toolZ(st);
       const m = material(wp!.materialId);
       const t = tool(st);
@@ -768,6 +879,15 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       events.push({ type: 'info', message: cmd.tpi ? `Change gears set for ${cmd.tpi} TPI.` : 'Gears back on the power feeds.' });
       break;
     }
+    case 'mountChuck': {
+      if (cmd.chuck === st.chuckKind) break;
+      if (st.wp) { events.push({ type: 'warn', message: 'Take the work out first.' }); break; }
+      st.chuckKind = cmd.chuck;
+      st.spindleOn = false;
+      timeCost = 900; // spin one off the nose, clean the threads, spin the other on [BAL][VERIFY]
+      events.push({ type: 'info', message: cmd.chuck === 'four' ? 'Four-jaw on. Each jaw moves on its own: you can centre work exactly — or hold it off-centre on purpose.' : 'Three-jaw back on.' });
+      break;
+    }
     case 'compound': {
       if (cmd.deg === st.compoundDeg) break;
       // the tool goes wherever the swung slide now puts it; the collar means nothing until you zero it
@@ -784,6 +904,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     cool(st.wp, material(st.wp.materialId), timeCost);
   }
   return { state: st, events, timeCost };
+}
 }
 
 /**

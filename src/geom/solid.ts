@@ -15,6 +15,7 @@
  */
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import { DZ, solidAt, type Workpiece } from '../sim/workpiece';
+import { invertRigid, type LatheCut, type PartGeom, type RayTable } from './history';
 
 export type Wasm = ManifoldToplevel;
 type Pt = [number, number];
@@ -173,4 +174,118 @@ export function meshOf(solid: Manifold): { positions: Float32Array; indices: Uin
   const np = m.numProp;
   const positions = np === 3 ? m.vertProperties : new Float32Array((m.vertProperties.length / np) * 3).map((_, k) => m.vertProperties[Math.floor(k / 3) * np + (k % 3)]);
   return { positions, indices: m.triVerts, tris: m.triVerts.length / 3 };
+}
+
+/* ================= part history → solid, and what machines and instruments need from it ================= */
+
+
+/** Start a part's history from its round, own-axis radius map. */
+export function geomFromRadiusMap(wp: Workpiece): PartGeom {
+  return { base: halfSection(wp), length: wp.zEnd, settings: [] };
+}
+
+/** One lathe setting's cuts, applied to a solid already in the spindle frame. */
+export function applyLatheCut(w: Wasm, solid: Manifold, cut: LatheCut, segments = 128): Manifold {
+  const outerPts: Pt[] = [], innerPts: Pt[] = [];
+  for (let i = 0; i < cut.n; i++) {
+    const z = Math.min((i + 0.5) * DZ, cut.zEnd);
+    if (z > cut.zEnd) break;
+    outerPts.push([Math.max(cut.outer[i], 0), z]);
+    innerPts.push([Math.max(cut.inner[i], 0), z]);
+  }
+  const big = 1000;
+  const keep = w.Manifold.revolve(new w.CrossSection([[[0, -big], [big, -big], [big, 0], ...simplifyRun(outerPts), [big, cut.zEnd], [big, big], [0, big]]]), segments);
+  let out = solid.intersect(keep);
+  keep.delete();
+  const bore = simplifyRun(innerPts.filter(([r]) => r > 1e-6));
+  if (bore.length >= 2) {
+    // the bore as it reaches the free end (and beyond, so the subtract cuts cleanly through the face)
+    const hole = w.Manifold.revolve(new w.CrossSection([[[0, bore[0][1]], ...bore, [bore[bore.length - 1][0], big], [0, big]]]), segments);
+    const o2 = out.subtract(hole); out.delete(); hole.delete(); out = o2;
+  }
+  return out;
+}
+
+const solidCache = new Map<string, Manifold>();
+/** Rebuild a part's solid (own frame) from its history. Cached by content. */
+export function buildSolid(w: Wasm, g: PartGeom, segments = 96): Manifold {
+  const key = JSON.stringify(g);
+  const hit = solidCache.get(key);
+  if (hit) return hit;
+  let s = w.Manifold.revolve(new w.CrossSection([g.base]), segments);
+  for (const st of g.settings) {
+    const m = s.transform(st.pose as Parameters<Manifold['transform']>[0]); s.delete();
+    const cut = applyLatheCut(w, m, st.cut); m.delete();
+    s = cut.transform(invertRigid(st.pose) as Parameters<Manifold['transform']>[0]); cut.delete();
+  }
+  if (solidCache.size > 6) { const [k, v] = solidCache.entries().next().value as [string, Manifold]; v.delete(); solidCache.delete(k); }
+  solidCache.set(key, s);
+  return s;
+}
+
+/** Rays (spindle frame) for a solid already placed in the chuck. */
+export function raysFromSolid(solid: Manifold, zEnd: number, nRays = 36, dz = 1): RayTable {
+  const nz = Math.max(1, Math.ceil(zEnd / dz));
+  const rin: number[] = new Array(nz * nRays).fill(0), rout: number[] = new Array(nz * nRays).fill(0);
+  for (let iz = 0; iz < nz; iz++) {
+    const cs = solid.slice(Math.min((iz + 0.5) * dz, zEnd - 1e-3));
+    const polys = cs.toPolygons(); cs.delete();
+    const axisIn = polys.length > 0 && pointInPolys(polys, [0, 0]);
+    for (let k = 0; k < nRays; k++) {
+      const th = (2 * Math.PI * k) / nRays, ux = Math.cos(th), uy = Math.sin(th);
+      const ts: number[] = [];
+      for (const p of polys) for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+        // ray (t·u) against segment p[j]→p[i]
+        const [ax, ay] = p[j], [bx, by] = p[i];
+        const ex = bx - ax, ey = by - ay;
+        const den = ux * ey - uy * ex;
+        if (Math.abs(den) < 1e-12) continue;
+        const t = (ax * ey - ay * ex) / den;
+        const s = (ax * uy - ay * ux) / den;
+        if (t > 0 && s >= 0 && s <= 1) ts.push(t);
+      }
+      ts.sort((a, b) => a - b);
+      rout[iz * nRays + k] = ts.length ? ts[ts.length - 1] : 0;
+      rin[iz * nRays + k] = axisIn || !ts.length ? 0 : ts[0];
+    }
+  }
+  return { dz, nz, nRays, rin, rout };
+}
+
+/** The part's own-axis radius map (furthest material, nearest hole) — for views, labels and chucking. */
+export function ownAxisMap(solid: Manifold, n: number, zEnd: number, step = 0.25): { outer: number[]; inner: number[] } {
+  const outer = new Array(n).fill(0), inner = new Array(n).fill(0);
+  let lastZ = -1, lo = 0, li = 0;
+  for (let i = 0; i < n; i++) {
+    const z = Math.min((i + 0.5) * DZ, zEnd - 1e-3);
+    if (z - lastZ >= step || lastZ < 0) {
+      const cs = solid.slice(z); const polys = cs.toPolygons(); cs.delete();
+      let rMax = 0, rMin = Infinity;
+      for (const p of polys) for (const [x, y] of p) { const r = Math.hypot(x, y); rMax = Math.max(rMax, r); rMin = Math.min(rMin, r); }
+      lo = rMax; li = polys.length && !pointInPolys(polys, [0, 0]) ? rMin : 0; lastZ = z;
+    }
+    outer[i] = lo; inner[i] = li;
+  }
+  return { outer, inner };
+}
+
+export interface Circleish { cx: number; cy: number; dia: number }
+/** The outside contour and the bore at height z (part frame): centres (area centroids) and equivalent diameters. */
+export function contoursAt(solid: Manifold, z: number): { outside: Circleish | null; bore: Circleish | null } {
+  const cs = solid.slice(z); const polys = cs.toPolygons(); cs.delete();
+  if (!polys.length) return { outside: null, bore: null };
+  const outsideP = polys.reduce((a, p) => (Math.abs(area(p)) > Math.abs(area(a)) ? p : a));
+  const sOut = Math.sign(area(outsideP));
+  let boreP: Pt[] | null = null;
+  for (const p of polys) if (Math.sign(area(p)) === -sOut && (!boreP || Math.abs(area(p)) > Math.abs(area(boreP)))) boreP = p;
+  return { outside: circleOf(outsideP), bore: boreP ? circleOf(boreP) : null };
+}
+function circleOf(p: Pt[]): Circleish {
+  let cx = 0, cy = 0, a2 = 0;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [xj, yj] = p[j], [xi, yi] = p[i];
+    const c = xj * yi - xi * yj;
+    a2 += c; cx += (xj + xi) * c; cy += (yj + yi) * c;
+  }
+  return { cx: cx / (3 * a2), cy: cy / (3 * a2), dia: 2 * Math.sqrt(Math.abs(a2 / 2) / Math.PI) };
 }

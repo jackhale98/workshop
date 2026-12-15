@@ -15,7 +15,7 @@ import { SOUTHFIELD_9 } from '../content/equipment';
 import { clamp } from '../core/units';
 import { zeroContrib } from './errors';
 import {
-  barCollision, cool, feedMm, heatStep, maxOD, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workCompliance,
+  barCollision, cool, feedMm, heatStep, maxOD, placeFour, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workCompliance,
   BUE_RADIAL, E_HSS, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
@@ -29,6 +29,7 @@ import {
 } from './workpiece';
 import { MM_PER_INCH } from '../core/units';
 import type { Tool } from '../content/schemas';
+import { coverage, surfaceAt } from '../geom/history';
 
 /** Handwheel ratios: travel per handwheel revolution. [BAL; VERIFY against a real 9 in lathe] */
 export const WHEEL = {
@@ -72,6 +73,10 @@ export interface FrameReport {
   knockedOff: boolean;
   /** the carriage is sitting against the shop-made stop */
   atStop: boolean;
+  /** an off-centre part: the tool is in material on only part of each turn */
+  interrupted: boolean;
+  /** fraction of a turn the tool is in material (1 = a continuous cut) */
+  coverage: number;
   blocked: boolean;
   events: SimEvent[];
 }
@@ -82,7 +87,7 @@ function emptyReport(st: LatheState): FrameReport {
   return {
     engaged: false, touch: false, ap: 0, f: 0, vc: 0, powerW: 0, powerAvail: AVAIL(), rpmActual: st.spindleOn ? st.rpm : 0,
     chatter: false, chatterHz: 0, rub: false, stall: false, soften: false, bue: false, tCut: 20, chip: 'silver',
-    chipHex: '#c8c8c8', removed: 0, knockedOff: false, atStop: false, blocked: false, events: [],
+    chipHex: '#c8c8c8', removed: 0, interrupted: false, coverage: 1, knockedOff: false, atStop: false, blocked: false, events: [],
   };
 }
 
@@ -235,6 +240,13 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   const m = material(wp.materialId);
 
   // ---- 3. Guards: stopped spindle, boring bar into solid, parting blade sideways ----
+  // parting off work that isn't round about this axis (held off-centre, or with a history): not yet
+  if (t.kind === 'parting' && (st.four?.offAxis || wp.geom) && wouldCut(st, wp, z1, x1)) {
+    Object.assign(st, saved);
+    rep.blocked = true;
+    if (st.t - st.live.lastWarnT > 2) { rep.events.push({ type: 'warn', message: 'Part off in a plain round setting — a blade into an off-centre part hammers itself to bits. (Parting parts with an off-centre history isn’t in yet.)' }); st.live.lastWarnT = st.t; }
+    return rep;
+  }
   const cuttingNow = wouldCut(st, wp, z1, x1);
   const retracting = Math.abs(z1 - z0) < 1e-9 && (t.kind === 'boring' ? x1 < x0 : x1 > x0);
   // a bar that already collides where it stands may still move if the move makes it no worse
@@ -440,7 +452,14 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   const toolEngaged = removedByTool > 1e-6 || (st.live.engaged && st.spindleOn && wouldCut(st, wp, z1, x1 + sgn * 0.005));
   const drilling = drillP > 0;
   const engaged = toolEngaged || drilling;
-  const ap = !toolEngaged ? 0 : pathLen > 1e-6 ? removedByTool / pathLen : st.live.lastAp * 0.9;
+  // an off-centre part: the tool is only in material on part of each turn — less load on average, but
+  // it hits the high side every revolution (wear, noise)
+  const cov = toolEngaged && st.four?.offAxis && st.four.rays ? coverage(st.four.rays, Math.min(z1 + t.noseRadius, wp.zEnd - 1e-3), x1) : 1;
+  const covEff = toolEngaged ? Math.max(cov, 0.05) : 1;
+  rep.coverage = cov;
+  rep.interrupted = toolEngaged && cov > 0 && cov < 0.97;
+  if (removed > 0) { st.cutInSetup = true; if (st.four) st.four.cut = true; }
+  const ap = (!toolEngaged ? 0 : pathLen > 1e-6 ? removedByTool / pathLen : st.live.lastAp * 0.9) * covEff;
   rep.touch = !st.live.engaged && removedByTool > 0 && removedByTool < 0.02;
   st.live.engaged = toolEngaged;
   st.live.lastAp = 0.6 * ap + 0.4 * st.live.lastAp;
@@ -490,7 +509,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     }
     const skinIdx = idxAt(z1);
     const skinF = !isBore && solidAt(wp, skinIdx) && ap <= wp.outer.skin[skinIdx] + 1e-9 ? wp.outer.skinFactor[skinIdx] : 1;
-    const dWear = (dt / 60 / TL) * skinF * skinF * (chatter ? 2 : 1) * (soften ? 10 : 1) * (isRub ? 0.5 : 1);
+    const dWear = (dt / 60 / TL) * skinF * skinF * (chatter ? 2 : 1) * (soften ? 10 : 1) * (isRub ? 0.5 : 1) * (rep.interrupted ? 1 + 2 * (1 - cov) : 1);
     st.wear[st.toolId] = Math.min(wear0 + dWear, 1.2);
     heatStep(wp, m, mass, surfaceAreaM2(wp), pW + (isRub ? 15 : 0), dt, st.lube);
     st.live.chatter = chatter;
@@ -561,3 +580,50 @@ export function removeDrill(st: LatheState) {
   st.tail.tip = 200;
 }
 
+
+/* ---------------- the four-jaw: jaws and dialling in ---------------- */
+
+/** Chuck-key travel: one turn of a jaw screw moves the jaw this far, mm. [BAL; VERIFY] */
+export const JAW_MM_PER_REV = 2.0;
+
+/**
+ * Turn the chuck key on a pair of opposite jaws. d13 > 0: tighten jaw 1, slack off jaw 3 — the work
+ * moves away from jaw 1 (−x in the chuck frame). d24 likewise for jaws 2 and 4 (−y). Tightening never
+ * lands exactly where you meant: a little scatter, and a little nudge on the other pair. [BAL]
+ */
+export function adjustJaws(st: LatheState, d13: number, d24: number): string | null {
+  const f = st.four;
+  if (!f) return 'The work isn’t in the four-jaw.';
+  if (f.cut) return 'You’ve cut in this setting — moving a jaw now loses it. Unchuck and set up again.';
+  if (st.spindleOn) return 'Stop the spindle before you touch the chuck key.';
+  const h = Math.sin(st.t * 12.9898 + (f.ex + f.ey) * 78.233) * 43758.5453;
+  const noise = (h - Math.floor(h)) * 2 - 1;
+  f.ex -= d13 * (1 + 0.04 * noise) - 0.03 * d24;
+  f.ey -= d24 * (1 + 0.04 * noise) + 0.03 * d13;
+  if (f.base.geom) f.raysStale = true;
+  placeFour(st);
+  return null;
+}
+
+/**
+ * Where the outside surface is under an indicator touching the work at height z from the top, with the
+ * chuck turned by hand to `chuckDeg` (0 = jaw 1 at the top). Radius from the spindle axis, mm.
+ */
+export function indicatorRadius(st: LatheState, z: number, chuckDeg: number): number | null {
+  const wp = st.wp; if (!wp) return null;
+  const i = Math.min(wp.n - 1, Math.max(0, Math.floor(z / DZ)));
+  // the indicator is fixed at the top; in the chuck's frame it looks along 90° − chuck angle
+  const theta = ((90 - chuckDeg) * Math.PI) / 180 - Math.PI / 2;
+  const f = st.four;
+  if (f && f.offAxis && f.rays) return surfaceAt(f.rays, z, theta);
+  if (f) {
+    const b = f.base; const j = Math.min(b.n - 1, Math.max(0, Math.floor(z / DZ)));
+    const R = b.outer.r[j], e = Math.hypot(f.ex, f.ey), phi = Math.atan2(f.ey, f.ex);
+    const s = Math.sin(theta - phi), c = Math.cos(theta - phi);
+    return e * c + Math.sqrt(Math.max(R * R - e * e * s * s, 0));
+  }
+  // three-jaw: the runout of an earlier surface, at an angle fixed by the chucking
+  const R = wp.outer.r[i];
+  const older = wp.outer.setup[i] !== wp.setup;
+  return R + (older ? wp.chuckE * Math.cos(theta - 1.1) : 0);
+}

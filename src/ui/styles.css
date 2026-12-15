@@ -259,3 +259,6 @@ html, body { overflow-x: hidden; }
 .threading { display: flex; gap: 10px; align-items: center; }
 .threading svg { flex: none; }
 .threading .btn.lever { width: 100%; }
+/* four-jaw dial-in: the indicator beside its reading */
+.fourjaw-row { display: flex; gap: 12px; align-items: center; }
+.fourjaw-row svg { flex: none; }

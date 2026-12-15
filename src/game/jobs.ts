@@ -3,6 +3,8 @@
  */
 import { next, pick, uniform, type RngState } from '../core/rng';
 import { zoneStats, type Workpiece } from '../sim/workpiece';
+import { buildSolid, contoursAt } from '../geom/solid';
+import { getWasm } from '../geom/wasm';
 import { material } from '../content/materials';
 
 export type CustomerId = 'neighbour' | 'bikeshop' | 'restorer' | 'makerspace';
@@ -17,7 +19,9 @@ export const CUSTOMERS: Record<CustomerId, { name: string; who: string; prioriti
 
 export type Feature =
   | { kind: 'od' | 'id'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number; raMax?: number }
-  | { kind: 'length'; label: string; nominal: number; plus: number; minus: number };
+  | { kind: 'length'; label: string; nominal: number; plus: number; minus: number }
+  /** throw: how far the outside's centre sits from the bore's centre at s from the end (an eccentric) */
+  | { kind: 'ecc'; label: string; s: number; nominal: number; plus: number; minus: number };
 
 export interface Job {
   id: string;
@@ -66,7 +70,22 @@ export function inspectLathePart(part: Workpiece, job: Job): PartReport {
       checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} +${f.plus}/−${f.minus}`, actual: fmt(L, 3), ok });
       continue;
     }
-    const z = zoneStats(part, f.s0, f.s1, f.kind);
+    if (f.kind === 'ecc') {
+      const w = getWasm();
+      const c = w && part.geom ? contoursAt(buildSolid(w, part.geom), part.zEnd - f.s) : null;
+      if (!c?.outside || !c.bore) {
+        checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ±${f.plus}`, actual: c ? 'no bore to measure from' : 'not off-centre', ok: false });
+        worst = Math.max(worst, 99);
+        continue;
+      }
+      const e = Math.hypot(c.outside.cx - c.bore.cx, c.outside.cy - c.bore.cy);
+      const dev = e - f.nominal;
+      const ok = dev <= f.plus + 1e-9 && -dev <= f.minus + 1e-9;
+      worst = Math.max(worst, Math.abs(dev) / Math.max(dev >= 0 ? f.plus : f.minus, 1e-6));
+      checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ±${f.plus}`, actual: fmt(e, 3), ok });
+      continue;
+    }
+    const z = part.geom ? solidZone(part, f.s0, f.s1, f.kind) ?? zoneStats(part, f.s0, f.s1, f.kind) : zoneStats(part, f.s0, f.s1, f.kind);
     if (!z || (f.kind === 'id' && z.min <= 0)) {
       checks.push({ label: f.label, spec: `Ø${fmt(f.nominal, 2)}`, actual: 'missing', ok: false });
       worst = Math.max(worst, 99);
@@ -89,6 +108,20 @@ export function inspectLathePart(part: Workpiece, job: Job): PartReport {
     }
   }
   return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst, length: part.zEnd, pulledBy: part.pulledBy };
+}
+
+/** A zone measured on a part that isn't round: the outside or bore contour's diameter at a few heights. */
+function solidZone(part: Workpiece, s0: number, s1: number, kind: 'od' | 'id') {
+  const w = getWasm(); if (!w || !part.geom) return null;
+  const solid = buildSolid(w, part.geom);
+  const ds: number[] = [];
+  for (const s of [s0, (s0 + s1) / 2, s1]) {
+    const c = contoursAt(solid, part.zEnd - s);
+    const d = kind === 'od' ? c.outside?.dia : c.bore?.dia;
+    if (d) ds.push(d);
+  }
+  if (!ds.length) return null;
+  return { min: Math.min(...ds), max: Math.max(...ds), mean: ds.reduce((a, b) => a + b, 0) / ds.length, raMax: 1.6 };
 }
 
 /** ECONOMY.md §5.2 delivery outcomes. */
@@ -160,6 +193,16 @@ export function keyJob(key: string, day: number): Job {
           { kind: 'length', label: 'Length', nominal: 20.0, plus: 0.1, minus: 0.1 },
         ],
         pay: 95, refHours: 2.0, deadlineDay: day + 5 };
+    case 'eccentric':
+      return { ...base, customer: 'restorer', title: 'Oil-pump eccentric (four-jaw)', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'The oil pump on the ’52 twin is driven by a little eccentric on the crank, and mine is worn oval. Steel, 16 long, a 10 mm bore through on the crank’s axis, and a boss Ø18 for the pump strap, thrown 2 mm off the bore. The rest stays at bar size as a flange. The throw is what matters.',
+        features: [
+          { kind: 'ecc', label: 'Throw (boss to bore)', s: 4, nominal: 2.0, plus: 0.05, minus: 0.05 },
+          { kind: 'od', label: 'Boss Ø', s0: 1.5, s1: 6.5, nominal: 18.0, plus: 0.05, minus: 0.05 },
+          { kind: 'id', label: 'Bore Ø', s0: 1.5, s1: 14.5, nominal: 10.0, plus: 0.08, minus: 0.0 },
+          { kind: 'length', label: 'Length', nominal: 16.0, plus: 0.1, minus: 0.1 },
+        ],
+        pay: 140, refHours: 3.0, deadlineDay: day + 7 };
     case 'pin':
       return { ...base, customer: 'makerspace', title: 'Hinge pin for the laser-cutter lid', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
         brief: 'Our laser-cutter lid hinge pin sheared. Needs to be 12 mm, 45 long. Not fussy, but it has to slide into the hinge.',

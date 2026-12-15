@@ -29,6 +29,8 @@ const instruments: Instrument[] = [
   { schemaVersion: 1, id: 'tele-gauge', name: 'Telescoping gauges + mic', units: 'imperial', resolution: 0.0001, sigmaMm: 0.006, biasRangeMm: 0.005, range: [8, 25.4], measures: ['id'], timeMin: 1.0, price: 30, status: 'VERIFY' },
   // three wires of 0.0444 in (best size for 13 TPI) under the 0–1 in micrometer; reads the measurement over wires M [VERIFY]
   { schemaVersion: 1, id: 'thread-wires', name: 'Thread wires 0.0444 in + micrometer', units: 'imperial', resolution: 0.0001, sigmaMm: 0.004, biasRangeMm: 0.003, range: [0, 25.4], measures: ['pd'], timeMin: 1.5, price: 25, status: 'VERIFY' },
+  // a plunger dial indicator: coarser than the test indicator but 10 mm of travel — for setting work off-centre
+  { schemaVersion: 1, id: 'dial-ind', name: 'Dial indicator 0–10 mm (0.01 mm) + mag base', units: 'metric', resolution: 0.01, sigmaMm: 0.005, biasRangeMm: 0, range: [0, 10], measures: ['runout'], timeMin: 0.8, price: 35, status: 'VERIFY' },
   { schemaVersion: 1, id: 'dti', name: 'Dial test indicator + mag base', units: 'imperial', resolution: 0.0005, sigmaMm: 0.002, biasRangeMm: 0, range: [0, 1], measures: ['runout'], timeMin: 0.8, price: 70, status: 'VERIFY' },
 ];
 export const INSTRUMENTS: Record<string, Instrument> = Object.fromEntries(instruments.map((i) => [i.id, InstrumentSchema.parse(i)]));

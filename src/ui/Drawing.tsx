@@ -11,6 +11,7 @@ export function Drawing({ job }: { job: Job }) {
   const od = job.features.find((f) => f.kind === 'od') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
   const id = job.features.find((f) => f.kind === 'id') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
   const len = job.features.find((f) => f.kind === 'length') as Extract<Feature, { kind: 'length' }> | undefined;
+  const ecc = job.features.find((f) => f.kind === 'ecc') as Extract<Feature, { kind: 'ecc' }> | undefined;
   const L = len?.nominal ?? 20, D = od?.nominal ?? 20, d = id?.nominal ?? 0;
   const scale = Math.min(300 / L, 150 / D);
   const x0 = 120, cy = 130, w = L * scale, h = D * scale, hb = d * scale;
@@ -39,6 +40,7 @@ export function Drawing({ job }: { job: Job }) {
         <text x={x0 + w + 42} y={cy - h / 2 - 28} fontSize="13" fontFamily="var(--mono)">Ø{d.toFixed(2)} {tolText(id)} THRU</text>
       </>}
       {od?.raMax != null && <text x={x0 + w / 2} y={cy - h / 2 - 10} fontSize="12" textAnchor="middle">√Ra {od.raMax}</text>}
+      {ecc && <text x={x0} y={cy + h / 2 + 72} fontSize="13" fontFamily="var(--mono)">⌖ {od?.label ?? 'Outside'} centre {ecc.nominal.toFixed(2)} ±{ecc.plus} from the bore’s axis</text>}
       {/* title block */}
       <g fontSize="11">
         <rect x="330" y="232" width="222" height="60" fill="none" stroke={ink} />

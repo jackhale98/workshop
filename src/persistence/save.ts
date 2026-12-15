@@ -44,6 +44,13 @@ const migrations: Record<number, (g: any) => any> = {
     g.lathe.tailLocked ??= false;
     return g;
   },
+  // v5 → v6: the four-jaw chuck (and parts with an off-centre history)
+  5: (g) => {
+    const sim = g.lathe?.sim;
+    if (sim) { sim.chuckKind ??= 'three'; sim.four ??= null; sim.cutInSetup ??= false; }
+    g.hasFourJaw ??= false;
+    return g;
+  },
 };
 
 export function migrate(env: SaveEnvelope): SaveEnvelope {

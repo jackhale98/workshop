@@ -1,5 +1,6 @@
 import { act, toast, useGame } from '../app/store';
 import * as G from '../game/state';
+import { ensureGeom } from '../app/geom';
 import { material } from '../content/materials';
 
 export function Market() {
@@ -50,12 +51,12 @@ export function Market() {
         <header><h2>Tools &amp; instruments</h2></header>
         <div className="body">
           {G.SHOP_ITEMS.map((it) => {
-            const owned = it.kind === 'instrument' ? g.instruments.includes(it.id) : it.kind === 'tool' ? g.tools.includes(it.id) : g.hasTap;
+            const owned = it.kind === 'instrument' ? g.instruments.includes(it.id) : it.kind === 'tool' ? g.tools.includes(it.id) : it.kind === 'fourjaw' ? !!g.hasFourJaw : g.hasTap;
             return (
               <div className="list-item" key={it.id}>
                 <div className="grow">{it.label}</div>
                 <span className="mono">{it.price} ¤</span>
-                <button className="btn sm" disabled={owned || g.cash < it.price} onClick={() => act((d) => G.buyItem(d, it.id))}>{owned ? 'Owned' : 'Buy'}</button>
+                <button className="btn sm" disabled={owned || g.cash < it.price} onClick={() => { act((d) => G.buyItem(d, it.id)); if (it.kind === 'fourjaw') void ensureGeom(); }}>{owned ? 'Owned' : 'Buy'}</button>
               </div>
             );
           })}

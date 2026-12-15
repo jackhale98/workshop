@@ -4,6 +4,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import * as G from '../game/state';
+import { ensureGeom, needsGeom } from './geom';
 import type { GameState } from '../game/state';
 import { toolZ, type MachineCommand, type SimEvent } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
@@ -151,12 +152,19 @@ export async function boot() {
   } catch { /* no storage */ }
   const p = await requestPersistence();
   setUI({ persisted: p });
+  if (needsGeom(root.game)) void ensureGeom().then(() => afterGeom());
+}
+
+/** The geometry library arrived: anything waiting on it can be filled in now. */
+export function afterGeom() {
+  if (root.game.lathe.sim?.four?.raysStale) act((g) => { G.refreshFourRays(g); });
 }
 
 export function loadGame(g: GameState) {
   root = { ...root, game: g, ui: { ...root.ui, screen: 'shop', anim: null } };
   emit();
   scheduleSave();
+  if (needsGeom(g)) void ensureGeom().then(() => afterGeom());
 }
 
 export function newCareer() {

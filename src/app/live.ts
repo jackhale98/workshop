@@ -5,7 +5,8 @@
  */
 import { caption, getRoot, liveCommit, liveSave, toast } from './store';
 import * as G from '../game/state';
-import { step, wouldCut, WHEEL, type FrameReport, type ManualInput } from '../sim/manual';
+import { adjustJaws, step, wouldCut, JAW_MM_PER_REV, WHEEL, type FrameReport, type ManualInput } from '../sim/manual';
+import { getWasm } from '../geom/wasm';
 import { tool, toolX, toolZ } from '../sim/lathe';
 import { audio } from '../audio/cutting';
 
@@ -20,6 +21,10 @@ export const hands = {
   powerFeed: 'off' as ManualInput['powerFeed'],
   warp: 1,
   geared: false,
+  /** four-jaw: chuck-key turns on jaw pairs 1–3 and 2–4 (degrees), and the chuck turned by hand */
+  jaw13Deg: 0,
+  jaw24Deg: 0,
+  chuckDeg: 0,
 };
 
 let raf = 0;
@@ -30,6 +35,8 @@ let engagedAcc = false;
 let wasEngaged = false;
 let wasChatter = false;
 let wasRub = false;
+let wasInterrupted = false;
+let lastRaysRefresh = 0;
 let lastRemoved = 0;
 let atStop = false;
 const lastCap: Record<string, number> = {};
@@ -70,6 +77,16 @@ function frame(now: number) {
   const sim = g.lathe.sim;
   if (!sim || g.lathe.seized || root.ui.screen !== 'lathe') return;
   keyRates(realDt);
+
+  // four-jaw: the chuck key on a pair of jaws (only with the spindle stopped, and before cutting)
+  if (hands.jaw13Deg || hands.jaw24Deg) {
+    const msg = adjustJaws(sim, (hands.jaw13Deg / 360) * JAW_MM_PER_REV, (hands.jaw24Deg / 360) * JAW_MM_PER_REV);
+    hands.jaw13Deg = hands.jaw24Deg = 0;
+    if (msg) onset('jaws', msg, 'warn');
+    liveCommit();
+  }
+  // a part with a history needs its rays from its solid after the jaws move (a few per second at most)
+  if (sim.four?.raysStale && getWasm() && now - lastRaysRefresh > 250) { lastRaysRefresh = now; G.refreshFourRays(g); }
 
   // proximity gearing on the carriage wheel (D21): the wheel gears down near/in the work
   const wp = sim.wp;
@@ -127,7 +144,9 @@ function frame(now: number) {
   if (rep.engaged && !wasEngaged) onset('cut', `♪ cutting — ${rep.chip === 'silver' ? 'bright' : `${rep.chip}-coloured`} chips`, 'info');
   if (rep.chatter && !wasChatter) onset('chatter', `♪ chatter (~${Math.round(rep.chatterHz)} Hz) — less depth, less stickout, or snug the gib`, 'warn');
   if (rep.rub && !wasRub) onset('rub', '♪ squeal — the tool is rubbing, not cutting. Feed positively.', 'warn');
-  wasEngaged = rep.engaged; wasChatter = rep.chatter; wasRub = rep.rub;
+  if (rep.interrupted && !wasInterrupted) G.flagBinder(g, 'interrupted-cut');
+  if (rep.interrupted && !wasInterrupted) onset('interrupted', `♪ tick-tick-tick — an interrupted cut: the tool meets the high side ${Math.round(rep.coverage * 100)}% of each turn. Light cuts until it runs round.`, 'warn');
+  wasEngaged = rep.engaged; wasChatter = rep.chatter; wasRub = rep.rub; wasInterrupted = rep.interrupted;
 
   if (!root.ui.muted) audio.live(rep, sim.spindleOn);
 

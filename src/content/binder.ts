@@ -78,6 +78,17 @@ const entries: BinderEntry[] = [
     sources: ['South Bend “How to Run a Lathe” (threading chapter; to cite edition, R-2)', 'ASME B1.1 unified inch screw threads (to verify limits, R-10)'],
   },
   {
+    id: 'four-jaw', title: 'The four-jaw: centring, and putting work off-centre',
+    body: 'Every jaw has its own screw, so the four-jaw holds anything — square, odd-shaped, or round work exactly where you want it. Get it close by eye against the rings on the chuck face. Then an indicator on the work: turn the chuck by hand until jaw 1 is up and zero the bezel; turn half a turn to jaw 3 and read it. Tighten the high jaw (and slack the low one) by half the difference. Same for jaws 2 and 4. Go round again — each pair disturbs the other a little — until the needle hardly moves. To throw work off-centre on purpose, do the same but aim for a swing of twice the offset you want. Once you’ve cut, leave the jaws alone: that setting is what you made.',
+    margin: 'High jaw gets tightened. Half the difference, not all of it. Never trust the first round.',
+    sources: ['South Bend “How to Run a Lathe” (four-jaw chuck; to cite edition, R-2)'],
+  },
+  {
+    id: 'interrupted-cut', title: 'Interrupted cuts',
+    body: 'Turning work that’s off-centre, or has flats or holes in it, the tool is in the cut for part of each turn and hits the high side every time round. That hammers the edge: light cuts and a slower speed until the surface runs round, and an HSS tool forgives it better than a brittle one.',
+    sources: [],
+  },
+  {
     id: 'tool-wear', title: 'Tool wear and regrinding',
     body: 'Edges wear. The finish gets duller, the cut gets louder and the work comes out a hair big as the edge recedes. Too fast and an HSS edge overheats and fails in minutes. Touch it up on the grinder before it gets that far.',
     sources: ['Taylor tool life: V·Tⁿ = C'],

@@ -6,15 +6,18 @@
 import { INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
 import { makeRng, split, type RngState } from '../core/rng';
-import { apply, initLathe, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
+import { apply, initLathe, placeFour, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
 import { evaluateNut, tryNut, type NutFit, type StudFit } from '../sim/fit';
 import { maxOD } from '../sim/lathe';
-import type { Workpiece } from '../sim/workpiece';
+import { cloneWp, type Workpiece } from '../sim/workpiece';
+import { lathePose, type PartGeom } from '../geom/history';
+import { buildSolid, contoursAt, geomFromRadiusMap, ownAxisMap, raysFromSolid } from '../geom/solid';
+import { getWasm } from '../geom/wasm';
 import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, templateJob, type CustomerId, type Job, type PartReport } from './jobs';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -42,6 +45,8 @@ export interface GameState {
   tools: string[];
   instruments: string[];
   hasTap: boolean;
+  /** a four-jaw independent chuck in the drawer */
+  hasFourJaw?: boolean;
   hasOil: boolean;
   lathe: {
     owned: boolean; seized: boolean; sim: LatheState | null; nutInstalled: boolean; gibAdjusted: boolean;
@@ -187,6 +192,8 @@ export const SHOP_ITEMS = [
   { id: 'tele-gauge', label: INSTRUMENTS['tele-gauge'].name, price: 30, kind: 'instrument' as const },
   { id: 'dti', label: INSTRUMENTS['dti'].name, price: 70, kind: 'instrument' as const },
   { id: 'thread-wires', label: INSTRUMENTS['thread-wires'].name, price: 25, kind: 'instrument' as const },
+  { id: 'dial-ind', label: INSTRUMENTS['dial-ind'].name, price: 35, kind: 'instrument' as const },
+  { id: 'fourjaw', label: 'Four-jaw independent chuck, 6 in (used, fits the Southfield)', price: 95, kind: 'fourjaw' as const },
   { id: 'carbide-rh', label: TOOLS['carbide-rh'].name, price: 12, kind: 'tool' as const },
   { id: 'tap', label: '1/2-10 Acme LH tap (for the cross-slide nut)', price: 40, kind: 'tap' as const },
 ];
@@ -202,6 +209,10 @@ function storyCheck(g: GameState) {
     if (!g.jobs.some((j) => j.key === 'spacers')) g.jobs.push(keyJob('spacers', g.day));
   }
   if (g.lathe.owned && !g.lathe.seized && g.day >= 3 && !g.jobs.some((j) => j.key === 'pin')) g.jobs.push(keyJob('pin', g.day));
+  if ((g.lathe.tailLocked || done('bushing')) && !g.jobs.some((j) => j.key === 'eccentric')) {
+    g.jobs.push(keyJob('eccentric', g.day));
+    note(g, 'H. Lindqvist Restorations', 'I’ve an odd one for you: an eccentric for an oil pump. You’ll want a four-jaw for it — there’s a used one going in the market, and a long-travel dial indicator to set the throw.');
+  }
   if (g.capability.bestTol <= 0.05 && g.capability.latheParts > 0 && !g.jobs.some((j) => j.key === 'bushing')) {
     g.jobs.push(keyJob('bushing', g.day));
     note(g, 'Spoke & Chain bikes', 'I mentioned your spacers to Lindqvist, the bike restorer. Expect a call.');
@@ -278,6 +289,11 @@ export function buyItem(g: GameState, id: string): string | null {
   if (it.kind === 'instrument') { if (g.instruments.includes(id)) return 'Already owned.'; g.instruments.push(id); }
   if (it.kind === 'tool') { if (g.tools.includes(id)) return 'Already owned.'; g.tools.push(id); if (g.lathe.sim) g.lathe.sim.wear[id] = 0; }
   if (it.kind === 'tap') { if (g.hasTap) return 'Already owned.'; g.hasTap = true; }
+  if (it.kind === 'fourjaw') {
+    if (g.hasFourJaw) return 'Already owned.';
+    g.hasFourJaw = true;
+    note(g, 'Margin note, binder p.40', 'A four-jaw: every jaw on its own screw. Centre work to a tenth of a thou — or put it off-centre on purpose. Indicator on the work, turn the chuck by hand, find the high jaw, tighten it half the difference. Same for the other pair. Again until the needle stops moving.', 'four-jaw');
+  }
   g.cash -= it.price;
   log(g, `Bought ${it.label} for ${it.price} ¤.`);
   return null;
@@ -418,20 +434,23 @@ export function chuckPart(g: GameState, partId: string, flip: boolean, grip: num
   if (sim.wp) return 'Unchuck the current piece first.';
   const p = g.parts.find((x) => x.id === partId); if (!p) return 'No such part.';
   const len = p.wp.zEnd;
-  if (len < 8) return 'Too short to grip safely in the three-jaw.';
+  if (len < 8) return 'Too short to grip safely.';
   const gr = Math.max(5, Math.min(grip, len - 3));
   const wp = { ...p.wp, origin: { kind: 'part' as const, id: p.id, label: p.label, tapped: p.tapped, madeDay: p.madeDay } };
   const r = apply(sim, { kind: 'chuck', wp, flip, grip: gr, stickout: len - gr });
   g.lathe.sim = r.state;
   g.parts = g.parts.filter((x) => x.id !== partId);
   spend(g, r.timeCost / 60);
-  log(g, `Chucked ${p.label} ${flip ? 'the other way round' : 'as it came off'}, ${gr.toFixed(0)} mm in the jaws.`);
+  if (r.state.four?.raysStale) refreshFourRays(g);
+  log(g, `Chucked ${p.label} ${flip ? 'the other way round' : 'as it came off'} in the ${r.state.chuckKind === 'four' ? 'four' : 'three'}-jaw, ${gr.toFixed(0)} mm in the jaws.`);
   return null;
 }
 
 export function unchuck(g: GameState) {
   const sim = g.lathe.sim; if (!sim?.wp) return;
-  const wp = sim.wp;
+  const committed = commitSetting(g);
+  // work that stayed dialled in (or was never cut) comes out as it is, in its own frame
+  const wp = committed ?? (sim.four ? (sim.four.offAxis ? sim.four.base : sim.wp) : sim.wp);
   if (wp.origin?.kind === 'part') {
     const o = wp.origin;
     const back = { ...wp, jawZ: 0, origin: undefined };
@@ -442,7 +461,7 @@ export function unchuck(g: GameState) {
   }
   const m = material(wp.materialId);
   const len = wp.zEnd + wp.gripLength;
-  const machined = wp.outer.pass.some((p) => p > 0) || wp.inner.r.some((r) => r > 0);
+  const machined = wp.outer.pass.some((p) => p > 0) || wp.inner.r.some((r) => r > 0) || !!wp.geom;
   g.stock.push({
     id: `stk-wp-${g.day}-${g.minute}`, materialId: wp.materialId, shape: 'round', dia: machined ? maxOD(wp) : wp.stockDia,
     length: len, label: `${machined ? 'Part-machined ' : ''}${m.name} Ø${maxOD(wp).toFixed(1)} × ${len.toFixed(0)}`,
@@ -502,7 +521,7 @@ export function measureOnLathe(g: GameState, instrumentId: string, target: Measu
   if (!part && g.lathe.sim?.spindleOn) return 'Stop the spindle before you put an instrument on the work.';
   const inst = INSTRUMENTS[instrumentId];
   const r = rngFor(g, `measure:${instrumentId}`);
-  const reading = measure(wp, inst, target, instrumentBias(g.seed, inst), r);
+  const reading = measure(wp, inst, target, instrumentBias(g.seed, inst), r, truthFromSolid(g, wp, target, !part));
   g.readings.unshift(reading);
   if (g.readings.length > 30) g.readings.length = 30;
   spend(g, reading.timeMin);
@@ -563,6 +582,80 @@ export function installNut(g: GameState, partId: string): { fit: NutFit } | stri
   flagBinder(g, 'backlash');
   if (!g.lathe.tailLocked) note(g, 'Margin note, binder p.33', 'Next: the tailstock clamp stud is stripped, so the tailstock creeps when you drill. Cut a new one, ½-13, on the end of a ½ in bar — single-point it. Gears for 13 are on the chart; 60° tool is in the drawer. Use the old nut as your gauge. (The R3 card on the Restore tab will walk you through it.)', 'threading');
   return { fit };
+}
+
+/* ---------------- the four-jaw (D-3) ---------------- */
+
+export function mountChuck(g: GameState, chuck: 'three' | 'four'): string | null {
+  const sim = g.lathe.sim; if (!sim) return 'No lathe.';
+  if (chuck === 'four' && !g.hasFourJaw) return 'You don’t have a four-jaw chuck yet (Market).';
+  if (sim.wp) return 'Take the work out of the chuck first.';
+  if (chuck === sim.chuckKind) return null;
+  const r = apply(sim, { kind: 'mountChuck', chuck });
+  g.lathe.sim = r.state;
+  spend(g, r.timeCost / 60);
+  log(g, chuck === 'four' ? 'Put the four-jaw on the Southfield.' : 'Put the three-jaw back on.');
+  if (chuck === 'four') flagBinder(g, 'four-jaw');
+  return null;
+}
+
+/** A part with a history: its rays come from its solid, in this chucking's pose. Needs the WASM. */
+export function refreshFourRays(g: GameState): boolean {
+  const sim = g.lathe.sim; const f = sim?.four; const w = getWasm();
+  if (!sim || !f || !f.base.geom || !f.raysStale || !w) return false;
+  const solid = buildSolid(w, f.base.geom);
+  const posed = solid.transform(lathePose(f.ex, f.ey, f.flip, f.base.geom.length) as Parameters<typeof solid.transform>[0]);
+  f.rays = raysFromSolid(posed, f.base.zEnd);
+  posed.delete();
+  f.raysStale = false;
+  placeFour(sim);
+  return true;
+}
+
+/**
+ * Taking out work that has (or now gets) a history: what this chucking cut becomes a setting in the
+ * part's history, and its own-axis map is rebuilt from the solid. Two cases: cut off-centre in the
+ * four-jaw (pose = the jaws' offset), or a part with a history cut in either chuck on its own axis.
+ */
+function commitSetting(g: GameState): Workpiece | null {
+  const sim = g.lathe.sim; const wp = sim?.wp;
+  if (!sim || !wp || !sim.cutInSetup) return null;
+  const f = sim.four;
+  let base: Workpiece, ex = 0, ey = 0;
+  if (f?.offAxis) { base = f.base; ex = f.ex; ey = f.ey; }
+  else if (wp.geom) base = wp;
+  else return null;
+  const prior = base.geom;
+  const geom: PartGeom = prior ? structuredClone(prior) : geomFromRadiusMap(base);
+  // a part with no history: its frame is the way it went in
+  const pose = lathePose(ex, ey, prior ? !!base.geomFlip : false, geom.length);
+  geom.settings.push({ machine: 'lathe', pose, cut: { n: wp.n, zEnd: wp.zEnd, outer: wp.outer.r.slice(0, wp.n), inner: wp.inner.r.slice(0, wp.n) } });
+  const part = cloneWp(base);
+  part.geom = geom;
+  part.geomFlip = false;
+  part.chuckE = 0;
+  part.jawZ = wp.jawZ;
+  const w = getWasm();
+  if (w) {
+    const solid = buildSolid(w, geom);
+    const own = ownAxisMap(solid, part.n, part.zEnd);
+    for (let i = 0; i < part.n; i++) { part.outer.r[i] = own.outer[i]; part.inner.r[i] = own.inner[i]; part.outer.pass[i] = -4; }
+    // the map is in the history's frame now; the faces' records follow it
+    if (base.geomFlip) { const e = part.endFace; part.endFace = part.startFace ?? e; part.startFace = e; }
+  }
+  if (f?.offAxis) log(g, `Took the work out of the four-jaw: an off-centre setting (${Math.hypot(ex, ey).toFixed(2)} mm) is now part of its shape.`);
+  return part;
+}
+
+/** True value for a measurement on a part that isn't round any more (from its solid), or undefined. */
+function truthFromSolid(g: GameState, wp: Workpiece, target: MeasureTarget, inChuck: boolean): number | undefined {
+  const w = getWasm();
+  if (!w || (target.kind !== 'od' && target.kind !== 'id')) return undefined;
+  const f = g.lathe.sim?.four;
+  const geom = inChuck && f?.offAxis ? null : wp.geom;
+  if (!geom) return undefined;
+  const c = contoursAt(buildSolid(w, geom), Math.max(0.05, Math.min(wp.zEnd - 0.05, wp.zEnd - target.s)));
+  return target.kind === 'od' ? c.outside?.dia : c.bore?.dia;
 }
 
 /* ---------------- threading (D-4) and R3, the tailstock clamp stud ---------------- */

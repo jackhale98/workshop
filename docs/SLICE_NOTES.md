@@ -34,6 +34,15 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0k. The four-jaw chuck (D-3, first off-axis work)
+- **Part history** (`geom/history.ts`): a part that leaves its own axis carries `geom` = its starting half-section + a list of *settings*, each `{ machine, pose (4×4, part → machine), cut }`. Lathe settings store the radius map cut about the spindle; a mill setting will store a height map (owner note: milling later — same pattern, per-frame map in the machine's frame, one boolean per setting). The solid is rebuilt from the list (`buildSolid`, cached by content); saves store the list.
+- **Four-jaw** (Market, 95 ¤; swap chucks in Setup, 15 min): work goes in centred by eye (0.15–0.6 mm out). Dial-in panel: indicator (DTI or the new 0–10 mm plunger dial indicator, 35 ¤) on the outside at a chosen height, chuck turned by hand, chuck key on each jaw pair (2 mm per turn, a little scatter and cross-talk). Within 0.03 mm it is runout (radius map as before, chuckE). Further out the lathe cuts against the spindle-frame map (outside swept to R + e, hole around the axis), with a 36-ray table giving coverage → interrupted cut (load × coverage, extra wear, caption, binder page). The first cut commits the jaws.
+- **Unchucking** commits the setting to the part's history and rebuilds its own-axis map from the solid (also when a part with a history is cut in either chuck on its own axis). Calipers on such a part measure the solid; inspection has a new `ecc` feature (throw = outside centre to bore centre) and measures od/id from the solid.
+- **Job:** the restorer's oil-pump eccentric (Ø18 boss thrown 2.00 ± 0.05 from a Ø10 bore, 16 long), offered after R3 or the bushing, with a note pointing at the four-jaw and the dial indicator.
+- WASM loads lazily (`app/geom.ts`) when a four-jaw is owned or a part has a history; runtime-cached for offline after first load, not precached.
+- Not yet: parting off-centre work or parts with a history (blocked with a message); the 3D view still revolves the spindle-frame map (shows the swept envelope, not the eccentric); square/odd stock in the four-jaw; picking up a thread in the four-jaw.
+- Tests: `tests/fourjaw.test.ts` (rays/coverage geometry; dial in to < 0.01 mm; the eccentric from bar to a passing inspection, throw 2.000), `e2e/fourjaw.spec.ts`.
+
 ## 0j. 3D spike (D-3)
 See docs/SPIKE_3D.md. manifold-3d works in the browser and on a throttled phone profile when booleans run per setup (chucking ~0.1–0.2 s at 4× CPU slowdown, unchucking < 15 ms); per-frame coverage must use a precomputed ray table. `src/geom/solid.ts`, `tests/spike-solid.test.ts`, and a demo at `/spike.html` (not cached offline, not loaded by the game).
 
@@ -112,7 +121,7 @@ A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHI
 
 ## 2. Not built yet (next, in plan order)
 
-free play (M2-20), metric threading and inside threads (M3-06 remainder), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), **four-jaw dial-in + manifold CSG** (M3-11…M3-13), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
+free play (M2-20), metric threading and inside threads (M3-06 remainder), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), 3D view of off-centre parts, parting off-centre parts (M3-12/13 remainder), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
 
 ## 3. Engineering content (status)
 

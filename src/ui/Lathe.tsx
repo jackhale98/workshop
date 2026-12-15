@@ -15,6 +15,8 @@ import { Breakdown } from './Breakdown';
 import { LatheScene } from '../render/latheScene';
 import { evaluateNut, CLAMP_STUD, tryNut } from '../sim/fit';
 import { ThreadingControls } from './ThreadDial';
+import { FourJawPanel } from './FourJaw';
+import { ensureGeom } from '../app/geom';
 import { startThreadGuide } from '../game/tutorial';
 import type { MeasureTarget } from '../sim/measure';
 
@@ -142,12 +144,19 @@ function SetupTab() {
   const rec = m ? spindleRpm((m.hssSpeed[0] + m.hssSpeed[1]) / 2 * (TOOLS[sim.toolId].toolMaterial === 'carbide' ? 2.5 : 1), od) : null;
   return (
     <div className="stack">
-      <h3 className="label">Workholding — three-jaw chuck</h3>
+      <h3 className="label">Workholding — {sim.chuckKind === 'four' ? 'four-jaw' : 'three-jaw'} chuck</h3>
+      {g.hasFourJaw && !wp && (
+        <div className="seg" aria-label="Which chuck">
+          <button className={sim.chuckKind === 'three' ? 'on' : ''} onClick={() => act((d) => G.mountChuck(d, 'three'))}>Three-jaw</button>
+          <button className={sim.chuckKind === 'four' ? 'on' : ''} onClick={() => { act((d) => G.mountChuck(d, 'four')); void ensureGeom(); }}>Four-jaw (15 min)</button>
+        </div>
+      )}
       {wp ? (
         <div className="row"><span className="grow small">Chucked: {wp.origin ? `${wp.origin.label} — ` : ''}{material(wp.materialId).name}, Ø{maxOD(wp).toFixed(2)}, {(wp.zEnd - (wp.jawZ ?? 0)).toFixed(1)} mm out of the jaws.</span>
           <button className="btn" onClick={() => act((d) => G.unchuck(d))}>Unchuck</button></div>
       ) : null}
-      {wp && !wp.origin && <BarControls />}
+      {wp && !wp.origin && sim.chuckKind === 'three' && <BarControls />}
+      {wp && sim.four && <FourJawPanel />}
       {wp ? null : (
         <div className="stack">
           <select value={pick} onChange={(e) => setPick(e.target.value)} style={{ width: '100%' }} aria-label="What to chuck">

@@ -9,6 +9,7 @@
  * Coordinates: z = 0 at the chuck jaw face, +z towards the tailstock. r = radius. All values are
  * TRUE geometry at 20 °C; the instrument layer applies temperature.
  */
+import type { PartGeom } from '../geom/history';
 import { ERROR_SOURCES, type ErrSource, zeroContrib } from './errors';
 
 export const DZ = 0.05;
@@ -58,6 +59,10 @@ export interface Workpiece {
    *  angle 0), whether that phase still means anything (false once the part has left the chuck), and
    *  whether any pass landed out of the groove */
   thread?: ThreadRec;
+  /** set once the part has been held off its own axis: its history of settings, rebuilt as a solid (geom/) */
+  geom?: PartGeom;
+  /** this radius map is turned end for end relative to the history's frame */
+  geomFlip?: boolean;
 }
 
 export interface ThreadRec { tpi: number; phase: number; phaseValid: boolean; crossed: boolean; passes: number }
@@ -98,6 +103,7 @@ export function flipWp(wp: Workpiece): Workpiece {
     for (const k of ERROR_SOURCES) rev(s.contrib[k]);
   }
   if (w.thread) w.thread.phaseValid = false;
+  if (w.geom) w.geomFlip = !w.geomFlip;
   const end = w.endFace;
   w.endFace = w.startFace ?? { ra: 3.2, pass: -3, label: 'parted' };
   w.startFace = end;

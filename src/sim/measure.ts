@@ -75,7 +75,8 @@ export function trueValue(wp: Workpiece, target: MeasureTarget, contactHalfWidth
   }
 }
 
-export function measure(wp: Workpiece, inst: Instrument, target: MeasureTarget, bias: number, rng: RngState): Reading {
+/** `truth` overrides the radius-map truth (a part that isn't round is measured from its solid). */
+export function measure(wp: Workpiece, inst: Instrument, target: MeasureTarget, bias: number, rng: RngState, truth?: number): Reading {
   const m = material(wp.materialId);
   const base: Omit<Reading, 'shown' | 'mm' | 'text' | 'ok' | 'truth20'> = {
     instrumentId: inst.id, target, units: inst.units === 'imperial' ? 'in' : 'mm', timeMin: inst.timeMin,
@@ -84,7 +85,7 @@ export function measure(wp: Workpiece, inst: Instrument, target: MeasureTarget, 
     return { ...base, shown: NaN, mm: NaN, text: '—', ok: false, note: `${inst.name} can’t measure that.`, truth20: NaN };
   }
   const halfW = inst.id.startsWith('mic') ? 3.2 : inst.id === 'calipers' ? 4 : 1;
-  const truth20 = trueValue(wp, target, halfW);
+  const truth20 = truth ?? trueValue(wp, target, halfW);
   if (target.kind !== 'runout' && (truth20 <= 0 || truth20 < inst.range[0] || truth20 > inst.range[1])) {
     return { ...base, shown: NaN, mm: NaN, text: 'out of range', ok: false, note: `Outside the ${inst.name}’s range.`, truth20 };
   }
