@@ -9,11 +9,13 @@ import { Binder } from './Binder';
 import { Ledger } from './Ledger';
 import { BINDER } from '../content/binder';
 import { Coach } from './Coach';
+import { MillScreen } from './Mill';
 
 const NAV: { id: Screen; label: string }[] = [
   { id: 'shop', label: 'Shop' },
   { id: 'jobs', label: 'Jobs' },
   { id: 'lathe', label: 'Lathe' },
+  { id: 'mill', label: 'Mill' },
   { id: 'market', label: 'Market' },
   { id: 'binder', label: 'Binder' },
   { id: 'ledger', label: 'Paperwork' },
@@ -39,6 +41,7 @@ export function App() {
       case 'shop': return <Shop />;
       case 'jobs': return <Jobs />;
       case 'lathe': return <LatheStation />;
+      case 'mill': return <MillScreen />;
       case 'market': return <Market />;
       case 'binder': return <Binder />;
       case 'ledger': case 'log': return <Ledger />;

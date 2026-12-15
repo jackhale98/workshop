@@ -33,10 +33,12 @@ const PARTS: Part[] = [
 const PRICED: [string, number][] = [
   ['mic-0-1', 60], ['mic-25-50', 70], ['tele-gauge', 30], ['dti', 70], ['thread-wires', 25], ['dial-ind', 35],
   ['fourjaw', 120], ['carbide-rh', 12], ['tap', 40], ['vslide', 95],
+  ['endmills', 35], ['collet', 60], ['edgefinder', 25], ['mill', 420],
 ];
 const BARGAIN_NAMES: Record<string, string> = {
   'mic-0-1': 'a 0–1 in micrometer', 'mic-25-50': 'a 25–50 mm micrometer', 'tele-gauge': 'a set of telescoping gauges', dti: 'a dial test indicator',
   'dial-ind': 'a dial indicator', fourjaw: 'a four-jaw chuck', vslide: 'a vertical slide', tap: 'an Acme tap',
+  mill: 'a small vertical mill', collet: 'a collet chuck',
 };
 
 export interface RunVariant {
@@ -67,7 +69,7 @@ export function rollVariant(seed: string): RunVariant {
   }
   const pr = split(rng, 'prices');
   const prices: Record<string, number> = {};
-  for (const [id, base] of PRICED) prices[id] = id === 'carbide-rh' ? Math.round(base * uniform(pr, 0.85, 1.2)) : r5(base * uniform(pr, 0.82, 1.25));
+  for (const [id, base] of PRICED) prices[id] = id === 'mill' ? Math.round((base * uniform(pr, 0.82, 1.25)) / 10) * 10 : id === 'carbide-rh' ? Math.round(base * uniform(pr, 0.85, 1.2)) : r5(base * uniform(pr, 0.82, 1.25));
   const bargain = pick(pr, Object.keys(BARGAIN_NAMES));
   const base = PRICED.find(([id]) => id === bargain)![1];
   prices[bargain] = r5(base * uniform(pr, 0.55, 0.7));
@@ -99,7 +101,7 @@ export interface GuestPlan { id: GuestId; arrives: number }
 const CORE: Record<CustomerId, Priority> = {
   neighbour: 'cost', bikeshop: 'cost', restorer: 'precision', makerspace: 'speed', boatyard: 'speed', clockmaker: 'precision', modelclub: 'precision',
 };
-const SHAPES = ['pin', 'axle', 'spacers', 'bushing', 'shaft', 'stud', 'eccentric', 'block'];
+const SHAPES = ['pin', 'axle', 'spacers', 'bushing', 'shaft', 'stud', 'eccentric', 'block', 'keyed', 'flatted', 'clevis'];
 
 export const classicClient = (id: CustomerId): ClientProfile => ({ priorities: CUSTOMERS[id].priorities, pay: 1, fussy: 1, calls: 1, likes: {} });
 

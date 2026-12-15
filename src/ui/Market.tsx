@@ -52,7 +52,7 @@ export function Market() {
         <header><h2>Tools &amp; instruments</h2></header>
         <div className="body">
           {G.SHOP_ITEMS.map((it) => {
-            const owned = it.kind === 'instrument' ? g.instruments.includes(it.id) : it.kind === 'tool' ? g.tools.includes(it.id) : it.kind === 'fourjaw' ? !!g.hasFourJaw : g.hasTap;
+            const owned = it.kind === 'instrument' ? g.instruments.includes(it.id) : it.kind === 'tool' ? g.tools.includes(it.id) : it.kind === 'fourjaw' ? !!g.hasFourJaw : it.kind === 'vslide' ? !!g.hasVSlide : it.kind === 'kit' ? !!g.kit?.includes(it.id) : it.kind === 'mill' ? !!g.hasMill : g.hasTap;
             return (
               <div className="list-item" key={it.id}>
                 <div className="grow">{it.label}</div>

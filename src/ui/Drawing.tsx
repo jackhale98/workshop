@@ -54,6 +54,25 @@ export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materi
         <text x={x0 + w + 42} y={cy - h / 2 - 28} fontSize="13" fontFamily="var(--mono)">Ø{d.toFixed(2)} {tolText(id)} THRU</text>
       </>}
       {od?.raMax != null && <text x={x0 + w / 2} y={cy - h / 2 - 10} fontSize="12" textAnchor="middle">√Ra {od.raMax}</text>}
+      {/* milled: keyway (dashed slot on the crown), flat (a chord line), cross-hole (a circle on the centreline) */}
+      {job.features.map((f, k) => {
+        const X = (sv: number) => x0 + w - sv * scale;
+        const top = cy - h / 2;
+        if (f.kind === 'keyway') return <g key={`m${k}`}>
+          <rect x={X(f.s1)} y={top} width={(f.s1 - f.s0) * scale} height={Math.max(3, f.depth * scale)} fill="none" stroke={ink} strokeDasharray="4 2" />
+          <text x={X((f.s0 + f.s1) / 2)} y={top - 22} fontSize="12" fontFamily="var(--mono)" textAnchor="middle">KEYWAY {f.nominal} +{f.plus}/0 × {f.depth} DP, ⌯ {f.sym}</text>
+        </g>;
+        if (f.kind === 'flat') { const y = top + Math.max(2, (D - f.nominal) * scale); return <g key={`m${k}`}>
+          <line x1={X(f.s1)} y1={y} x2={X(f.s0)} y2={y} stroke={ink} strokeWidth="1.6" />
+          <text x={X((f.s0 + f.s1) / 2)} y={top - 22} fontSize="12" fontFamily="var(--mono)" textAnchor="middle">FLAT {f.nominal} {tolText(f)} A/F</text>
+        </g>; }
+        if (f.kind === 'xhole') return <g key={`m${k}`}>
+          <circle cx={X(f.s)} cy={cy} r={Math.max(2.5, (f.dia / 2) * scale)} fill="none" stroke={ink} strokeWidth="1.4" />
+          <line x1={X(f.s)} y1={cy - h / 2 - 6} x2={X(f.s)} y2={cy + h / 2 + 6} stroke={ink} strokeWidth=".6" strokeDasharray="6 2 2 2" />
+          <text x={X(f.s)} y={top - 22} fontSize="12" fontFamily="var(--mono)" textAnchor="middle">Ø{f.dia} THRU, {f.s} ±{f.pos} FROM END</text>
+        </g>;
+        return null;
+      })}
       {thr && ts && <>
         {/* the thread: minor diameter dashed over its length, from the right-hand end */}
         <line x1={x0 + w - ts.threadLen * scale} y1={cy - h / 2 + 1.4 * scale * 0.5} x2={x0 + w} y2={cy - h / 2 + 1.4 * scale * 0.5} stroke={ink} strokeDasharray="4 3" />

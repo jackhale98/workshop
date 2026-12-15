@@ -9,6 +9,7 @@
  * Coordinates: z = 0 at the chuck jaw face, +z towards the tailstock. r = radius. All values are
  * TRUE geometry at 20 °C; the instrument layer applies temperature.
  */
+import { flipRecord, type MillRecord } from './mill';
 import type { PartGeom } from '../geom/history';
 import { ERROR_SOURCES, type ErrSource, zeroContrib } from './errors';
 
@@ -63,6 +64,8 @@ export interface Workpiece {
   geom?: PartGeom;
   /** this radius map is turned end for end relative to the history's frame */
   geomFlip?: boolean;
+  /** what a milling cutter left on it (sim/mill), in the drawing's frame: s from the end */
+  milled?: MillRecord;
   /**
    * Where each setting's axis of rotation sat, in the part's own frame (x, y mm), keyed by setup id.
    * Surfaces cut in different settings run out against each other by twice the distance between their
@@ -136,6 +139,7 @@ export function flipWp(wp: Workpiece): Workpiece {
   }
   if (w.thread) w.thread.phaseValid = false;
   if (w.geom) w.geomFlip = !w.geomFlip;
+  if (w.milled) w.milled = flipRecord(w.milled, w.zEnd);
   // turned end for end about a vertical line: the part's frame mirrors in y
   const my = (p?: [number, number]): [number, number] | undefined => (p ? [p[0], -p[1]] : undefined);
   if (w.poses) w.poses = Object.fromEntries(Object.entries(w.poses).map(([k, p]) => [k, my(p)!]));

@@ -90,12 +90,14 @@ const GO: Record<Where, { label: string; to: () => void }> = {
   tooling: { label: 'Tooling', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
   market: { label: 'Market', to: () => setUI({ modal: null, screen: 'market' }) },
   project: { label: 'Gear', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'gear' }) },
+  mill: { label: 'Mill', to: () => setUI({ modal: null, screen: 'mill' }) },
 };
 
 const mm = (v: number) => (v >= 0.1 ? v.toFixed(2) : v.toFixed(3));
 function asks(f: FeatureReach) {
   if (f.kind === 'thread') return f.need === 1 ? 'a thread its nut runs on' : `lead within ${mm(f.need)}`;
   if (f.kind === 'tir') return `≤ ${mm(f.need)} TIR`;
+  if (f.kind === 'xhole') return `±${mm(f.need / 2)} on position`;
   return `a ${mm(f.need)} band`;
 }
 function holds(f: FeatureReach) {
@@ -129,15 +131,16 @@ function ReachPanel({ job }: { job: Job }) {
         </table>
         {r.status !== 'ok' && r.ways.length > 0 && <>
           <div className="label">Ways up</div>
-          {r.ways.slice(0, 4).map((w, k) => {
+          {r.ways.slice(0, 5).map((w, k) => {
             const after = w.steps.length === 1 && w.steps[0].after === 'tail-stud' && !g.lathe.tailLocked;
             const go = GO[w.steps[w.steps.length - 1].where];
             const price = w.steps.reduce((a, u) => a + (u.where === 'market' ? G.itemPrice(g, u.id) : 0), 0);
             return (
               <div className="list-item" key={k}>
                 <div className="grow">
+                  <div className="small muted">{w.for}</div>
                   {w.steps.map((u) => u.label).join(' + ')}{after ? ' (after R3)' : ''}{price ? <span className="muted"> · {price} ¤</span> : null}
-                  <div className={`small ${REACH_CLASS[w.status]}`}>then {REACH_WORDS[w.status]}</div>
+                  <div className={`small ${REACH_CLASS[w.status]}`}>then that’s {REACH_WORDS[w.status]}</div>
                 </div>
                 <button className="btn sm" onClick={go.to}>{go.label}</button>
               </div>

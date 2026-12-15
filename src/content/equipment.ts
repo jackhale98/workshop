@@ -20,6 +20,9 @@ export const DRILLS: Drill[] = [
   fr(1, 4), fr(5, 16), fr(21, 64), fr(11, 32), fr(3, 8), fr(13, 32), fr(7, 16), fr(1, 2),
   { id: 'drill-10.2', label: '10.2 mm', dia: 10.2 },
   { id: 'drill-6', label: '6.0 mm', dia: 6.0 },
+  { id: 'drill-3', label: '3.0 mm', dia: 3.0 },
+  { id: 'drill-4', label: '4.0 mm', dia: 4.0 },
+  { id: 'drill-5', label: '5.0 mm', dia: 5.0 },
   // No. 2: 5/64 in pilot, 3/16 in body [VERIFY]
   { id: 'centre-2', label: 'Centre drill No. 2', dia: 1.98, centre: { body: 4.76, pilotLen: 2.4 } },
 ].sort((a, b) => a.dia - b.dia);

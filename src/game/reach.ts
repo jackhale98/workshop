@@ -10,6 +10,7 @@
 import { INSTRUMENTS } from '../content/equipment';
 import { BEARING_GOOD, type MetricTrain } from '../sim/lathe';
 import { leadError, studOf, type Feature, type Job } from './jobs';
+import type { MillCond } from '../sim/mill';
 import type { GameState } from './state';
 
 /** What the estimate needs to know about the shop. */
@@ -29,7 +30,13 @@ export interface ShopView {
   metricTrain: MetricTrain | null;
   /** the carriage stop's repeatability, 1σ mm, if one's made */
   stopRepeat: number | null;
+  /** milling: the vertical slide, end mills, a collet chuck, an edge finder; the mill (as it is, or as one would come) */
+  vslide: boolean; endmills: boolean; collet: boolean; edge: boolean;
+  millOwned: boolean; mill: MillCond;
 }
+
+/** A small used mill as it comes, for planning before there is one. [BAL] */
+const TYPICAL_MILL: MillCond = { bx: 0.35, by: 0.22, bz: 0.08, stiff: 4000, runout: 0.004, tram: 0.0035, skew: 0.004 };
 
 export function shopView(g: GameState): ShopView {
   const c = g.lathe.sim?.cond;
@@ -48,12 +55,14 @@ export function shopView(g: GameState): ShopView {
     threads: !!(g.lathe.tailLocked || g.flags.thNutGood),
     metricTrain: c?.metricTrain ?? null,
     stopRepeat: cs?.made ? cs.q.repeat ?? 0.01 : null,
+    vslide: !!g.hasVSlide, endmills: !!g.kit?.includes('endmills'), collet: !!g.kit?.includes('collet'), edge: !!g.kit?.includes('edgefinder'),
+    millOwned: !!g.hasMill, mill: { ...(g.mill?.cond ?? TYPICAL_MILL) },
   };
 }
 
 /* ---------------- upgrades: one thing you can go and do ---------------- */
 
-export type Where = 'restore' | 'market' | 'tooling' | 'project';
+export type Where = 'restore' | 'market' | 'tooling' | 'project' | 'mill';
 export interface Upgrade { id: string; label: string; where: Where; price?: number; /** done first, if it isn't */ after?: string; open: (g: GameState, v: ShopView) => boolean; apply: (v: ShopView) => void }
 
 const instrumentUpgrade = (id: string, price: number): Upgrade => ({
@@ -74,6 +83,15 @@ export const UPGRADES: Upgrade[] = [
   instrumentUpgrade('dial-ind', 35),
   { id: 'fourjaw', label: 'Buy the four-jaw chuck', where: 'market', price: 120, open: (_g, v) => !v.fourJaw, apply: (v) => { v.fourJaw = true; } },
   { id: 'carriage-stop', label: 'Make a carriage stop', where: 'tooling', open: (_g, v) => v.stopRepeat == null, apply: (v) => { v.stopRepeat = 0.006; } },
+  { id: 'vslide', label: 'Buy the vertical slide', where: 'market', price: 95, open: (_g, v) => !v.vslide, apply: (v) => { v.vslide = true; } },
+  { id: 'endmills', label: 'Buy a set of end mills', where: 'market', price: 35, open: (_g, v) => !v.endmills, apply: (v) => { v.endmills = true; } },
+  { id: 'collet', label: 'Buy a collet chuck for the lathe', where: 'market', price: 60, open: (_g, v) => !v.collet, apply: (v) => { v.collet = true; } },
+  { id: 'edgefinder', label: 'Buy an edge finder', where: 'market', price: 25, open: (_g, v) => !v.edge, apply: (v) => { v.edge = true; } },
+  { id: 'mill', label: 'Buy the vertical mill', where: 'market', price: 420, open: (_g, v) => !v.millOwned, apply: (v) => { v.millOwned = true; } },
+  { id: 'm1', label: 'M1: take up the mill’s table nuts', where: 'mill', open: (g) => !g.mill?.nutsDone, apply: (v) => { v.mill.bx = 0.04; v.mill.by = 0.03; } },
+  { id: 'm2', label: 'M2: adjust the mill’s gibs', where: 'mill', open: (g) => !g.mill?.gibDone, apply: (v) => { v.mill.stiff = 9000; } },
+  { id: 'm3', label: 'M3: tram the mill’s head', where: 'mill', open: (g) => !g.mill?.tramDone, apply: (v) => { v.mill.tram = 0.0001; } },
+  { id: 'm4', label: 'M4: square the mill’s vise', where: 'mill', open: (g) => !g.mill?.viseDone, apply: (v) => { v.mill.skew = 0.0001; } },
   {
     id: 'gear127', label: 'Make the 127-tooth conversion gear', where: 'project',
     open: (g, v) => !!g.flags.metricStory && v.metricTrain !== '127', apply: (v) => { v.metricTrain = '127'; },
@@ -176,6 +194,7 @@ export function featureHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: 
       if (!ind) return NONE;
       return hold([{ label: 'setting the throw on the indicator', mm: 2 * ind.mm + 0.01 }]);
     }
+    case 'keyway': case 'flat': case 'xhole': return millHold(v, job, f, sh);
     case 'thread': {
       const s = studOf(f);
       if (!v.threads) return NONE;
@@ -195,7 +214,73 @@ export function featureNeed(f: Feature): number | null {
     case 'od': case 'id': case 'length': case 'ecc': return f.plus + f.minus;
     case 'tir': return f.max;
     case 'thread': return f.lead ? f.lead.max : 1;
+    case 'keyway': case 'flat': return f.plus + f.minus;
+    case 'xhole': return 2 * f.pos;
   }
+}
+
+/* ---------------- milling ---------------- */
+
+/** The setups that could mill this part: the vertical slide (short parts) and the mill. */
+function millSetups(v: ShopView, len: number, size: number) {
+  const out: { name: string; c: MillCond }[] = [];
+  if (v.vslide && len <= 90 && size <= 32) {
+    out.push({ name: 'the vertical slide', c: { bx: v.backlash, by: 0.15, bz: 0.3, stiff: v.gibOk ? 1800 : 1300, runout: v.collet ? 0.004 : v.chuckTir / 2, tram: 0.0012, skew: 0.0008 } });
+  }
+  if (v.millOwned && len <= 220) out.push({ name: 'the mill', c: v.mill });
+  return out;
+}
+
+function millHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: Extract<Feature, { kind: 'keyway' | 'flat' | 'xhole' }>, sh: ReturnType<typeof partShape>): Hold {
+  const size = Math.max(...job.features.map((x) => (x.kind === 'od' ? x.nominal : 0)), 8);
+  const touchSide = v.edge ? 0.005 : 0.02, touchTop = 0.02;
+  let best: Hold = NONE;
+  for (const { name, c } of millSetups(v, sh.len, size)) {
+    let h: Hold;
+    if (f.kind === 'xhole') {
+      // centre drilled first; positioned off the end of the part
+      const m = measureTerm(v, 'length', f.s);
+      h = hold([
+        { label: 'touching off the end', mm: 2 * touchSide },
+        { label: `${name}’s long-travel slack`, mm: 0.2 * c.bx },
+        { label: 'the drill finding its mark', mm: 0.016 },
+      ], m);
+    } else {
+      if (!v.endmills) continue;
+      const runout = { label: name === 'the vertical slide' && !v.collet ? 'the end mill running out in the three-jaw' : 'the end mill’s run-out', mm: 2 * c.runout + 0.01 };
+      const spring = { label: `${name} springing under the cut`, mm: 30 / c.stiff };
+      if (f.kind === 'flat') {
+        const m = measureTerm(v, 'od', f.nominal);
+        h = hold([
+          { label: 'touching off the top', mm: touchTop },
+          { label: `${name}’s knee slack`, mm: 0.1 * c.bz },
+          { label: name === 'the mill' ? 'the mill’s head out of tram' : 'the slide not square to the spindle', mm: Math.abs(c.tram) * size },
+          { label: `${name} springing under the cut`, mm: 15 / c.stiff },
+        ], m);
+      } else {
+        // a keyway: width from the cutter, depth from the top, centre from the side touch — the worst of the three
+        const len = f.s1 - f.s0;
+        const width = hold([runout, spring, { label: name === 'the mill' ? 'the vise not square: the slot wanders wider' : 'the work not square to the slide', mm: Math.abs(c.skew) * len }]);
+        const depth = hold([
+          { label: 'touching off the top', mm: touchTop },
+          { label: `${name}’s depth slack`, mm: 0.1 * c.bz },
+          { label: `${name} springing under the cut`, mm: 15 / c.stiff },
+          { label: 'the cutter tilted (tram)', mm: Math.abs(c.tram) * f.nominal },
+        ], measureTerm(v, 'length', f.depth));
+        const centre = hold([
+          { label: v.edge ? 'finding the side (edge finder)' : 'finding the side with a paper', mm: 2 * touchSide },
+          { label: `${name}’s cross slack`, mm: 0.2 * c.by },
+          { label: name === 'the mill' ? 'the vise not square to the table' : 'the work not square to the slide', mm: Math.abs(c.skew) * len },
+        ]);
+        const rs = [width.mm / (f.plus + f.minus), depth.mm / (f.dPlus + f.dMinus), centre.mm / (2 * f.sym)];
+        const k = rs.indexOf(Math.max(...rs));
+        const worst = [width, depth, centre][k];
+        h = { mm: rs[k] * (f.plus + f.minus), top: worst.top, terms: worst.terms };
+      }
+    }
+    if (h.mm < best.mm) best = h;
+  }
+  return best;
 }
 
 export type Reach = 'ok' | 'stretch' | 'no';
@@ -204,16 +289,8 @@ const STRETCH = 1.5;
 const statusOf = (r: number): Reach => (r <= 1 + 1e-9 ? 'ok' : r <= STRETCH ? 'stretch' : 'no');
 
 export interface FeatureReach { label: string; need: number; can: number; ratio: number; status: Reach; top: string; kind: Feature['kind'] }
-export interface WayUp { /** one upgrade, or a few that only work together */ steps: Upgrade[]; /** the job's worst ratio with these done */ ratio: number; status: Reach }
+export interface WayUp { /** one upgrade, or a few that only work together */ steps: Upgrade[]; /** that feature's ratio with these done */ ratio: number; status: Reach; /** the feature it helps */ for: string }
 export interface JobReach { status: Reach; ratio: number; features: FeatureReach[]; ways: WayUp[]; /** with every upgrade there is: can it be done at all? */ ever: Reach }
-
-/** Lexicographic: fewer features the shop can't do at all, then the worst ratio among the rest. */
-function score(v: ShopView, job: Pick<Job, 'features' | 'qty'>): [number, number] {
-  const r = ratioFor(v, job);
-  const inf = r.features.filter((f) => !isFinite(f.ratio)).length;
-  return [inf, r.features.filter((f) => isFinite(f.ratio)).reduce((a, f) => Math.max(a, f.ratio), 0)];
-}
-const better = (a: [number, number], b: [number, number]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1] * 0.97);
 
 function ratioFor(v: ShopView, job: Pick<Job, 'features' | 'qty'>) {
   const out: FeatureReach[] = [];
@@ -226,34 +303,39 @@ function ratioFor(v: ShopView, job: Pick<Job, 'features' | 'qty'>) {
   return { features: out, ratio: out.reduce((a, x) => Math.max(a, x.ratio), 0) };
 }
 
-const cloneView = (v: ShopView): ShopView => ({ ...v, instruments: new Set(v.instruments) });
+const cloneView = (v: ShopView): ShopView => ({ ...v, instruments: new Set(v.instruments), mill: { ...v.mill } });
 
 export function jobReach(g: GameState, job: Pick<Job, 'features' | 'qty'>): JobReach {
   const v = shopView(g);
   const now = ratioFor(v, job);
   const open = UPGRADES.filter((u) => u.open(g, v));
+  // what would fix each feature that's short, worst first: the single upgrades that help it, or the
+  // smallest set (two or three) when nothing alone does
   const ways: WayUp[] = [];
-  if (now.ratio > 1) {
-    const s0 = score(v, job);
+  const short = now.features.map((f, i) => ({ f, i })).filter((x) => x.f.status !== 'ok').sort((a, b) => b.f.ratio - a.f.ratio);
+  for (const { f, i } of short) {
+    const one = (w: ShopView) => ratioFor(w, job).features[i].ratio;
+    const mine: WayUp[] = [];
     for (const u of open) {
       const w = cloneView(v); u.apply(w);
-      if (better(score(w, job), s0)) { const r = ratioFor(w, job).ratio; ways.push({ steps: [u], ratio: r, status: statusOf(r) }); }
+      const r = one(w);
+      if (r < f.ratio * 0.97) mine.push({ steps: [u], ratio: r, status: statusOf(r), for: f.label });
     }
-    ways.sort((a, b) => a.ratio - b.ratio || (a.steps[0].price ?? 0) - (b.steps[0].price ?? 0));
-    // nothing alone gets there: the smallest set that does (pairs, then threes), in reach before a stretch
-    if (!ways.length || ways[0].status === 'no') {
+    mine.sort((a, b) => a.ratio - b.ratio || (a.steps[0].price ?? 0) - (b.steps[0].price ?? 0));
+    if (!mine.length || mine[0].status === 'no') {
       let found: WayUp | null = null;
-      const sets = (n: number, from = 0): Upgrade[][] => (n === 0 ? [[]] : open.slice(from).flatMap((u, i) => sets(n - 1, from + i + 1).map((rest) => [u, ...rest])));
+      const sets = (n: number, from = 0): Upgrade[][] => (n === 0 ? [[]] : open.slice(from).flatMap((u, j) => sets(n - 1, from + j + 1).map((rest) => [u, ...rest])));
       for (let n = 2; n <= 3 && !found; n++) {
         for (const steps of sets(n)) {
           const w = cloneView(v); for (const u of steps) u.apply(w);
-          const r = ratioFor(w, job).ratio, st = statusOf(r);
+          const r = one(w), st = statusOf(r);
           if (st === 'no') continue;
-          if (!found || (st === 'ok' && found.status !== 'ok') || (st === found.status && r < found.ratio)) found = { steps, ratio: r, status: st };
+          if (!found || (st === 'ok' && found.status !== 'ok') || (st === found.status && r < found.ratio)) found = { steps, ratio: r, status: st, for: f.label };
         }
       }
-      if (found) ways.unshift(found);
+      if (found) mine.unshift(found);
     }
+    for (const w of mine.slice(0, 3)) if (!ways.some((x) => x.steps.map((u) => u.id).join() === w.steps.map((u) => u.id).join())) ways.push(w);
   }
   const all = cloneView(v); for (const u of open) u.apply(all);
   return { status: statusOf(now.ratio), ratio: now.ratio, features: now.features, ways, ever: statusOf(ratioFor(all, job).ratio) };

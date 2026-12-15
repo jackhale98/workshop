@@ -1,0 +1,42 @@
+import { test, expect, fresh, crank } from './helpers';
+import { fileURLToPath } from 'node:url';
+
+const fixture = fileURLToPath(new URL('./fixtures/mill-ready.json', import.meta.url));
+
+test('milling: the vertical slide on the lathe, a cutter, touch off and a cut; the mill’s restorations', async ({ page, errors }, info) => {
+  void errors;
+  await fresh(page);
+  await page.locator('nav button', { hasText: 'Paperwork' }).click();
+  await page.locator('input[type=file]').setInputFiles(fixture);
+  await expect(page.getByText('Save loaded.')).toBeVisible();
+  // the keyed shaft's drawing has its keyway, and the panel says what the shop can do about it
+  await page.locator('nav button', { hasText: 'Jobs' }).click();
+  await page.locator('.list-item', { hasText: 'Keyed shaft' }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('svg[aria-label^="Drawing"]')).toContainText('KEYWAY 5');
+  await expect(page.getByTestId('reach')).toContainText('Keyway');
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  await page.locator('nav button', { hasText: 'Mill' }).click();
+  await page.getByRole('tab', { name: 'On the lathe' }).click();
+  await page.getByRole('button', { name: /Bolt the vertical slide on/ }).click();
+  await page.getByLabel('Part to clamp').selectOption({ label: 'Shaft Ø20 × 60 · 60 long' });
+  await page.getByRole('button', { name: /Clamp it in the vise/ }).click();
+  await page.getByLabel('Cutter').selectOption({ label: 'End mill 5 mm' });
+  await expect(page.getByRole('img', { name: 'The work from above and end on' })).toBeVisible();
+  // wind the work along under the cutter, then try to touch the top
+  await crank(page, 'Along', 360, 500);
+  await crank(page, 'Along', 360, 500);
+  await crank(page, 'Along', 360, 500);
+  await page.getByRole('button', { name: 'Start spindle' }).click();
+  await page.getByRole('button', { name: 'Touch' }).nth(2).click();
+  await expect(page.locator('.toast').last()).toContainText(/Touched the top|isn’t over the work/);
+  await page.screenshot({ path: info.outputPath('vslide.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Stop spindle' }).click();
+
+  await page.getByRole('tab', { name: 'The mill' }).click();
+  await page.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByText('M3 · Tram the head')).toBeVisible();
+  await page.getByRole('button', { name: /Sweep the indicator/ }).click();
+  await expect(page.getByText(/Last reading: [+-]\d/).first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('mill-restore.png'), fullPage: true });
+});

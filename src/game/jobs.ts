@@ -9,6 +9,7 @@ export const THREAD_SPECS: Record<ThreadKey, StudSpec> = { 'axle-stud': AXLE_STU
 export const leadError = (tpi: number, nominalPitch: number, over: number) => over * Math.abs(25.4 / tpi / nominalPitch - 1);
 
 export const THREAD_NAMES = { 'axle-stud': '½-20 UNF', m10: 'M10 × 1.5', 'm12-screw': 'M12 × 1.75' } as const;
+import { flatOf, holeOf, keywayOf } from '../sim/mill';
 import { flipWp, idxFromEnd, poseOf, solidAt, zoneStats, type Workpiece } from '../sim/workpiece';
 import { buildSolid, contoursAt } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
@@ -39,6 +40,12 @@ export type Feature =
   /** runout: the outside over [s0, s1] turned on the datum zone [r0, r1] (in V-blocks), total indicated */
   | { kind: 'tir'; label: string; s0: number; s1: number; r0: number; r1: number; max: number }
   /** an outside thread from the end, tried in the customer's nut */
+  /** milled: a keyway along [s0, s1] (an end mill's slot): width ±, depth below the crown ±, and how far off centre */
+  | { kind: 'keyway'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number; depth: number; dPlus: number; dMinus: number; sym: number }
+  /** milled: a flat over [s0, s1], toleranced by the size across it */
+  | { kind: 'flat'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number }
+  /** drilled across, through, at s from the end: its diameter (a drill's), and ± on where it is */
+  | { kind: 'xhole'; label: string; s: number; dia: number; pos: number }
   | { kind: 'thread'; label: string; spec: ThreadKey | 'custom'; /** a generated job's thread and nut, and its name */ stud?: StudSpec; name?: string; /** lead: how far N pitches may be off over this length, mm */ lead?: { over: number; max: number } };
 
 export type ThreadKey = 'axle-stud' | 'm10' | 'm12-screw';
@@ -150,6 +157,12 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       }
       continue;
     }
+    if (f.kind === 'keyway' || f.kind === 'flat' || f.kind === 'xhole') {
+      const res = millCheck(part, f);
+      for (const c of res.checks) checks.push(c);
+      worst = Math.max(worst, res.worst);
+      continue;
+    }
     if (f.kind === 'tir') {
       const t = tirOf(part, f.s0, f.s1, f.r0, f.r1);
       const ok = t <= f.max + 1e-9;
@@ -180,6 +193,58 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
     }
   }
   return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst, length: part.zEnd, pulledBy: part.pulledBy };
+}
+
+/** The part's radius over [s0, s1] (the crown a keyway is cut from), from what was turned. */
+function radiusOver(part: Workpiece, s0: number, s1: number) {
+  const z = zoneStats(part, Math.max(0.5, s0), Math.max(Math.max(0.5, s0) + 0.5, s1), 'od');
+  return (z?.max ?? part.stockDia) / 2;
+}
+
+/** A milled feature checked from what the cutter left (sim/mill). */
+function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat' | 'xhole' }>): { checks: FeatureCheck[]; worst: number } {
+  const rec = part.milled;
+  const none = (what: string) => ({ checks: [{ label: f.label, spec: what, actual: 'not there', ok: false }], worst: 99 });
+  const band = (v: number, nom: number, plus: number, minus: number) => {
+    // a one-sided tolerance (+0.1/−0): a miss on the zero side is measured against the band, not against nothing
+    const dev = v - nom; return { ok: dev <= plus + 1e-9 && -dev <= minus + 1e-9, r: Math.abs(dev) / Math.max(dev >= 0 ? plus : minus, (plus + minus) / 2, 1e-6) };
+  };
+  if (f.kind === 'keyway') {
+    const spec = `${fmt(f.nominal, 2)} +${f.plus}/−${f.minus} wide`;
+    const R = radiusOver(part, f.s0, f.s1);
+    const k = rec ? keywayOf(rec, R, f.s0, f.s1) : null;
+    if (!k) return none(spec);
+    const w = band(k.width, f.nominal, f.plus, f.minus), d = band(k.depth, f.depth, f.dPlus, f.dMinus);
+    const sOk = Math.abs(k.off) <= f.sym + 1e-9;
+    const lenOk = k.from <= f.s0 + 0.6 && k.from >= f.s0 - 0.6 && k.to >= f.s1 - 0.6 && k.to <= f.s1 + 0.6;
+    return {
+      checks: [
+        { label: `${f.label} width`, spec, actual: fmt(k.width), ok: w.ok },
+        { label: `${f.label} depth`, spec: `${fmt(f.depth, 2)} +${f.dPlus}/−${f.dMinus}`, actual: fmt(k.depth), ok: d.ok },
+        { label: `${f.label} on centre`, spec: `within ${f.sym}`, actual: `${fmt(Math.abs(k.off))} off`, ok: sOk },
+        { label: `${f.label} runs`, spec: `${fmt(f.s0, 1)} to ${fmt(f.s1, 1)} ±0.5`, actual: `${fmt(k.from, 1)} to ${fmt(k.to, 1)}`, ok: lenOk },
+      ],
+      worst: Math.max(w.r, d.r, Math.abs(k.off) / Math.max(f.sym, 1e-6), lenOk ? 0 : 2),
+    };
+  }
+  if (f.kind === 'flat') {
+    const spec = `${fmt(f.nominal, 2)} +${f.plus}/−${f.minus} across`;
+    const R = radiusOver(part, f.s0, f.s1);
+    const fl = rec ? flatOf(rec, R, f.s0, f.s1) : null;
+    if (!fl || fl.across > 2 * R - 0.01) return none(spec);
+    const b = band(fl.across, f.nominal, f.plus, f.minus);
+    return { checks: [{ label: f.label, spec, actual: `${fmt(fl.across)} across`, ok: b.ok }], worst: b.r };
+  }
+  const R = radiusOver(part, f.s - 2, f.s + 2);
+  const spec = `Ø${f.dia} through, ${fmt(f.s, 1)} ±${f.pos} from the end`;
+  const h = rec ? holeOf(rec, R, f.s) : null;
+  if (!h) return none(spec);
+  const posOk = Math.abs(h.at - f.s) <= f.pos + 1e-9, dOk = h.dia >= f.dia - 0.01 && h.dia <= f.dia + 0.15;
+  const ok = posOk && dOk && h.through;
+  return {
+    checks: [{ label: f.label, spec, actual: `Ø${fmt(h.dia, 2)} ${h.through ? 'through' : 'not through'}, at ${fmt(h.at, 2)}${Math.abs(h.off) > 0.1 ? `, ${fmt(Math.abs(h.off), 2)} off the axis` : ''}`, ok }],
+    worst: ok ? Math.abs(h.at - f.s) / Math.max(f.pos, 1e-6) : 2,
+  };
 }
 
 /**

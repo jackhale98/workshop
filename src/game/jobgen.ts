@@ -16,7 +16,7 @@ import { customerOf, knownCustomers } from './variant';
 import type { GameState } from './state';
 
 type Tier = 'easy' | 'past' | 'far';
-type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block';
+type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis';
 
 /** Bar the market sells, by material: diameter × length (mirrors the stock catalogue). */
 const BARS: Record<string, [number, number][]> = {
@@ -30,13 +30,13 @@ const BARS: Record<string, [number, number][]> = {
 
 /** Who wants what, and how tight they ever ask a key diameter (total band, mm). */
 const WANTS: Record<CustomerId, { arch: Arch[]; band: [number, number]; pay: number; /** what they want it made of, for pins, bushes, spacers and studs */ mats?: string[] }> = {
-  neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing'], band: [0.08, 0.4], pay: 0.85 },
-  bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle'], band: [0.03, 0.2], pay: 1 },
-  restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric'], band: [0.016, 0.08], pay: 1.15 },
-  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud'], band: [0.03, 0.2], pay: 1 },
-  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
-  clockmaker: { arch: ['bushing', 'pin', 'spacers'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
-  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block'], band: [0.02, 0.1], pay: 0.95 },
+  neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing', 'flatted', 'clevis'], band: [0.08, 0.4], pay: 0.85 },
+  bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle', 'flatted', 'clevis'], band: [0.03, 0.2], pay: 1 },
+  restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric', 'keyed'], band: [0.016, 0.08], pay: 1.15 },
+  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted'], band: [0.03, 0.2], pay: 1 },
+  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers', 'clevis', 'keyed'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
+  clockmaker: { arch: ['bushing', 'pin', 'spacers', 'flatted'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
+  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis'], band: [0.02, 0.1], pay: 0.95 },
 };
 
 interface Thread { name: string; major: number; tpi?: number; pitch?: number; who: CustomerId[] }
@@ -218,6 +218,59 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
         brief: `An eccentric for ${pick(rng, ['the points cam on a magneto', 'a sidecar’s brake linkage', 'an old stationary engine’s oil pump'])}: ${L} long, a Ø10 bore on the shaft’s axis and a Ø${fmtD(boss)} boss ${bl} long, thrown ${throwMm} mm off the bore. The rest stays at bar size.`,
       };
     }
+    case 'keyed': {
+      // a shaft with a keyway cut by an end mill its own width (closed at both ends)
+      const mat = customer === 'boatyard' ? 'ss-304' : 'steel-1018';
+      const bar = barFor(rng, mat, 16) ?? [25.4, 150];
+      const D = r05(uniform(rng, 12, Math.min(24, bar[0] - 1.5)));
+      const w = [3, 4, 5, 6, 8].reduce((a, b) => (Math.abs(b - D / 4) < Math.abs(a - D / 4) ? b : a));
+      const long = next(rng) < 0.3;
+      const L = Math.round(uniform(rng, long ? 100 : 40, long ? Math.min(150, bar[1] - 30) : 85) / 5) * 5;
+      const s0 = Math.round(uniform(rng, 3, 8)), s1 = Math.min(L - 5, s0 + Math.round(uniform(rng, 15, 35)));
+      const depth = Math.round(w * 0.55 * 10) / 10;
+      const fk: Feature = { kind: 'keyway', label: 'Keyway', s0, s1, nominal: w, plus: 0.05, minus: 0, depth, dPlus: 0.1, dMinus: 0, sym: 0.05 };
+      return {
+        arch, customer, materialId: mat, qty: 1, units: 'metric',
+        features: [{ kind: 'od', label: 'Shaft Ø', s0: 1.5, s1: L - 1.5, nominal: D, plus: 0, minus: 0.05 }, fk, { kind: 'length', label: 'Length', nominal: L, plus: 0.3, minus: 0.3 }],
+        key: [{ f: fk, style: 'hole' }], refHours: 2 + L / 100, extra: 0.25,
+        title: `Keyed shaft Ø${fmtD(D)}, ${w} mm key`,
+        brief: `A shaft for ${pick(rng, ['a pulley', 'the bench grinder’s new arbor', 'a gearbox output', 'a hand winch'])}: Ø${fmtD(D)}, ${L} long, with a ${w} mm keyway ${depth} deep from ${s0} to ${s1} from the end. The key’s with the drawing — it should push in, not drop in.`,
+      };
+    }
+    case 'flatted': {
+      // a D-flat at the end for a set screw to bite on
+      const mat = matFor(rng, customer, ['steel-1018', 'steel-12l14', 'al-6061']);
+      const bar = barFor(rng, mat, 10); if (!bar) return null;
+      const D = r05(uniform(rng, 8, Math.min(20, bar[0] - 1.5)));
+      const L = Math.round(uniform(rng, 20, Math.min(70, bar[1] - 40)));
+      const s1 = Math.min(L - 3, Math.round(uniform(rng, 8, 22)));
+      const across = Math.round((D - Math.max(0.6, D * 0.12)) * 10) / 10;
+      const ff: Feature = { kind: 'flat', label: 'Flat', s0: 0, s1, nominal: across, plus: 0.05, minus: 0.05 };
+      return {
+        arch, customer, materialId: mat, qty: customer === 'bikeshop' ? pick(rng, [1, 2]) : 1, units: 'metric',
+        features: [{ kind: 'od', label: 'Pin Ø', s0: s1 + 1, s1: L - 1.5, nominal: D, plus: 0, minus: 0.05 }, ff, { kind: 'length', label: 'Length', nominal: L, plus: 0.3, minus: 0.3 }],
+        key: [{ f: ff, style: 'sym' }], refHours: 1.3 + L / 120, extra: 0.15,
+        title: `D-flat pin Ø${fmtD(D)}`,
+        brief: `A pin for ${pick(rng, ['a knob with a grub screw', 'the bandsaw’s tension wheel', 'a pulley on a set screw', 'the gate latch’s handle'])}: Ø${fmtD(D)}, ${L} long, with a flat ${s1} long at one end, ${fmtD(across)} across, for the screw to bite on.`,
+      };
+    }
+    case 'clevis': {
+      // a pin with a cross-hole for a split pin
+      const mat = matFor(rng, customer, ['steel-1018', 'steel-12l14']);
+      const bar = barFor(rng, mat, 12); if (!bar) return null;
+      const D = r05(uniform(rng, 8, Math.min(16, bar[0] - 1.5)));
+      const L = Math.round(uniform(rng, 25, Math.min(80, bar[1] - 40)));
+      const hd = D < 10 ? 3 : D < 13 ? 4 : 5;
+      const s = Math.round(uniform(rng, 4, 7) * 2) / 2;
+      const fx: Feature = { kind: 'xhole', label: 'Split-pin hole', s, dia: hd, pos: 0.15 };
+      return {
+        arch, customer, materialId: mat, qty: pick(rng, [1, 2]), units: 'metric',
+        features: [{ kind: 'od', label: 'Pin Ø', s0: 1.5, s1: L - 1.5, nominal: D, plus: 0, minus: 0.08 }, fx, { kind: 'length', label: 'Length', nominal: L, plus: 0.3, minus: 0.3 }],
+        key: [{ f: fx, style: 'sym' }], refHours: 1.2 + L / 120, extra: 0.1,
+        title: `Clevis pin Ø${fmtD(D)} × ${L}`,
+        brief: `A clevis pin for ${pick(rng, ['the trailer’s drawbar', 'a tractor top link', 'the boat-trailer winch post', 'a gate hinge'])}: Ø${fmtD(D)}, ${L} long, with a Ø${hd} hole across ${s} from one end for the split pin. If the hole’s too far in, the split pin won’t go past the clevis.`,
+      };
+    }
     case 'block': {
       const sp = r05(uniform(rng, 10, 18));
       const sl = Math.round(uniform(rng, 8, 14));
@@ -238,6 +291,8 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
 function setBand(f: Feature, band: number, style: 'sym' | 'shaft' | 'hole') {
   if (f.kind === 'tir') { f.max = nice(band); return; }
   if (f.kind === 'thread') { if (f.lead) f.lead.max = nice(band); return; }
+  if (f.kind === 'xhole') { f.pos = nice(band / 2); return; }
+  if (f.kind === 'keyway') { f.plus = nice(band); f.minus = 0; f.sym = nice(Math.max(0.02, band)); return; }
   if (f.kind !== 'od' && f.kind !== 'id' && f.kind !== 'length' && f.kind !== 'ecc') return;
   if (f.kind === 'ecc' && f.ref === 'body') { f.plus = nice(band); f.minus = 0; return; }
   if (style === 'sym') { const h = nice(band / 2); f.plus = h; f.minus = h; }
@@ -254,7 +309,7 @@ function pitch(rng: RngState, g: GameState, d: Draft, tier: Tier) {
     const base = isFinite(now) ? now : best * uniform(rng, 1.3, 2.2);
     const want = tier === 'easy' ? base * uniform(rng, 1.15, 2.2) : tier === 'past' ? base * uniform(rng, 0.7, 0.95) : base * uniform(rng, 0.4, 0.7);
     // the customer's own sense of tight (lengths and run-out have their own scale)
-    const scale = f.kind === 'length' ? 2 : f.kind === 'tir' ? 0.5 : f.kind === 'ecc' ? 1.2 : f.kind === 'thread' ? 0.3 : 1;
+    const scale = f.kind === 'length' ? 2 : f.kind === 'tir' ? 0.5 : f.kind === 'ecc' ? 1.2 : f.kind === 'thread' ? 0.3 : f.kind === 'xhole' ? 2 : f.kind === 'keyway' ? 0.8 : 1;
     setBand(f, Math.max(best * 1.1, Math.min(hi * scale, Math.max(lo * scale, want))), style);
   }
   for (const [a, b] of d.same ?? []) if ('plus' in a && 'plus' in b) { a.plus = b.plus; a.minus = b.minus; }
@@ -266,7 +321,7 @@ function payFor(g: GameState, d: Draft, r: JobReach) {
   // how hard the tightest key is, against a 0.1 band
   let diff = 1;
   for (const { f } of d.key) {
-    const band = f.kind === 'tir' ? f.max * 2 : f.kind === 'thread' ? (f.lead?.max ?? 0.1) * 3 : f.kind === 'length' ? (f.plus + f.minus) / 2 : 'plus' in f ? f.plus + f.minus : 0.1;
+    const band = f.kind === 'tir' ? f.max * 2 : f.kind === 'thread' ? (f.lead?.max ?? 0.1) * 3 : f.kind === 'xhole' ? f.pos : f.kind === 'length' ? (f.plus + f.minus) / 2 : 'plus' in f ? f.plus + f.minus : 0.1;
     diff = Math.max(diff, Math.min(2.6, (0.1 / Math.max(band, 0.005)) ** 0.4));
   }
   const reachBonus = r.status === 'ok' ? 1 : r.status === 'stretch' ? 1.15 : 1.3;

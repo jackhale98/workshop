@@ -18,6 +18,7 @@ import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, type CustomerId, type Job, type PartReport } from './jobs';
 import { generateJob } from './jobgen';
 import { customerOf, GUEST_INTROS, rollClients, rollVariant, type ClientProfile, type GuestPlan } from './variant';
+import { arriveMill, type MillMachine, type MillSetup } from './mill';
 import { jobReach } from './reach';
 import {
   carryOnPlate, checkBlank, checkRing, depthNow, drillHole as drillPlateAt, finishGear, gearSize, meshTest, newGearProject, ROUTES, roughCutter,
@@ -60,6 +61,11 @@ export interface GameState {
   hasFourJaw?: boolean;
   /** a vertical milling slide for the cross-slide (gear cutting) */
   hasVSlide?: boolean;
+  /** milling: cutters and gadgets (end mills, collet chuck, edge finder); the mill, as bought and restored; what's set up */
+  kit?: string[];
+  hasMill?: boolean;
+  mill?: MillMachine;
+  mills?: { vslide?: MillSetup; mill?: MillSetup };
   /** the finale: making a metric conversion gear */
   gear?: GearProject;
   hasOil: boolean;
@@ -246,6 +252,10 @@ export const SHOP_ITEMS = [
   { id: 'carbide-rh', label: TOOLS['carbide-rh'].name, price: 12, kind: 'tool' as const },
   { id: 'tap', label: '1/2-10 Acme LH tap (for the cross-slide nut)', price: 40, kind: 'tap' as const },
   { id: 'vslide', label: 'Vertical milling slide, with a ⅝ in arbor (bolts to the cross-slide)', price: 95, kind: 'vslide' as const },
+  { id: 'endmills', label: 'HSS end mills, 3–12 mm (a set of seven)', price: 35, kind: 'kit' as const },
+  { id: 'collet', label: 'ER25 collet chuck for the Southfield (end mills run true)', price: 60, kind: 'kit' as const },
+  { id: 'edgefinder', label: 'Edge finder (finds a side to 0.005 mm)', price: 25, kind: 'kit' as const },
+  { id: 'mill', label: 'Linley No. 2 vertical mill — used, out of a school workshop (vise and collets with it)', price: 420, kind: 'mill' as const },
 ];
 
 /* ---------------- the job board ---------------- */
@@ -311,7 +321,7 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
     g.parts = g.parts.filter((p) => !itemIds.includes(p.id));
     g.capability.latheParts += itemIds.length;
     if (res.reports.every((r) => r.ok)) {
-      const tightest = Math.min(...j.features.map((f) => (f.kind === 'length' || f.kind === 'thread' ? Infinity : f.kind === 'tir' ? f.max : Math.max(f.plus, f.minus))));
+      const tightest = Math.min(...j.features.map((f) => (f.kind === 'length' || f.kind === 'thread' ? Infinity : f.kind === 'tir' ? f.max : f.kind === 'xhole' ? f.pos : Math.max(f.plus, f.minus))));
       g.capability.bestTol = Math.min(g.capability.bestTol, tightest);
     }
   }
@@ -353,6 +363,8 @@ export function buyItem(g: GameState, id: string): string | null {
   if (it.kind === 'tool') { if (g.tools.includes(id)) return 'Already owned.'; g.tools.push(id); if (g.lathe.sim) g.lathe.sim.wear[id] = 0; }
   if (it.kind === 'tap') { if (g.hasTap) return 'Already owned.'; g.hasTap = true; }
   if (it.kind === 'vslide') { if (g.hasVSlide) return 'Already owned.'; g.hasVSlide = true; }
+  if (it.kind === 'kit') { if (g.kit?.includes(id)) return 'Already owned.'; g.kit = [...(g.kit ?? []), id]; }
+  if (it.kind === 'mill') { if (g.hasMill) return 'Already owned.'; arriveMill(g); }
   if (it.kind === 'fourjaw') {
     if (g.hasFourJaw) return 'Already owned.';
     g.hasFourJaw = true;
@@ -583,6 +595,7 @@ export function checkBacklash(g: GameState): string {
 }
 
 export function chuckStock(g: GameState, stockId: string, stickout: number): string | null {
+  if (g.mills?.vslide) return 'The vertical slide is on the cross-slide: take it off first (Mill → On the lathe).';
   const sim = g.lathe.sim; if (!sim) return 'No lathe.';
   const s = g.stock.find((x) => x.id === stockId); if (!s) return 'No such stock.';
   if (s.shape === 'flat') return 'Flat bar doesn’t go in a lathe chuck.';
@@ -605,6 +618,7 @@ export function chuckStock(g: GameState, stockId: string, stickout: number): str
  * this chucking's runout. It returns to the parts tray when unchucked.
  */
 export function chuckPart(g: GameState, partId: string, flip: boolean, grip: number): string | null {
+  if (g.mills?.vslide) return 'The vertical slide is on the cross-slide: take it off first (Mill → On the lathe).';
   const sim = g.lathe.sim; if (!sim) return 'No lathe.';
   if (sim.wp) return 'Unchuck the current piece first.';
   const p = g.parts.find((x) => x.id === partId); if (!p) return 'No such part.';

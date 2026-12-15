@@ -30,7 +30,7 @@ describe('the run variant', () => {
       expect(v.cond.tailOff!).toBeGreaterThan(0.06);      // R4: still off centre
       expect(v.cond.bearing!).toBeGreaterThan(0.03);      // R5: still lifts more than a hundredth
       expect(v.cond.gib!).toBeLessThan(0.78);             // R2 still an improvement
-      for (const [id, p] of Object.entries(v.prices)) { expect(p, id).toBeGreaterThan(0); expect(p, id).toBeLessThan(160); }
+      for (const [id, p] of Object.entries(v.prices)) { expect(p, id).toBeGreaterThan(0); expect(p, id).toBeLessThan(id === 'mill' ? 560 : 160); }
       expect(v.notes.length).toBe(2);
     }
     expect(worst.size).toBe(7);
