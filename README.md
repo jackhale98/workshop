@@ -18,6 +18,7 @@ npm run typecheck
 npm run check:boundaries
 npm run build          # dist/
 npm run build:single   # dist-single/index.html — one self-contained file
+npm run e2e            # browser playthroughs on the build (phone + desktop); PW_CHROME=… to use your own Chrome
 ```
 
 ## What you can play

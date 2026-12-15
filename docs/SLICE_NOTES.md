@@ -34,6 +34,12 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0g. Browser playthroughs gate every deploy (M2-22)
+- `npm run e2e` (Playwright, `e2e/`) plays the production build in a Pixel 7–sized and a desktop Chromium: the guided first job from the shop to the end of the first pass by dragging the wheels, then stops the spindle mid-cut and backs off both ways; a touch drag on a wheel that slides off it must not scroll; the arrow keys; the batch inspection report from a fixture save; manifest + offline reload. Any uncaught page error fails a test.
+- CI runs it after the build and before deploy; on failure the report, traces and screenshots are uploaded as an artifact. Locally, `PW_CHROME=/path/to/chrome npm run e2e` uses an installed Chrome.
+- Checked that the playthrough fails on the old stuck-tool bug (spindle stopped, tool in the cut).
+- Found while writing it: hosts that send `Vary: Origin` made the offline cache miss module scripts (blank page offline). The worker now matches with `ignoreVary`.
+
 ## 0f. Batch inspection report and install to home screen (2026-12-14)
 - Delivering a batch shows the set: every part's length against the tolerance band, filled dots for lengths pulled to the bar stop, the spread and the stacked length. All within 0.05 mm of each other is a matched set (+2 relationship when in spec). Per-part tables fold away.
 - Keys follow the screen: ↓ winds the cross-slide in (the tool comes down onto the work in the profile view), ↑ winds it out. The machine's keys work the same whichever wheel has focus; only the measuring dial takes the arrows for itself.
@@ -86,7 +92,7 @@ A playable vertical slice through M0–M3: the architecture from TECHNICAL_ARCHI
 
 ## 2. Not built yet (next, in plan order)
 
-free play (M2-20), Playwright CI suite (M2-22 — a scripted playthrough exists in this session's tooling but not in the repo), single-point threading (M3-06, Q-6), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), **four-jaw dial-in + manifold CSG** (M3-11…M3-13), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
+free play (M2-20), single-point threading (M3-06, Q-6), tailstock and spindle restorations (M3-08, M3-10), between-centres (M3-09), **four-jaw dial-in + manifold CSG** (M3-11…M3-13), feature editor / capture (M3-14, M3-16), DFM rules (M3-17), auctions (M3-23), full binder (~60 entries), tablet layout, worker thread for the sim, art spike outcome, CI pipeline.
 
 ## 3. Engineering content (status)
 
