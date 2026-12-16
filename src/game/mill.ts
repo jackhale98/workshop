@@ -7,10 +7,12 @@
  * carrying what the cutter left (wp.milled) for the customer to inspect.
  */
 import { makeRng, normal, split, uniform } from '../core/rng';
-import { DRILLS } from '../content/equipment';
-import { clampWork, flipRecord, initMill, millTouch, millTurn, millZero, setTool, MILL_DEFS, type Axis, type MillCond, type MillEvent, type MillKind, type MillRecord, type MillState, type MillTool, type MillWork } from '../sim/mill';
+import { DRILLS, INSTRUMENTS } from '../content/equipment';
+import { instrumentBias, measure, type Reading } from '../sim/measure';
+import { CUSTOMERS, type Feature } from './jobs';
+import { clampWork, cutterClear, flipRecord, holeOf, initMill, radiusAt, millTouch, millTruth, millTurn, millZero, setTool, MILL_DEFS, type MillMeasure, type Axis, type MillCond, type MillEvent, type MillKind, type MillRecord, type MillState, type MillTool, type MillWork } from '../sim/mill';
 import { zoneStats, type Workpiece } from '../sim/workpiece';
-import { log, note, spend, type GameState, type PartItem } from './state';
+import { log, note, rngFor, spend, type GameState, type PartItem } from './state';
 
 export interface MillSetup { st: MillState; item: PartItem | null; flip: boolean }
 /** The mill's own state in the career: as bought, and what's been done to it. */
@@ -258,3 +260,81 @@ export const MILL_COMPONENTS = [
   { id: 'tram', code: 'M3', name: 'Head tram', done: (g: GameState) => !!g.mill?.tramDone, effect: (g: GameState) => `${(100 * Math.abs(g.mill!.cond.tram)).toFixed(2)} mm over 100` },
   { id: 'vise', code: 'M4', name: 'Vise square to the travel', done: (g: GameState) => !!g.mill?.viseDone, effect: (g: GameState) => `${(100 * Math.abs(g.mill!.cond.skew)).toFixed(2)} mm over 100` },
 ];
+
+/* ---------------- measuring in the vise ---------------- */
+
+/** Which kind of reading each milled measurement is, for the instrument model. */
+export const MEASURE_KIND: Record<MillMeasure, 'od' | 'id' | 'length' | 'runout'> = {
+  'slot-width': 'id', 'under-slot': 'od', 'wall-near': 'od', 'wall-far': 'od', 'across-flat': 'od', 'hole-pin': 'length', 'floor-sweep': 'runout',
+};
+export const MEASURE_LABEL: Record<MillMeasure, string> = {
+  'slot-width': 'Slot width (inside jaws)',
+  'under-slot': 'Under the slot: floor to the far side',
+  'wall-near': 'Near slot wall to the side of the shaft',
+  'wall-far': 'Far slot wall to the side of the shaft',
+  'across-flat': 'Across the flat',
+  'hole-pin': 'End of the part to a pin in the hole',
+  'floor-sweep': 'Indicator along the slot floor',
+};
+
+export interface MillReading { what: MillMeasure; at: string; reading: Reading }
+
+/**
+ * Put an instrument on the work in the vise. The size it finds comes from the cut (sim/mill), and the
+ * reading from the instrument — its resolution, scatter and this shop's offset on it — like the lathe's.
+ */
+export function millMeasure(g: GameState, kind: MillKind, instrumentId: string, what: MillMeasure, u: number, u2?: number): MillReading | string {
+  const s = setupOf(g, kind);
+  if (!s?.item || !s.st.work) return 'Nothing in the vise.';
+  if (s.st.spindle) return 'Stop the spindle first.';
+  if (!cutterClear(s.st)) return 'Wind the cutter up out of the way first.';
+  if (!g.instruments.includes(instrumentId)) return 'You don’t have that instrument.';
+  const inst = INSTRUMENTS[instrumentId];
+  const k = MEASURE_KIND[what];
+  if (!inst.measures.includes(k)) return `The ${inst.name.replace(/ \(.*\)$/, '').toLowerCase()} can’t take that reading.`;
+  // a gauge pin in a hole: the biggest drill shank that goes in
+  let pin = 0;
+  if (what === 'hole-pin') {
+    const h = holeOf(s.st.rec, radiusAt(s.st.work, u), u);
+    const fits = h ? DRILLS.filter((d) => !d.centre && d.dia <= h.dia - 0.005).map((d) => d.dia) : [];
+    pin = fits.length ? Math.max(...fits) : 0;
+  }
+  if (what === 'hole-pin' && !pin) return 'No hole there big enough for a drill shank.';
+  const truth = millTruth(s.st, what, u, u2, pin);
+  if (typeof truth === 'string') return truth;
+  const r = rngFor(g, `millmeasure:${instrumentId}`);
+  // an indicator sweep reads the difference; the rest read a size
+  const reading = measure(s.item.wp, inst, k === 'runout' ? { kind: 'runout', s: u } : k === 'length' ? { kind: 'length' } : { kind: k, s: u }, instrumentBias(g.seed, inst), r, k === 'runout' ? Math.abs(truth) : truth);
+  if (k === 'runout' && reading.ok) {
+    const signed = truth >= 0 ? reading.mm : -reading.mm;
+    reading.text = `${signed >= 0 ? '+' : '−'}${Math.abs(signed).toFixed(3)}`;
+    reading.note = `The floor ${signed >= 0 ? 'rises' : 'falls'} that much from ${u.toFixed(1)} to ${(u2 ?? u).toFixed(1)}.`;
+  }
+  if (what === 'hole-pin' && reading.ok) reading.note = `A ${pin} mm drill shank in the hole: add half of it (${(pin / 2).toFixed(2)}) for the hole’s centre.`;
+  g.readings.unshift(reading);
+  if (g.readings.length > 30) g.readings.length = 30;
+  spend(g, reading.timeMin);
+  const at = what === 'floor-sweep' ? `${u.toFixed(1)} → ${(u2 ?? u).toFixed(1)}` : what === 'hole-pin' ? '' : `at ${u.toFixed(1)}`;
+  return { what, at, reading };
+}
+
+/** Try the customer's key in the slot: does it push in, slide, rock, or not go at all? */
+export function tryKey(g: GameState, kind: MillKind): string {
+  const s = setupOf(g, kind);
+  if (!s?.item || !s.st.work) return 'Nothing in the vise.';
+  if (!cutterClear(s.st) || s.st.spindle) return 'Stop the spindle and wind the cutter clear first.';
+  const job = g.jobs.find((j) => j.status === 'active' && j.features.some((f) => f.kind === 'keyway'));
+  const f = job?.features.find((x) => x.kind === 'keyway') as Extract<Feature, { kind: 'keyway' }> | undefined;
+  if (!job || !f) return 'No customer’s key on the bench — none of the jobs on hand has a keyway.';
+  const L = s.st.work.len;
+  const u = s.flip ? L - (f.s0 + f.s1) / 2 : (f.s0 + f.s1) / 2;
+  const w = millTruth(s.st, 'slot-width', u);
+  spend(g, 1);
+  if (typeof w === 'string') return `${CUSTOMERS[job.customer].who}’s ${f.nominal} mm key: ${w.toLowerCase()}`;
+  const gap = w - f.nominal;
+  const verdict = gap < -0.004 ? 'won’t go in — the slot’s tight'
+    : gap < 0.015 ? 'pushes in with a thumb: a good fit'
+      : gap < f.plus + 0.002 ? 'slides in, a little free'
+        : 'rocks in the slot — it’s wide';
+  return `${CUSTOMERS[job.customer].who}’s ${f.nominal} mm key ${verdict}.`;
+}

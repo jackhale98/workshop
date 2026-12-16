@@ -1,17 +1,11 @@
-import { useRef, useState } from 'react';
 import { promptInstall, useInstall } from '../app/install';
-import { startThreadGuide } from '../game/tutorial';
-import { act, envelopeOf, exportSave, importSave, newCareer, setUI, toast, useGame } from '../app/store';
+import { setUI, toast, useGame } from '../app/store';
 import { CUSTOMERS } from '../game/jobs';
-import * as G from '../game/state';
 import { TOOLING, type ToolingId, type ToolingState } from '../game/tooling';
 import { LATHE_COMPONENTS } from '../game/machine';
 
 export function Ledger() {
   const g = useGame();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [armed, setArmed] = useState(false);
-  const [seed, setSeed] = useState('');
   const delivered = g.jobs.filter((j) => j.result);
   const RATE = 20;
   const made = (Object.entries(g.tooling) as [ToolingId, ToolingState][]).filter(([, t]) => t.made);
@@ -77,45 +71,7 @@ export function Ledger() {
 
       <InstallPanel />
 
-      <div className="panel">
-        <header><h2>Saves</h2></header>
-        <div className="body row">
-          <button className="btn" onClick={async () => {
-            const blob = await exportSave();
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = `workshop-day${g.day}.workshop`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-          }}>Export save (.workshop)</button>
-          <button className="btn" onClick={() => fileRef.current?.click()}>Import save…</button>
-          {(g.flags.tutStep === 'off' || g.flags.tutStep === 'done') && <button className="btn" onClick={() => act((d) => { d.flags.tutStep = 0; })}>Turn the first-job guide back on</button>}
-          {(g.flags.thStep === 'off' || g.flags.thStep === 'done') && <button className="btn" onClick={() => act((d) => startThreadGuide(d))}>Restart the first-thread guide</button>}
-          <input ref={fileRef} type="file" accept=".workshop,.json,application/json,application/gzip" hidden onChange={async (e) => {
-            const f = e.target.files?.[0]; if (!f) return;
-            try { await importSave(f); toast('Save loaded.', 'good'); } catch (err) { toast(`Couldn’t load: ${(err as Error).message}`, 'bad'); }
-          }} />
-          <button className="btn" onClick={async () => {
-            try { await navigator.clipboard.writeText(JSON.stringify(envelopeOf())); toast('Save copied as text — paste it into a .json file to keep it.', 'good'); }
-            catch { toast('Clipboard not available here — use Export instead.', 'warn'); }
-          }}>Copy save as text</button>
-        </div>
-      </div>
-      <div className="panel">
-        <header><h2>Career</h2><span className="grow" /><span className="mono small">seed {g.seed}</span></header>
-        <div className="body stack">
-          <p className="small muted" style={{ margin: 0 }}>
-            Every career inherits its own Southfield — worn in its own way — and its own market prices.
-            {g.variant ? ` This one: ${g.variant.worst} is the worst of it; ${g.variant.kindest} is in decent shape.` : ''}
-            {' '}Give a friend the seed and they get the same shop.
-          </p>
-          <p className="small" style={{ margin: 0 }}>Want to try milling before you’ve earned it? <a href="?demo=mill">Open the milling demo shop</a> — a separate shop that isn’t saved; this career stays as it is.</p>
-          <div className="row">
-            <input className="mono" aria-label="Seed" placeholder="seed (blank: a new one)" value={seed} onChange={(e) => setSeed(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
-            <button className="btn danger" onClick={() => { if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 3000); return; } setArmed(false); newCareer(seed); setSeed(''); }}>{armed ? 'Tap again: start over' : 'New career'}</button>
-          </div>
-        </div>
-      </div>
+      <p className="small muted">Saves, backups, other careers and starting over are in Settings (⚙ at the top). <button className="btn sm" onClick={() => setUI({ screen: 'settings' })}>Settings</button></p>
     </div>
   );
 }

@@ -6,7 +6,7 @@ const fixture = fileURLToPath(new URL('./fixtures/spacers-delivered.workshop', i
 test('the job board: offers say whether the shop can do them, and what would change that', async ({ page, errors }, info) => {
   void errors;
   await fresh(page);
-  await page.locator('nav button', { hasText: 'Paperwork' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await page.locator('input[type=file]').setInputFiles(fixture);
   await expect(page.getByText('Save loaded.')).toBeVisible();
   // a few days of offers
@@ -30,19 +30,45 @@ test('the job board: offers say whether the shop can do them, and what would cha
   await page.screenshot({ path: info.outputPath('board.png'), fullPage: true });
 });
 
-test('a new career from a seed: the same shop every time', async ({ page, errors }) => {
+test('settings: careers side by side, the same shop from a seed, backups, switching and deleting', async ({ page, errors }, info) => {
   void errors;
   await fresh(page);
-  const start = async () => {
-    await page.locator('nav button', { hasText: 'Paperwork' }).click();
-    await page.getByLabel('Seed').fill('friday-lathe');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByLabel('Career name')).toHaveValue('Career 1');
+  const career = () => page.getByTestId('this-career').innerText();
+  const fromSeed = async () => {
+    await page.getByLabel('Seed', { exact: true }).fill('friday-lathe');
     await page.getByRole('button', { name: 'New career' }).click();
-    await page.getByRole('button', { name: 'Tap again: start over' }).click();
-    await page.locator('nav button', { hasText: 'Paperwork' }).click();
+    await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByText('seed friday-lathe').first()).toBeVisible();
-    return page.locator('.panel', { hasText: 'Career' }).innerText();
+    return (await career()).replace(/Career \d+/, '');
   };
-  const a = await start();
-  expect(a).toMatch(/is the worst of it/);
-  expect(await start()).toBe(a);
+  const a = await fromSeed();
+  expect(a).toMatch(/Worst on this lathe/);
+  expect(await fromSeed()).toBe(a);                       // the same seed: the same shop
+  const careers = page.getByTestId('careers');
+  await expect(careers.locator('.list-item')).toHaveCount(2);   // Career 1 and Career 2 kept
+  // a backup of this one
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Back up to a file' }).click();
+  const file = info.outputPath('backup.workshop');
+  await (await dl).saveAs(file);
+  // back to Career 1, and it survives a reload
+  await careers.locator('.list-item', { hasText: 'Career 1' }).getByRole('button', { name: 'Play' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByLabel('Career name')).toHaveValue('Career 1');
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByLabel('Career name')).toHaveValue('Career 1');
+  // delete Career 2 (two taps), then restore the backup as another career
+  const c2 = page.getByTestId('careers').locator('.list-item', { hasText: 'Career 2' });
+  await c2.getByRole('button', { name: 'Delete' }).click();
+  await c2.getByRole('button', { name: 'Tap again: delete' }).click();
+  await expect(page.getByTestId('careers').locator('.list-item', { hasText: 'Career 2' })).toHaveCount(0);
+  await page.locator('input[type=file]').setInputFiles(file);
+  await expect(page.getByText('Save loaded.')).toBeVisible();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByLabel('Career name')).toHaveValue(/restored/);
+  await expect(page.getByText('seed friday-lathe').first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('settings.png'), fullPage: true });
 });

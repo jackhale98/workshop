@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { act, nudge, setUI, toast, useGame } from '../app/store';
 import * as M from '../game/mill';
-import { MILL_DEFS, depthGrid, flatOf, holeOf, keywayOf, radiusAt, sectionAt, toolPos, type Axis, type MillEvent, type MillKind, type MillState } from '../sim/mill';
+import { MILL_DEFS, depthGrid, radiusAt, sectionAt, toolPos, type Axis, type MillEvent, type MillKind, type MillMeasure, type MillState } from '../sim/mill';
+import { INSTRUMENTS } from '../content/equipment';
 import { Wheel } from './Wheel';
 
 const say = (e: MillEvent | MillEvent[] | string | null | undefined) => {
@@ -75,7 +76,7 @@ function Station({ kind }: { kind: MillKind }) {
       {s.item && s.st.work && <>
         <Views st={s.st} />
         <Controls kind={kind} />
-        <MeasureCard st={s.st} />
+        <MeasureCard kind={kind} />
       </>}
     </>
   );
@@ -194,23 +195,59 @@ function Views({ st }: { st: MillState }) {
   );
 }
 
-/** Calipers on what's been cut so far. */
-function MeasureCard({ st }: { st: MillState }) {
-  const [txt, setTxt] = useState<string[] | null>(null);
+const WHATS: MillMeasure[] = ['slot-width', 'under-slot', 'wall-near', 'wall-far', 'across-flat', 'hole-pin', 'floor-sweep'];
+
+/** Instruments on the work in the vise: choose what to measure, where, and with what. */
+function MeasureCard({ kind }: { kind: MillKind }) {
+  const g = useGame();
+  const st = g.mills![kind]!.st;
   const wk = st.work!;
-  const go = () => {
-    const R = (u: number) => radiusAt(wk, u);
-    const out: string[] = [];
-    const k = keywayOf(st.rec, R(wk.len / 2), 0, wk.len);
-    if (k && k.depth > 0.2 && k.width < 2 * R(wk.len / 2)) out.push(`Slot: ${k.width.toFixed(2)} wide, ${k.depth.toFixed(2)} deep from the crown, ${Math.abs(k.off).toFixed(2)} off centre, from ${k.from.toFixed(1)} to ${k.to.toFixed(1)}.`);
-    const f = flatOf(st.rec, R(wk.len / 2), 0, wk.len);
-    if (f && f.across < 2 * R(wk.len / 2) - 0.05) out.push(`Across the flat: ${f.across.toFixed(2)}.`);
-    for (let s = 0; s <= wk.len; s += 8) { const h = holeOf(st.rec, R(s), s); if (h && !out.some((o) => o.startsWith(`Hole at ${h.at.toFixed(1)}`))) out.push(`Hole at ${h.at.toFixed(1)} from the end, Ø${h.dia.toFixed(2)}, ${h.through ? 'through' : 'not through yet'}.`); }
-    setTxt(out.length ? out : ['Nothing cut yet.']);
+  const [what, setWhat] = useState<MillMeasure>('slot-width');
+  const [at, setAt] = useState(() => (wk.len / 3).toFixed(1));
+  const [to2, setTo2] = useState(() => ((2 * wk.len) / 3).toFixed(1));
+  const owned = g.instruments.filter((id) => INSTRUMENTS[id]?.measures.includes(M.MEASURE_KIND[what]));
+  const [inst, setInst] = useState('');
+  const use = owned.includes(inst) ? inst : owned[0] ?? '';
+  const [log, setLog] = useState<string[]>([]);
+  const hasKey = g.jobs.some((j) => j.status === 'active' && j.features.some((f) => f.kind === 'keyway'));
+  const take = () => {
+    const r = act((d) => M.millMeasure(d, kind, use, what, parseFloat(at) || 0, parseFloat(to2) || 0));
+    if (typeof r === 'string') { toast(r, 'warn'); return; }
+    const line = r.reading.ok
+      ? `${M.MEASURE_LABEL[what]}${r.at ? ` ${r.at}` : ''}: ${r.reading.text}${r.reading.units === 'in' ? ' in' : ''} (${INSTRUMENTS[use].name.replace(/ \(.*\)$/, '')})${r.reading.note ? ` — ${r.reading.note}` : ''}`
+      : `${M.MEASURE_LABEL[what]}: ${r.reading.text}${r.reading.note ? ` — ${r.reading.note}` : ''}`;
+    setLog((l) => [line, ...l].slice(0, 8));
   };
   return (
-    <div className="panel"><header><h2>Measure</h2><span className="grow" /><button className="btn sm" onClick={go}>Calipers on it</button></header>
-      {txt && <div className="body small">{txt.map((t, i) => <p key={i} style={{ margin: '2px 0' }}>{t}</p>)}<p className="muted" style={{ margin: 0 }}>Positions are from the end that’s facing out.</p></div>}
+    <div className="panel" data-testid="mill-measure"><header><h2>Measure</h2><span className="grow" /><span className="small muted">from the end facing out</span></header>
+      <div className="body stack">
+        <select aria-label="What to measure" value={what} onChange={(e) => setWhat(e.target.value as MillMeasure)}>
+          {WHATS.map((w) => <option key={w} value={w}>{M.MEASURE_LABEL[w]}</option>)}
+        </select>
+        <div className="row tight">
+          {what === 'floor-sweep'
+            ? <><label className="small">from</label><input className="mono" style={{ width: 70 }} aria-label="From (mm from the end)" value={at} onChange={(e) => setAt(e.target.value)} /><label className="small">to</label><input className="mono" style={{ width: 70 }} aria-label="To (mm from the end)" value={to2} onChange={(e) => setTo2(e.target.value)} /></>
+            : what === 'hole-pin'
+              ? <><label className="small">the hole near</label><input className="mono" style={{ width: 70 }} aria-label="Near (mm from the end)" value={at} onChange={(e) => setAt(e.target.value)} /></>
+              : <><label className="small">at</label><input className="mono" style={{ width: 70 }} aria-label="At (mm from the end)" value={at} onChange={(e) => setAt(e.target.value)} /><span className="small">mm from the end</span></>}
+        </div>
+        <div className="row tight">
+          <select aria-label="Instrument" value={use} onChange={(e) => setInst(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
+            {owned.length ? owned.map((id) => <option key={id} value={id}>{INSTRUMENTS[id].name}</option>) : <option value="">— nothing that takes this reading —</option>}
+          </select>
+          <button className="btn primary sm" disabled={!use} onClick={take}>Take a reading</button>
+        </div>
+        {hasKey && <button className="btn sm" onClick={() => toast(act((d) => M.tryKey(d, kind)), 'info')}>Try the customer’s key in the slot</button>}
+        {log.length > 0 && <div className="small mono">{log.map((l, i) => <p key={i} style={{ margin: '2px 0', opacity: i ? 0.65 : 1 }}>{l}</p>)}</div>}
+        <p className="small muted" style={{ margin: 0 }}>
+          {what === 'wall-near' || what === 'wall-far' ? 'Take both walls: half the difference is how far the slot is off centre.'
+            : what === 'under-slot' ? 'Depth below the crown = the shaft’s diameter − this.'
+              : what === 'hole-pin' ? 'The pin is the biggest drill shank that goes in the hole.'
+                : what === 'floor-sweep' ? 'An indicator on the spindle, the table wound along: shows a tilted or rising floor.'
+                  : what === 'slot-width' ? 'Inside jaws read a touch small in a narrow slot. The customer’s key tells you more.'
+                    : 'Measure at both ends of the flat: if they differ, the head’s out of tram.'}
+        </p>
+      </div>
     </div>
   );
 }

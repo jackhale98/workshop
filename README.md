@@ -36,7 +36,8 @@ npm run e2e            # browser playthroughs on the build (phone + desktop); PW
 11. **Your own tooling sets the machine's numbers:** stops and a mandrel made to a drawing are measured, and what you made is what the lathe repeats to.
 12. **An open job board:** customers send jobs made from features, some past what your shop can hold. Each one says whether you can do it and what would change that — a restoration, an instrument, a chuck, tooling or a gear.
 13. **Every career its own shop:** the inherited lathe is worn differently each run, the market charges its own prices, the regulars want different things, and a different new customer turns up partway through — a boatyard, a clockmaker or the model engineers. Share the seed (Paperwork → Career) and a friend gets the same shop.
-14. **Milling:** keyways, flats and cross-holes — first on the lathe with a vertical slide (the end mill in the chuck), then on a worn little mill of your own with four restorations: table nuts, gibs, tram the head, square the vise.
+14. **Milling:** keyways, flats and cross-holes — first on the lathe with a vertical slide (the end mill in the chuck), then on a worn little mill of your own with four restorations: table nuts, gibs, tram the head, square the vise. Milled work is measured with the same instruments as turned work.
+15. **Settings (⚙):** several careers on one device, backups to a file, restore, start over.
 
 ## Layout
 

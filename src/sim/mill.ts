@@ -409,3 +409,66 @@ export function depthGrid(st: MillState, cell: number) {
   }
   return { nu, nv, u0: h.u0, v0: h.v0, cell: h.cell * k, d };
 }
+
+/* ---------------- what an instrument would find, at one place along the part ---------------- */
+
+/** Things you can measure on milled work in the vise (each read through a real instrument by the game). */
+export type MillMeasure = 'slot-width' | 'under-slot' | 'wall-near' | 'wall-far' | 'across-flat' | 'hole-pin' | 'floor-sweep';
+
+/** The slot at u: its walls (v) and floor (w), from the cuts that pass through u. */
+function slotAt(st: MillState, u: number) {
+  const wk = st.work!; const R = radiusAt(wk, Math.max(0, Math.min(wk.len, u)));
+  let lo = Infinity, hi = -Infinity, floor = Infinity;
+  for (const p of stampsOf(st.rec, 0)) {
+    const du = u - p.u;
+    if (Math.abs(du) >= p.r || p.w >= R - 0.3 || Math.abs(p.v) >= R) continue;
+    const c = Math.sqrt(p.r * p.r - du * du);
+    lo = Math.min(lo, p.v - c); hi = Math.max(hi, p.v + c);
+    floor = Math.min(floor, p.w - c * Math.abs(st.rec.tram));
+  }
+  return isFinite(lo) ? { lo, hi, floor, R } : null;
+}
+
+/**
+ * The true size (at 20 °C) an instrument would find, or a reason it can't. u: from the end facing out;
+ * u2: the far end of an indicator sweep along the slot floor; pin: the gauge pin's diameter in a hole.
+ */
+export function millTruth(st: MillState, what: MillMeasure, u: number, u2 = u, pin = 0): number | string {
+  const wk = st.work; if (!wk) return 'Nothing in the vise.';
+  if (u < 0 || u > wk.len) return `That’s off the part (it’s ${wk.len.toFixed(0)} long).`;
+  const R = radiusAt(wk, u);
+  if (what === 'across-flat') {
+    const h = hmFor(st)!;
+    let top = -Infinity;
+    for (let v = -R + 0.05; v <= R - 0.05; v += 0.1) top = Math.max(top, Math.min(topAt(wk, v, u), surfaceAt(h, u, v)));
+    return R + top;
+  }
+  if (what === 'hole-pin') {
+    const hole = holeOf(st.rec, R, u);
+    if (!hole || !hole.through) return 'No hole through there for a pin.';
+    return hole.at - pin / 2;
+  }
+  const s = slotAt(st, u);
+  if (!s) return 'There’s no slot at that point.';
+  switch (what) {
+    case 'slot-width': return s.hi - s.lo;
+    case 'under-slot': return s.floor + R;
+    case 'wall-near': return R + s.lo;
+    case 'wall-far': return R - s.hi;
+    case 'floor-sweep': {
+      const t = slotAt(st, u2);
+      if (!t) return 'The slot doesn’t reach the end of that sweep.';
+      return t.floor - s.floor;
+    }
+  }
+  return 'Can’t measure that.';
+}
+
+/** Is the cutter clear of the work (wound up, or off to one side) so an instrument can get at it? */
+export function cutterClear(st: MillState): boolean {
+  const wk = st.work; if (!wk || !st.tool) return true;
+  const p = toolPos(st), r = toolR(st);
+  if (p.u + r < 0 || p.u - r > wk.len) return true;
+  if (Math.abs(p.v) > radiusAt(wk, Math.max(0, Math.min(wk.len, p.u))) + r) return true;
+  return p.w > radiusAt(wk, Math.max(0, Math.min(wk.len, p.u))) + 2;
+}

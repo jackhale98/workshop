@@ -10,6 +10,7 @@ import { Ledger } from './Ledger';
 import { BINDER } from '../content/binder';
 import { Coach } from './Coach';
 import { MillScreen } from './Mill';
+import { Settings } from './Settings';
 
 const NAV: { id: Screen; label: string }[] = [
   { id: 'shop', label: 'Shop' },
@@ -45,6 +46,7 @@ export function App() {
       case 'market': return <Market />;
       case 'binder': return <Binder />;
       case 'ledger': case 'log': return <Ledger />;
+      case 'settings': return <Settings />;
     }
   })();
 
@@ -56,6 +58,7 @@ export function App() {
         <div className="stat"><span className="label">Clock</span><b className={g.minute > G.DAY_MINUTES ? 'warn' : ''}>{G.clock(g)}</b></div>
         <div className="stat"><span className="label">Cash</span><b>{g.cash.toFixed(0)} ¤</b></div>
         <div className="spacer" />
+        <button className={`btn sm settings-btn ${ui.screen === 'settings' ? 'on' : ''}`} aria-label="Settings" title="Settings: careers, backups, sound" onClick={() => setUI({ screen: 'settings' })}>⚙</button>
         <button className={`btn sm ${armed ? 'danger' : ''}`} style={{ margin: 8 }} onClick={() => {
           if (g.minute < 120 && !armed) { setArmed(true); return; }
           setArmed(false);

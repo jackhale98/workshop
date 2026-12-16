@@ -109,6 +109,29 @@ describe('milling in the shop', () => {
     expect(M.clampPart(g, 'vslide', a, false)).toMatch(/Bolt the vertical slide/);
     expect(M.clampPart(g, 'mill', a, false)).toBeNull();
     keyway(g, 'mill', 10, 5, 2.8, 5, 30, 1.4);
+    // measure it in the vise, the way the customer will
+    g.jobs.push({ ...job, status: 'active' });
+    g.instruments.push('mic-0-1');
+    M.millWheel(g, 'mill', 'z', 5 / 0.0254);
+    const read = (inst: string, what: Parameters<typeof M.millMeasure>[3], u: number, u2?: number) => {
+      const r = M.millMeasure(g, 'mill', inst, what, u, u2);
+      if (typeof r === 'string') throw new Error(r);
+      return r.reading;
+    };
+    const width = read('calipers', 'slot-width', 17).mm;
+    const under = read('mic-0-1', 'under-slot', 17).mm;
+    const near = read('calipers', 'wall-near', 17).mm, far = read('calipers', 'wall-far', 17).mm;
+    const sweep = read('dti', 'floor-sweep', 10, 25);
+    const key = M.tryKey(g, 'mill');
+    console.log('readings', { width, under, near, far, off: (near - far) / 2, sweep: sweep.text, key });
+    expect(Math.abs(width - 5.01)).toBeLessThan(0.07);          // calipers inside jaws, a narrow slot
+    expect(Math.abs(20 - under - 2.83)).toBeLessThan(0.03);      // the micrometer: depth to a few µm
+    expect(Math.abs((near - far) / 2)).toBeLessThan(0.06);
+    expect(key).toMatch(/pushes in|slides in/);
+    // the cutter down in the slot: no room for an instrument
+    M.millWheel(g, 'mill', 'z', -7 / 0.0254);
+    expect(M.millMeasure(g, 'mill', 'calipers', 'slot-width', 17)).toMatch(/Wind the cutter up/);
+    M.millWheel(g, 'mill', 'z', 6 / 0.0254);
     M.unclampPart(g, 'mill');
     const wpa = g.parts.find((p) => p.id === a)!.wp;
     const r = inspectLathePart(wpa, job);

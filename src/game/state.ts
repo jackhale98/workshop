@@ -173,7 +173,7 @@ export function log(g: GameState, text: string) {
 export function note(g: GameState, from: string, text: string, binder?: string) {
   g.notes.unshift({ id: `n${g.notes.length + 1}-${g.day}-${g.minute}`, day: g.day, from, text, binder, read: false });
 }
-const rngFor = (g: GameState, label: string) => {
+export const rngFor = (g: GameState, label: string) => {
   const r = split(g.rng, `${label}:${g.day}:${g.minute}:${g.log.length}`);
   g.rng = { s: (g.rng.s + 0x9e3779b9) >>> 0 };
   return r;

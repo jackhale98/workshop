@@ -186,3 +186,27 @@ export async function importFile(file: Blob): Promise<SaveEnvelope> {
   if (typeof env.saveVersion !== 'number' || !env.game) throw new Error('Not a Workshop save file');
   return migrate(env);
 }
+
+/* ---------------- several careers on one device ---------------- */
+
+/** One career kept in this browser: its save lives under `career:<id>`. */
+export interface CareerMeta { id: string; name: string; seed: string; day: number; cash: number; savedAt: string }
+export interface CareerIndex { current: string; list: CareerMeta[] }
+
+async function idbRaw<T>(key: string, value?: T): Promise<T | null> {
+  const db = await openDb();
+  const out = await new Promise<T | null>((resolve, reject) => {
+    const tx = db.transaction(STORE, value === undefined ? 'readonly' : 'readwrite');
+    const os = tx.objectStore(STORE);
+    if (value === undefined) { const req = os.get(key); req.onsuccess = () => resolve((req.result as T) ?? null); req.onerror = () => reject(req.error); }
+    else { os.put(value, key); tx.oncomplete = () => resolve(value); tx.onerror = () => reject(tx.error); }
+  });
+  db.close();
+  return out;
+}
+
+export const careerKey = (id: string) => `career:${id}`;
+export const getIndex = () => idbRaw<CareerIndex>('careers');
+export const putIndex = (ix: CareerIndex) => idbRaw<CareerIndex>('careers', ix);
+export const newCareerId = () => `c${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+export const metaOf = (id: string, name: string, g: GameState): CareerMeta => ({ id, name, seed: g.seed, day: g.day, cash: Math.round(g.cash), savedAt: new Date().toISOString() });

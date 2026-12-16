@@ -6,7 +6,7 @@ const fixture = fileURLToPath(new URL('./fixtures/mill-ready.json', import.meta.
 test('milling: the vertical slide on the lathe, a cutter, touch off and a cut; the mill’s restorations', async ({ page, errors }, info) => {
   void errors;
   await fresh(page);
-  await page.locator('nav button', { hasText: 'Paperwork' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await page.locator('input[type=file]').setInputFiles(fixture);
   await expect(page.getByText('Save loaded.')).toBeVisible();
   // the keyed shaft's drawing has its keyway, and the panel says what the shop can do about it

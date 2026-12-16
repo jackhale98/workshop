@@ -6,7 +6,7 @@ const fixture = fileURLToPath(new URL('./fixtures/spacers-delivered.workshop', i
 test('a delivered batch of spacers shows the set on the inspection report', async ({ page, errors }) => {
   void errors;
   await fresh(page);
-  await page.locator('nav button', { hasText: 'Paperwork' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await page.locator('input[type=file]').setInputFiles(fixture);
   await expect(page.getByText('Save loaded.')).toBeVisible();
   await page.locator('nav button', { hasText: 'Jobs' }).click();
