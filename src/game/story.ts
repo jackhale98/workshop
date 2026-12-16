@@ -73,6 +73,14 @@ export const BEATS: Beat[] = [
     ],
   },
   {
+    id: 'arc2', when: (g) => !!(g.hasMill || g.mills?.vslide) && !g.flags.arc2, flag: 'arc2',
+    notes: [['Margin note, binder p.51', 'Two machines now, and each can make the other better. The lathe can turn the mill a new table nut and an edge finder; the mill can make the lathe a new cross-slide gib, straight and flat. A part is only as good as the machine that made it — so take turns. (Mill → Tooling.)', 'mill']],
+  },
+  {
+    id: 'octagon', when: (g) => !!g.flags.arc2 && (['edge-finder', 'table-nut', 'lathe-gib'] as const).some((k) => g.tooling?.[k]?.made && g.tooling[k].how === 'drawing') && !has(g, 'octagon'), jobs: ['octagon'],
+    notes: [['Millbrook Makerspace', 'Heard the mill’s coming on. One of our members wants an octagon on a loco’s regulator handle — eight faces, true. You’d need a dividing head, I suppose. Could you make one?']],
+  },
+  {
     id: 'bushing', when: (g) => g.capability.bestTol <= 0.05 && g.capability.latheParts > 0 && !has(g, 'bushing'), jobs: ['bushing'],
     notes: [['Spoke & Chain bikes', 'I mentioned your spacers to Lindqvist, the bike restorer. Expect a call.']],
   },
@@ -143,6 +151,12 @@ export const GOALS: Goal[] = [
   },
   { id: 'mbolt', when: (g) => active(g, 'mbolt') && !!g.lathe.sim?.cond.metricTrain, text: () => 'The M10 stud: metric 1.5 on the gear chart (Setup), close the half-nut once and leave it; at the end of each pass stop, wind out, run back in reverse.' },
   { id: 'adjuster', when: (g) => active(g, 'adjuster'), text: () => 'The adjuster stud: ½ in bar, gears on 20 TPI (an even thread: any line on the dial picks it up), the 60° tool, top slide at 29½°. Thread 20 from the end and try the customer’s nut (Measure → nut), then part off at 40.' },
+  {
+    id: 'octagon', when: (g) => active(g, 'octagon') || (!!job(g, 'octagon') && job(g, 'octagon')!.status === 'offered'),
+    text: (g) => !g.kit?.includes('dividinghead')
+      ? 'The octagon wants a dividing head: turn its spindle between centres on the lathe and square its body on the mill (Mill → Tooling).'
+      : 'Octagon: the shaft in the dividing head on the mill, a face, ⅛ turn, the next — eight of them, 18 across.',
+  },
   { id: 'shaft', when: (g) => active(g, 'shaft'), text: () => 'The magneto shaft: cut a 120 mm blank, face and centre drill both ends in the chuck, then put it between centres (Setup → Centres). Journal and body with the dog on one end; turn it round for the other journal.' },
   { id: 'idle', when: (g) => !g.jobs.some((j) => j.status === 'active'), text: () => 'Nothing on the bench. Take a job from the board, or end the day for new offers.' },
   { id: 'default', when: () => true, text: () => 'Take on work, improve the machine, and fill the tooling ledger.' },

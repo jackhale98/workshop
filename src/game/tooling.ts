@@ -9,14 +9,17 @@
  *
  * Pure game logic (no DOM). Numbers are [BAL].
  */
-import type { Feature } from './jobs';
+import { inspectLathePart, type Feature, type Job } from './jobs';
 import { poseOf, solidAt, type Workpiece } from '../sim/workpiece';
 import { centreHole } from '../sim/lathe';
 
-export type ToolingId = 'carriage-stop' | 'bar-stop' | 'mandrel';
+export type ToolingId = 'carriage-stop' | 'bar-stop' | 'mandrel' | 'edge-finder' | 'table-nut' | 'lathe-gib' | 'dh-spindle' | 'dh-body';
+export const TOOLING_IDS: ToolingId[] = ['carriage-stop', 'bar-stop', 'mandrel', 'edge-finder', 'table-nut', 'lathe-gib', 'dh-spindle', 'dh-body'];
 
 /** What a made item sets: a stop's 1σ repeat (mm), a mandrel's diameter and how far its outside runs out (TIR, mm). */
-export interface ToolingQuality { repeat?: number; dia?: number; diaMax?: number; tir?: number }
+export interface ToolingQuality { repeat?: number; dia?: number; diaMax?: number; tir?: number;
+  /** made to a drawing: how close to nominal it came, 0 (dead on) to 1 (just inside every tolerance) */
+  k?: number }
 
 export interface ToolingState {
   made: boolean;
@@ -37,10 +40,15 @@ export interface ToolingDef {
   /** what it does, given how well it was made */
   effect: (q: ToolingQuality) => string;
   materialId: string;
+  /** which machine makes it, and which one it makes better */
+  madeOn: 'lathe' | 'mill';
+  improves: 'lathe' | 'mill';
+  /** made from a block or flat bar (the drawing shows it) */
+  stock?: Job['stock'];
   /** the drawing you make it to */
   drawing: Feature[];
-  /** knocked up quickly: minutes, the offcut it needs, and the ordinary accuracy that gives */
-  quick: { minutes: number; stockLen: number; q: ToolingQuality };
+  /** knocked up quickly: minutes, the offcut it needs, and the ordinary accuracy that gives (none: drawing only) */
+  quick?: { minutes: number; stockLen: number; q: ToolingQuality };
   /** the part you made, measured: does it do the job, and what numbers does it set */
   judge: (part: Workpiece) => { ok: boolean; q: ToolingQuality; notes: string[] };
 }
@@ -59,8 +67,23 @@ function bodyStats(part: Workpiece, from: number, to: number) {
   return mx > 0 ? { min: mn, max: mx } : null;
 }
 
+/**
+ * Judge a made part against its drawing the way a customer would: it has to pass, and how close it came
+ * (the worst feature's share of its tolerance) sets k — the better made, the better the machine it goes on.
+ */
+function byDrawing(drawing: Feature[], materialId: string) {
+  return (part: Workpiece) => {
+    const job = { id: 't', customer: 'neighbour', title: '', brief: '', kind: 'lathe', qty: 1, materialId, units: 'metric', features: drawing, pay: 0, refHours: 0, offeredDay: 0, deadlineDay: 0, status: 'active' } as Job;
+    const r = inspectLathePart(part, job);
+    const bad = r.checks.filter((c) => !c.ok);
+    return { ok: !bad.length, q: { k: Math.min(1, Math.max(0, r.worstRatio)) }, notes: bad.map((c) => `${c.label}: ${c.actual} (wants ${c.spec}).`) };
+  };
+}
+const pct = (k?: number) => `${Math.round((1 - (k ?? 0.7)) * 100)}% of the way to perfect`;
+
 export const TOOLING: Record<ToolingId, ToolingDef> = {
   'carriage-stop': {
+    madeOn: 'lathe', improves: 'lathe',
     id: 'carriage-stop',
     name: 'Carriage stop',
     blurb: 'A block clamped to the bed: the carriage comes up against it, so shoulders and parting positions repeat.',
@@ -81,6 +104,7 @@ export const TOOLING: Record<ToolingId, ToolingDef> = {
     },
   },
   'bar-stop': {
+    madeOn: 'lathe', improves: 'lathe',
     id: 'bar-stop',
     name: 'Bar stop',
     blurb: 'A rod in the spindle bore with a collar you set once: pull the bar out against it and every piece sticks out the same.',
@@ -102,6 +126,7 @@ export const TOOLING: Record<ToolingId, ToolingDef> = {
     },
   },
   'mandrel': {
+    madeOn: 'lathe', improves: 'lathe',
     id: 'mandrel',
     name: '⅝ in mandrel',
     blurb: 'A shaft between centres that bored work slides onto: turn the outside true to the bore.',
@@ -134,6 +159,64 @@ export const TOOLING: Record<ToolingId, ToolingDef> = {
       return { ok: notes.length === 0, q: { dia: b?.min ?? 0, diaMax: b?.max ?? 0, tir }, notes };
     },
   },
+  'edge-finder': {
+    id: 'edge-finder', name: 'Edge finder', madeOn: 'lathe', improves: 'mill', materialId: 'steel-1018',
+    blurb: 'Turned on the lathe, used on the mill: a true Ø10 tip finds the side of a part far better than a cigarette paper.',
+    effect: (q) => `the mill finds an edge to ±${(0.003 + 0.01 * (q.k ?? 0.7)).toFixed(3)} mm, not ±0.02 with a paper (${pct(q.k)})`,
+    drawing: [
+      { kind: 'od', label: 'Tip Ø', s0: 1, s1: 8, nominal: 10, plus: 0, minus: 0.02, span: [0, 9] },
+      { kind: 'od', label: 'Shank Ø', s0: 12, s1: 48, nominal: 12.7, plus: 0, minus: 0.1, span: [9, 50] },
+      { kind: 'length', label: 'Length', nominal: 50, plus: 0.3, minus: 0.3 },
+    ],
+    quick: { minutes: 35, stockLen: 65, q: { k: 0.7 } },
+    judge: (part) => byDrawing(TOOLING['edge-finder'].drawing, 'steel-1018')(part),
+  },
+  'table-nut': {
+    id: 'table-nut', name: 'Mill table nut', madeOn: 'lathe', improves: 'mill', materialId: 'bronze-932',
+    blurb: 'The lathe makes the mill better: a new bronze nut for the mill’s table screws, turned to fit the saddle and tapped on the mill’s own screw. How true you turn it sets the table’s slack (M1, done properly).',
+    effect: (q) => `the mill’s table slack is ${(0.012 + 0.05 * (q.k ?? 0.7)).toFixed(3)} mm (${pct(q.k)})`,
+    drawing: [
+      { kind: 'od', label: 'Body Ø', s0: 1.5, s1: 28.5, nominal: 22, plus: 0, minus: 0.03 },
+      { kind: 'id', label: 'Bore (tapping size)', s0: 1.5, s1: 28.5, nominal: 12, plus: 0.1, minus: 0 },
+      { kind: 'length', label: 'Length', nominal: 30, plus: 0.1, minus: 0.1 },
+    ],
+    judge: (part) => byDrawing(TOOLING['table-nut'].drawing, 'bronze-932')(part),
+  },
+  'lathe-gib': {
+    id: 'lathe-gib', name: 'Cross-slide gib', madeOn: 'mill', improves: 'lathe', materialId: 'steel-1018',
+    blurb: 'The mill makes the lathe better: a new gib strip for the Southfield’s cross-slide, milled from flat bar on all four faces. Flat and true, it holds the slide with no rock — the tool stops springing away.',
+    effect: (q) => `the cross-slide is ${Math.round(100 * (0.82 + 0.13 * (1 - (q.k ?? 0.7))))}% stiff (an adjusted old gib: 78%) (${pct(q.k)})`,
+    stock: { shape: 'flat', w: 25.4, t: 6.35 },
+    drawing: [
+      { kind: 'flats', label: 'Gib', s0: 2, s1: 78, n: 4, nominal: 22, nominal2: 5.5, plus: 0.03, minus: 0.03, ang: 0.5 },
+      { kind: 'length', label: 'Length (sawn)', nominal: 80, plus: 0.5, minus: 0.5 },
+    ],
+    judge: (part) => byDrawing(TOOLING['lathe-gib'].drawing, 'steel-1018')(part),
+  },
+  'dh-spindle': {
+    id: 'dh-spindle', name: 'Dividing head spindle', madeOn: 'lathe', improves: 'mill', materialId: 'steel-1018',
+    blurb: 'Half of the dividing head: a spindle with a journal at each end that run true to each other — turn it between centres. With the body milled on the mill and your gear project’s dividing plate, the mill can index any number of faces or holes.',
+    effect: (q) => `runs true to ${pct(q.k)}`,
+    drawing: [
+      { kind: 'od', label: 'Journal A Ø', s0: 1.5, s1: 19, nominal: 16, plus: 0, minus: 0.02, span: [0, 20] },
+      { kind: 'od', label: 'Journal B Ø', s0: 81, s1: 98.5, nominal: 16, plus: 0, minus: 0.02, span: [80, 100] },
+      { kind: 'od', label: 'Body Ø', s0: 25, s1: 75, nominal: 20, plus: 0.1, minus: 0.1, span: [20, 80] },
+      { kind: 'tir', label: 'Journal A on journal B', s0: 2, s1: 18, r0: 82, r1: 98, max: 0.02 },
+      { kind: 'length', label: 'Length', nominal: 100, plus: 0.2, minus: 0.2 },
+    ],
+    judge: (part) => byDrawing(TOOLING['dh-spindle'].drawing, 'steel-1018')(part),
+  },
+  'dh-body': {
+    id: 'dh-body', name: 'Dividing head body', madeOn: 'mill', improves: 'mill', materialId: 'steel-1018',
+    blurb: 'The other half: a body squared on the mill from a sawn block, true on all four faces so the head sits square on the table.',
+    effect: (q) => `square to ${pct(q.k)}`,
+    stock: { shape: 'square', w: 25.4, t: 25.4 },
+    drawing: [
+      { kind: 'flats', label: 'Body', s0: 2, s1: 43, n: 4, nominal: 22, plus: 0.03, minus: 0.03, ang: 0.3 },
+      { kind: 'length', label: 'Length (sawn)', nominal: 45, plus: 0.5, minus: 0.5 },
+    ],
+    judge: (part) => byDrawing(TOOLING['dh-body'].drawing, 'steel-1018')(part),
+  },
 };
 
 /** The setting that cut most of the outside over [s0, s1] from the end. */
@@ -147,8 +230,9 @@ function mostOf(part: Workpiece, s0: number, s1: number): number {
   return [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? part.setup;
 }
 
-export const newTooling = (): Record<ToolingId, ToolingState> => ({
-  'carriage-stop': { made: false, q: {}, uses: 0, minutesSaved: 0 },
-  'bar-stop': { made: false, q: {}, uses: 0, minutesSaved: 0, setting: null },
-  mandrel: { made: false, q: {}, uses: 0, minutesSaved: 0 },
-});
+export const newTooling = (): Record<ToolingId, ToolingState> =>
+  Object.fromEntries(TOOLING_IDS.map((id) => [id, { made: false, q: {}, uses: 0, minutesSaved: 0, ...(id === 'bar-stop' ? { setting: null } : {}) }])) as Record<ToolingId, ToolingState>;
+
+/** The dividing head: assembled once both halves are made, as good as the two together. 1σ of setting a division, degrees. */
+export const dividingSigma = (t: Record<ToolingId, ToolingState>) =>
+  t['dh-spindle']?.made && t['dh-body']?.made ? 0.005 + 0.02 * (((t['dh-spindle'].q.k ?? 0.7) + (t['dh-body'].q.k ?? 0.7)) / 2) : null;

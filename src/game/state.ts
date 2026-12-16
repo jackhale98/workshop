@@ -18,17 +18,17 @@ import { coachIndex, MEASURE_STEP } from './tutorial';
 import { CUSTOMERS, inspectLathePart, keyJob, settle, type CustomerId, type Job, type PartReport } from './jobs';
 import { generateJob } from './jobgen';
 import { customerOf, GUEST_INTROS, rollClients, rollVariant, type ClientProfile, type GuestPlan } from './variant';
-import { arriveMill, type MillMachine, type MillSetup } from './mill';
+import { arriveMill, refreshMills, type MillMachine, type MillSetup } from './mill';
 import { jobReach } from './reach';
 import {
   carryOnPlate, checkBlank, checkRing, depthNow, drillHole as drillPlateAt, finishGear, gearSize, meshTest, newGearProject, ROUTES, roughCutter,
   startPlate, touchUp, turnLeadscrew, type GearProject,
 } from './gear';
 import type { MetricTrain } from '../sim/lathe';
-import { newTooling, TOOLING, type ToolingId, type ToolingState } from './tooling';
+import { newTooling, TOOLING, type ToolingId, type ToolingState, dividingSigma } from './tooling';
 import { runStory } from './story';
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -502,21 +502,35 @@ export function setOverTailstock(g: GameState, movedMm: number): string | null {
 /** Put a tool's numbers into the machine where the machine needs them. */
 function applyTooling(g: GameState, id: ToolingId) {
   const t = g.tooling[id], sim = g.lathe.sim;
-  if (!sim || !t.made) return;
-  if (id === 'carriage-stop') { sim.carriageStop = true; sim.cond.stopRepeat = t.q.repeat ?? 0.01; }
+  if (!t?.made) return;
+  if (id === 'carriage-stop' && sim) { sim.carriageStop = true; sim.cond.stopRepeat = t.q.repeat ?? 0.01; }
+  // machines making each other better
+  if (id === 'edge-finder' && !g.kit?.includes('edgefinder')) g.kit = [...(g.kit ?? []), 'edgefinder'];
+  if (id === 'table-nut' && g.mill) {
+    const b = 0.012 + 0.05 * (t.q.k ?? 0.7);
+    g.mill.cond.bx = b; g.mill.cond.by = b * 0.8; g.mill.nutsDone = true;
+  }
+  if (id === 'lathe-gib' && sim) { sim.cond.gib = 0.82 + 0.13 * (1 - (t.q.k ?? 0.7)); g.lathe.gibAdjusted = true; }
+  if ((id === 'dh-spindle' || id === 'dh-body') && dividingSigma(g.tooling) != null && !g.kit?.includes('dividinghead')) {
+    g.kit = [...(g.kit ?? []), 'dividinghead'];
+    note(g, 'Margin note, binder p.52', 'The dividing head is together: the spindle you turned, the body you milled, and the plate from the gear project. On the mill, a part in it turns by any division you like — eights, twelfths — as true as you made it.');
+  }
+  refreshMills(g);
 }
 
 /** Knock one up quickly from an offcut: an ordinary one. */
 export function makeToolingQuick(g: GameState, id: ToolingId): string | null {
   const def = TOOLING[id], t = g.tooling[id];
+  const quick = def.quick;
+  if (!quick) return 'This one has to be made to the drawing.';
   if (!g.lathe.sim || g.lathe.seized) return 'Free the lathe first.';
   if (t.made) return 'Already made.';
   if (g.lathe.sim.wp) return 'Unchuck the work first — you need the lathe to make it.';
-  const steel = g.stock.find((s) => s.materialId === def.materialId && s.shape === 'round' && !s.wp && s.length >= def.quick.stockLen);
-  if (!steel) return `Needs a ${def.quick.stockLen} mm piece of ${def.materialId === 'steel-1018' ? 'mild steel' : 'bar'} round bar.`;
-  steel.length -= def.quick.stockLen - 15;
-  Object.assign(t, { made: true, how: 'quick', q: { ...def.quick.q } });
-  spend(g, def.quick.minutes);
+  const steel = g.stock.find((s) => s.materialId === def.materialId && s.shape === 'round' && !s.wp && s.length >= quick.stockLen);
+  if (!steel) return `Needs a ${quick.stockLen} mm piece of ${def.materialId === 'steel-1018' ? 'mild steel' : 'bar'} round bar.`;
+  steel.length -= quick.stockLen - 15;
+  Object.assign(t, { made: true, how: 'quick', q: { ...quick.q } });
+  spend(g, quick.minutes);
   applyTooling(g, id);
   log(g, `Made a ${def.name.toLowerCase()} from an offcut: ${def.effect(t.q)}. (Tooling ledger)`);
   return null;
@@ -533,6 +547,7 @@ export function fitTooling(g: GameState, id: ToolingId, partId: string): string 
   const p = g.parts.find((x) => x.id === partId); if (!p) return 'No such part.';
   const def = TOOLING[id], t = g.tooling[id];
   if (p.materialId !== def.materialId) return `It wants to be ${def.materialId === 'steel-1018' ? 'mild steel' : def.materialId}.`;
+  if (id === 'table-nut' && !g.hasMill) return 'There’s no mill to fit it to yet.';
   const r = def.judge(p.wp);
   if (!r.ok) return `Won’t do: ${r.notes.join(' ')}`;
   const before = t.made ? def.effect(t.q) : null;

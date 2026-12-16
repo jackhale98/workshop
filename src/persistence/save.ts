@@ -101,6 +101,12 @@ const migrations: Record<number, (g: any) => any> = {
     walk(g);
     return g;
   },
+  // v10 → v11: shop tooling made on one machine for the other (edge finder, mill table nut, lathe gib, dividing head)
+  10: (g) => {
+    const t = newTooling();
+    g.tooling = { ...t, ...(g.tooling ?? {}) };
+    return g;
+  },
 };
 
 /** Every saved surface (in the sim, the parts tray, stock offcuts, four-jaw bases) gets a zero array for a new error source. */

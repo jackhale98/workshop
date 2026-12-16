@@ -11,6 +11,7 @@ import { INSTRUMENTS } from '../content/equipment';
 import { BEARING_GOOD, type MetricTrain } from '../sim/lathe';
 import { leadError, studOf, type Feature, type Job } from './jobs';
 import type { MillCond } from '../sim/mill';
+import { dividingSigma } from './tooling';
 import type { GameState } from './state';
 
 /** What the estimate needs to know about the shop. */
@@ -32,6 +33,8 @@ export interface ShopView {
   stopRepeat: number | null;
   /** milling: the vertical slide, end mills, a collet chuck, an edge finder; the mill (as it is, or as one would come) */
   vslide: boolean; endmills: boolean; collet: boolean; edge: boolean; colletBlock: boolean;
+  /** the dividing head's 1σ on a division, degrees (null: none) */
+  dividing: number | null;
   millOwned: boolean; mill: MillCond;
 }
 
@@ -55,7 +58,7 @@ export function shopView(g: GameState): ShopView {
     threads: !!(g.lathe.tailLocked || g.flags.thNutGood),
     metricTrain: c?.metricTrain ?? null,
     stopRepeat: cs?.made ? cs.q.repeat ?? 0.01 : null,
-    vslide: !!g.hasVSlide, endmills: !!g.kit?.includes('endmills'), collet: !!g.kit?.includes('collet'), edge: !!g.kit?.includes('edgefinder'), colletBlock: !!g.kit?.includes('colletblock'),
+    vslide: !!g.hasVSlide, endmills: !!g.kit?.includes('endmills'), collet: !!g.kit?.includes('collet'), edge: !!g.kit?.includes('edgefinder'), colletBlock: !!g.kit?.includes('colletblock'), dividing: dividingSigma(g.tooling ?? ({} as never)),
     millOwned: !!g.hasMill, mill: { ...(g.mill?.cond ?? TYPICAL_MILL) },
   };
 }
@@ -88,6 +91,10 @@ export const UPGRADES: Upgrade[] = [
   { id: 'collet', label: 'Buy a collet chuck for the lathe', where: 'market', price: 60, open: (_g, v) => !v.collet, apply: (v) => { v.collet = true; } },
   { id: 'edgefinder', label: 'Buy an edge finder', where: 'market', price: 25, open: (_g, v) => !v.edge, apply: (v) => { v.edge = true; } },
   { id: 'colletblock', label: 'Buy square and hex collet blocks', where: 'market', price: 45, open: (_g, v) => !v.colletBlock, apply: (v) => { v.colletBlock = true; } },
+  {
+    id: 'dividinghead', label: 'Make the dividing head (a spindle on the lathe, a body on the mill)', where: 'tooling',
+    open: (_g, v) => v.dividing == null, apply: (v) => { v.dividing = 0.02; v.millOwned = true; },
+  },
   { id: 'mill', label: 'Buy the vertical mill', where: 'market', price: 420, open: (_g, v) => !v.millOwned, apply: (v) => { v.millOwned = true; } },
   { id: 'm1', label: 'M1: take up the mill’s table nuts', where: 'mill', open: (g) => !g.mill?.nutsDone, apply: (v) => { v.mill.bx = 0.04; v.mill.by = 0.03; } },
   { id: 'm2', label: 'M2: adjust the mill’s gibs', where: 'mill', open: (g) => !g.mill?.gibDone, apply: (v) => { v.mill.stiff = 9000; } },
@@ -266,8 +273,10 @@ function millHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: Extract<Fe
           { label: name === 'the mill' ? 'the mill’s head out of tram' : 'the slide not square to the spindle', mm: Math.abs(c.tram) * size },
           { label: `${name} springing under the cut`, mm: 15 / c.stiff },
         ], measureTerm(v, 'od', f.nominal));
-        const sigma = stock ? 0.1 : v.colletBlock ? 0.03 : f.n === 4 ? 0.3 : 1.5;
-        const angH: Hold = { mm: 4 * sigma, top: stock ? 'the block against the fixed jaw' : v.colletBlock ? 'the collet block' : f.n === 4 ? 'setting each quarter with a try-square' : 'setting each sixth by eye', terms: [] };
+        const onHead = name === 'the mill' && v.dividing != null && !stock;
+        const block = v.colletBlock && (f.n === 4 || f.n === 6);
+        const sigma = stock ? 0.1 : onHead ? v.dividing! : block ? 0.03 : f.n === 4 ? 0.3 : 1.5;
+        const angH: Hold = { mm: 4 * sigma, top: stock ? 'the block against the fixed jaw' : onHead ? 'the dividing head' : block ? 'the collet block' : f.n === 4 ? 'setting each quarter with a try-square' : 'setting each division by eye', terms: [] };
         const rs = [sizeH.mm / (f.plus + f.minus), angH.mm / (2 * f.ang)];
         h = rs[0] >= rs[1] ? { ...sizeH, mm: rs[0] * (f.plus + f.minus) } : { ...angH, mm: rs[1] * (f.plus + f.minus) };
       } else if (f.kind === 'flat') {

@@ -16,7 +16,7 @@ import { customerOf, knownCustomers } from './variant';
 import type { GameState } from './state';
 
 type Tier = 'easy' | 'past' | 'far';
-type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis' | 'squareend' | 'hexend' | 'bracket' | 'squared';
+type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis' | 'squareend' | 'hexend' | 'bracket' | 'squared' | 'octend';
 
 /** Bar the market sells, by material: diameter × length (mirrors the stock catalogue). */
 const BARS: Record<string, [number, number][]> = {
@@ -33,10 +33,10 @@ const WANTS: Record<CustomerId, { arch: Arch[]; band: [number, number]; pay: num
   neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing', 'flatted', 'clevis', 'squareend', 'bracket'], band: [0.08, 0.4], pay: 0.85 },
   bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle', 'flatted', 'clevis', 'hexend', 'bracket'], band: [0.03, 0.2], pay: 1 },
   restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric', 'keyed', 'hexend'], band: [0.016, 0.08], pay: 1.15 },
-  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted', 'bracket', 'squared', 'squareend'], band: [0.03, 0.2], pay: 1 },
+  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted', 'bracket', 'squared', 'squareend', 'octend'], band: [0.03, 0.2], pay: 1 },
   boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers', 'clevis', 'keyed', 'bracket'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
   clockmaker: { arch: ['bushing', 'pin', 'spacers', 'flatted'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
-  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis', 'hexend', 'squared'], band: [0.02, 0.1], pay: 0.95 },
+  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis', 'hexend', 'squared', 'octend'], band: [0.02, 0.1], pay: 0.95 },
 };
 
 interface Thread { name: string; major: number; tpi?: number; pitch?: number; who: CustomerId[] }
@@ -273,21 +273,22 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
         brief: `A clevis pin for ${pick(rng, ['the trailer’s drawbar', 'a tractor top link', 'the boat-trailer winch post', 'a gate hinge'])}: Ø${fmtD(D)}, ${L} long, with a Ø${hd} hole across ${s} from one end for the split pin. If the hole’s too far in, the split pin won’t go past the clevis.`,
       };
     }
-    case 'squareend': case 'hexend': {
-      // a square (a crank handle, a tap wrench, a valve key) or a hex (a spanner on a stud) on the end of a shaft
-      const n = arch === 'squareend' ? 4 : 6;
+    case 'squareend': case 'hexend': case 'octend': {
+      // a square (a crank handle, a tap wrench, a valve key), a hex (a spanner on a stud) or an octagon (a handle boss) on the end of a shaft
+      const n = arch === 'squareend' ? 4 : arch === 'hexend' ? 6 : 8;
       const bar = barFor(rng, 'steel-1018', 16) ?? [25.4, 150];
       const D = r05(uniform(rng, 12, Math.min(22, bar[0] - 1.5)));
-      const across = Math.round(D * (n === 4 ? uniform(rng, 0.62, 0.68) : uniform(rng, 0.78, 0.83)) * 2) / 2;
+      const across = Math.round(D * (n === 4 ? uniform(rng, 0.62, 0.68) : n === 6 ? uniform(rng, 0.78, 0.83) : uniform(rng, 0.86, 0.9)) * 2) / 2;
       const L = Math.round(uniform(rng, 35, 85) / 5) * 5;
       const sl = Math.round(uniform(rng, 8, n === 4 ? 18 : 14));
-      const ff: Feature = { kind: 'flats', label: n === 4 ? 'Square' : 'Hex', s0: 0, s1: sl, n: n as 4 | 6, nominal: across, plus: 0.08, minus: 0.08, ang: n === 4 ? 1 : 1 };
+      const ff: Feature = { kind: 'flats', label: n === 4 ? 'Square' : n === 6 ? 'Hex' : 'Octagon', s0: 0, s1: sl, n: n as 4 | 6 | 8, nominal: across, plus: 0.08, minus: 0.08, ang: n === 8 ? 0.5 : 1 };
       return {
         arch, customer, materialId: 'steel-1018', qty: 1, units: 'metric',
         features: [{ kind: 'od', label: 'Shaft Ø', s0: sl + 1.5, s1: L - 1.5, nominal: D, plus: 0, minus: 0.08 }, ff, { kind: 'length', label: 'Length', nominal: L, plus: 0.3, minus: 0.3 }],
         key: [{ f: ff, style: 'sym' }], refHours: 1.8 + (n === 6 ? 0.6 : 0.3), extra: n === 6 ? 0.3 : 0.15,
-        title: n === 4 ? `Square-ended shaft, ${fmtD(across)} square` : `Hex-ended stud, ${fmtD(across)} A/F`,
-        brief: n === 4
+        title: n === 4 ? `Square-ended shaft, ${fmtD(across)} square` : n === 6 ? `Hex-ended stud, ${fmtD(across)} A/F` : `Octagon boss, ${fmtD(across)} A/F`,
+        brief: n === 8 ? `A ${pick(rng, ['regulator handle', 'whistle valve spindle', 'handwheel hub', 'tap handle'])} with an octagon on the end: Ø${fmtD(D)} × ${L}, eight faces ${fmtD(across)} across, ${sl} long, true to each other.`
+          : n === 4
           ? `A ${pick(rng, ['crank for the old mangle', 'tap wrench to fit a square shank', 'valve key for the water main', 'handle shaft for a vice'])}: a Ø${fmtD(D)} shaft ${L} long with a ${fmtD(across)} mm square on the end, ${sl} long. The square goes into a socket, so all four faces matter.`
           : `A ${pick(rng, ['spindle for a model loco’s union', 'stud with a hex to take a spanner', 'drive end for a hand pump', 'tensioner bolt'])}: Ø${fmtD(D)} × ${L}, with a ${fmtD(across)} A/F hex on the end, ${sl} long. A spanner has to sit on every pair of faces.`,
       };

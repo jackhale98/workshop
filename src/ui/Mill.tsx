@@ -3,6 +3,8 @@ import { act, nudge, setUI, toast, useGame } from '../app/store';
 import * as M from '../game/mill';
 import { MILL_DEFS, depthGrid, radiusAt, sectionAt, topHeight, toolPos, type Axis, type MillEvent, type MillKind, type MillMeasure, type MillState } from '../sim/mill';
 import { INSTRUMENTS } from '../content/equipment';
+import { TOOLING, dividingSigma, type ToolingId } from '../game/tooling';
+import { ToolingCard } from './Lathe';
 import { Wheel } from './Wheel';
 
 const say = (e: MillEvent | MillEvent[] | string | null | undefined) => {
@@ -15,20 +17,19 @@ const say = (e: MillEvent | MillEvent[] | string | null | undefined) => {
 export function MillScreen() {
   const g = useGame();
   const [kind, setKind] = useState<MillKind>(g.hasMill && !g.flags.demo ? 'mill' : 'vslide');
-  const [tab, setTab] = useState<'machine' | 'restore'>('machine');
+  const [tab, setTab] = useState<'machine' | 'restore' | 'tooling'>('machine');
   return (
     <div className="stack">
       <h1>Milling</h1>
       <div className="row tight" role="tablist">
         <button role="tab" className={`btn sm ${kind === 'vslide' ? 'primary' : ''}`} onClick={() => setKind('vslide')}>On the lathe</button>
         <button role="tab" className={`btn sm ${kind === 'mill' ? 'primary' : ''}`} onClick={() => setKind('mill')}>The mill</button>
-        {kind === 'mill' && g.hasMill && <>
-          <span className="grow" />
-          <button className={`btn sm ${tab === 'machine' ? 'primary' : ''}`} onClick={() => setTab('machine')}>Work</button>
-          <button className={`btn sm ${tab === 'restore' ? 'primary' : ''}`} onClick={() => setTab('restore')}>Restore</button>
-        </>}
+        <span className="grow" />
+        <button className={`btn sm ${tab !== 'tooling' ? 'primary' : ''}`} onClick={() => setTab('machine')}>Work</button>
+        {kind === 'mill' && g.hasMill && <button className={`btn sm ${tab === 'restore' ? 'primary' : ''}`} onClick={() => setTab('restore')}>Restore</button>}
+        <button className={`btn sm ${tab === 'tooling' ? 'primary' : ''}`} onClick={() => setTab('tooling')} data-coach="tab:mill-tooling">Tooling</button>
       </div>
-      {kind === 'vslide' ? <VSlide /> : !g.hasMill ? <NoMill /> : tab === 'restore' ? <MillRestore /> : <Station kind="mill" />}
+      {tab === 'tooling' ? <CrossTooling /> : kind === 'vslide' ? <VSlide /> : !g.hasMill ? <NoMill /> : tab === 'restore' ? <MillRestore /> : <Station kind="mill" />}
     </div>
   );
 }
@@ -38,6 +39,22 @@ export function DemoLink() {
   const g = useGame();
   if (g.flags.demo) return null;
   return <a className="btn" href="?demo=mill">Try it in the demo shop</a>;
+}
+
+/** Tooling one machine makes for the other: the shop bootstrapping itself. */
+function CrossTooling() {
+  const g = useGame();
+  const ids = (Object.keys(TOOLING) as ToolingId[]).filter((id) => TOOLING[id].madeOn === 'mill' || TOOLING[id].improves === 'mill');
+  const dh = dividingSigma(g.tooling);
+  return (
+    <div className="stack">
+      <p className="small">Each machine can make the other better. A part is only as good as the machine that made it, so improvements climb in turns: the lathe turns the mill a new table nut, the mill mills the lathe a new gib… and both together make a dividing head.</p>
+      <div className="card"><div className="title">Dividing head {dh != null ? <span className="tag good">together</span> : <span className="tag warn">two parts to make</span>}</div>
+        <p className="small">{dh != null ? `On the mill, a part in it turns by any division — eighths, twelfths — to about ±${(2 * dh).toFixed(2)}°.` : 'A spindle turned on the lathe and a body milled on the mill. Together they index any number of faces, holes or teeth on the mill.'}</p>
+      </div>
+      {ids.map((id) => <ToolingCard key={id} id={id} />)}
+    </div>
+  );
 }
 
 function NoMill() {
@@ -126,9 +143,10 @@ function TurnRow({ kind }: { kind: MillKind }) {
   const g = useGame();
   const wk = g.mills![kind]!.st.work;
   if (!wk) return null;
-  const turns = wk.rect ? [90, 180] : [90, 60, 180];
+  const dh = kind === 'mill' && dividingSigma(g.tooling) != null;
+  const turns = wk.rect ? [90, 180] : dh ? [90, 60, 45, 30, 180] : [90, 60, 180];
   const nominal = Math.round(((wk.angle ?? 0) % 360 + 360) % 360 / 15) * 15 % 360;
-  const label = (d: number) => (d === 90 ? '¼ turn' : d === 60 ? '⅙ turn' : '½ turn');
+  const label = (d: number) => (d === 90 ? '¼ turn' : d === 60 ? '⅙ turn' : d === 45 ? '⅛ turn' : d === 30 ? '1/12 turn' : '½ turn');
   return (
     <div className="stack" style={{ gap: 4 }}>
       <div className="row tight" data-coach="row:turn">

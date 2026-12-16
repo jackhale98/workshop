@@ -427,7 +427,7 @@ function RestoreTab() {
       {/* the machine's restorations, in the order the registry lists them (game/machine.ts) */}
       {LATHE_COMPONENTS.filter((c) => c.code && RESTORE_CARDS[c.id]).map((c) => { const Card = RESTORE_CARDS[c.id]; return <Card key={c.id} />; })}
       {g.flags.metricStory && <ProjectCard />}
-      {(Object.keys(TOOLING) as ToolingId[]).map((id) => <ToolingCard key={id} id={id} />)}
+      {(Object.keys(TOOLING) as ToolingId[]).filter((id) => TOOLING[id].madeOn === 'lathe' || TOOLING[id].improves === 'lathe').map((id) => <ToolingCard key={id} id={id} />)}
       <div className="card">
         <div className="title">Bench grinder · touch up HSS tools</div>
         <div className="row tight">
@@ -532,7 +532,7 @@ function StudCard() {
 }
 
 /** A piece of shop tooling: knock one up quickly, or make it to the drawing — how well it's made sets what it does. */
-function ToolingCard({ id }: { id: ToolingId }) {
+export function ToolingCard({ id }: { id: ToolingId }) {
   const g = useGame();
   const def = TOOLING[id];
   const t = g.tooling[id];
@@ -543,16 +543,16 @@ function ToolingCard({ id }: { id: ToolingId }) {
   const verdict = chosen ? G.judgeTooling(g, id, chosen.id) : null;
   return (
     <div className="card">
-      <div className="title">Tooling · {def.name}</div>
+      <div className="title">Tooling · {def.name}{def.madeOn !== def.improves ? <span className="small muted"> · made on the {def.madeOn}, for the {def.improves}</span> : null}</div>
       <p className="small">{def.blurb}</p>
       <p className="small">{t.made ? <><b className="good">{t.how === 'drawing' ? 'Made to the drawing ✓' : 'Knocked up from an offcut ✓'}</b> — {def.effect(t.q)}.</> : 'Not made yet.'}</p>
       <div className="row tight">
-        {!t.made && <button className="btn" disabled={g.lathe.seized} onClick={() => act((d) => G.makeToolingQuick(d, id))}>Knock one up quickly ({def.quick.minutes} min, offcut)</button>}
+        {!t.made && def.quick && <button className="btn" disabled={g.lathe.seized} onClick={() => act((d) => G.makeToolingQuick(d, id))}>Knock one up quickly ({def.quick.minutes} min, offcut)</button>}
         <button className="btn sm" onClick={() => setShow((v) => !v)}>{show ? 'Hide the drawing' : t.made ? 'Make a better one to the drawing' : 'Make it to the drawing'}</button>
       </div>
       {show && <>
-        <Drawing job={{ title: def.name, features: def.drawing, materialId: def.materialId, qty: 1, units: 'metric' }} />
-        <p className="small muted">Make it on the lathe; it lands in your parts tray. Then fit it here: what you measure on it sets what it does.</p>
+        <Drawing job={{ title: def.name, features: def.drawing, materialId: def.materialId, qty: 1, units: 'metric', ...(def.stock ? { stock: def.stock } : {}) }} />
+        <p className="small muted">Make it on the {def.madeOn === 'mill' ? 'mill (or the vertical slide)' : 'lathe'}{def.stock ? `, from ${def.stock.shape === 'flat' ? 'flat bar' : 'a sawn block'} straight off the rack` : ''}; it lands in your parts tray. Then fit it here: how close to the drawing you got sets what it does.</p>
         {fits.length > 0 && <div className="row tight">
           <select value={chosen?.id ?? ''} onChange={(e) => setPick(e.target.value)} aria-label="Part to fit">{fits.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
           <button className="btn sm primary" disabled={!verdict?.ok} onClick={() => act((d) => G.fitTooling(d, id, chosen!.id))}>Fit it (15 min)</button>

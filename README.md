@@ -37,7 +37,8 @@ npm run e2e            # browser playthroughs on the build (phone + desktop); PW
 12. **An open job board:** customers send jobs made from features, some past what your shop can hold. Each one says whether you can do it and what would change that — a restoration, an instrument, a chuck, tooling or a gear.
 13. **Every career its own shop:** the inherited lathe is worn differently each run, the market charges its own prices, the regulars want different things, and a different new customer turns up partway through — a boatyard, a clockmaker or the model engineers. Share the seed (Paperwork → Career) and a friend gets the same shop.
 14. **Milling:** keyways, flats and cross-holes — first on the lathe with a vertical slide (the end mill in the chuck), then on a worn little mill of your own with four restorations: table nuts, gibs, tram the head, square the vise. Milled work is measured with the same instruments as turned work. Turn a part in the vise for squares and hexes; mill blocks and brackets straight from stock.
-15. **Settings (⚙):** several careers on one device, backups to a file, restore, start over.
+15. **Arc 2 — the machines make each other better:** the lathe turns the mill a new table nut and an edge finder, the mill mills the lathe a new gib, and both make a dividing head for an octagon. How close to the drawing you make each one sets what it does.
+16. **Settings (⚙):** several careers on one device, backups to a file, restore, start over.
 
 ## Layout
 

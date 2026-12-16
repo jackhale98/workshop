@@ -84,5 +84,11 @@ test('milling demo: a bracket from flat bar on the rack, and a square end turned
   await expect(page.getByText('A block turns onto its next face')).toBeVisible();
   await page.getByRole('button', { name: '½ turn' }).click();
   await expect(page.locator('.toast').last()).toContainText('Turned it 180°');
+  // the machines making each other better
+  await page.getByRole('button', { name: 'Tooling' }).click();
+  await expect(page.getByText('Tooling · Cross-slide gib')).toBeVisible();
+  await expect(page.getByText('Tooling · Mill table nut')).toBeVisible();
+  await expect(page.locator('.card', { hasText: 'Dividing head' }).first()).toContainText('two parts to make');
+  await page.screenshot({ path: info.outputPath('mill-tooling.png'), fullPage: true });
   await page.screenshot({ path: info.outputPath('flat-in-vise.png'), fullPage: true });
 });

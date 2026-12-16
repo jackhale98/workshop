@@ -14,6 +14,7 @@ import { clampWork, cutterClear, turnWork, flipRecord, holeOf, initMill, radiusA
 import { makeRoundStock, zoneStats, type Workpiece } from '../sim/workpiece';
 import { log, note, rngFor, spend, type GameState, type PartItem } from './state';
 import { startKeywayGuide } from './keywayGuide';
+import { dividingSigma } from './tooling';
 
 export interface MillSetup { st: MillState; item: PartItem | null; flip: boolean }
 /** The mill's own state in the career: as bought, and what's been done to it. */
@@ -66,7 +67,13 @@ function refresh(g: GameState, kind: MillKind) {
   s.st.cond = { ...c };
   s.st.x.b = c.bx; s.st.y.b = c.by; s.st.z.b = c.bz;
   s.st.rec.tram = s.flip ? -c.tram : c.tram;
-  s.st.touchSide = hasKit(g, 'edgefinder') ? 0.005 : 0.02;
+  const ef = g.tooling?.['edge-finder'];
+  s.st.touchSide = ef?.made ? 0.003 + 0.01 * (ef.q.k ?? 0.7) : hasKit(g, 'edgefinder') ? 0.005 : 0.02;
+}
+/** Bring every mounted setup up to date with the shop (after a made part changes a machine). */
+export function refreshMills(g: GameState) {
+  if (g.mills?.vslide) refresh(g, 'vslide');
+  if (g.mills?.mill && g.mill) { g.mills.mill.st.cond = { ...g.mill.cond }; refresh(g, 'mill'); }
 }
 
 /* ---------------- setting up ---------------- */
@@ -375,6 +382,8 @@ export function clampStock(g: GameState, kind: MillKind, stockId: string): strin
 export function turnHow(g: GameState, kind: MillKind, deg: number): { sigma: number; how: string; min: number } {
   const w = g.mills?.[kind]?.st.work;
   if (w?.rect) return { sigma: 0.1, how: 'on its face against the fixed jaw', min: 4 };
+  const dh = dividingSigma(g.tooling ?? ({} as never));
+  if (dh != null && kind === 'mill') return { sigma: dh, how: 'on the dividing head', min: 2 };
   if (hasKit(g, 'colletblock') && (deg % 60 === 0 || deg % 90 === 0)) return { sigma: 0.03, how: 'in the collet block', min: 2 };
   if (deg % 90 === 0) return { sigma: 0.3, how: 'squared up with a try-square', min: 5 };
   return { sigma: 1.5, how: 'by eye', min: 5 };

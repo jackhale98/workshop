@@ -34,6 +34,17 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0aa. Arc 2: the machines make each other better
+
+- **Shop tooling now spans both machines** (`game/tooling.ts`: `madeOn`, `improves`, optional quick version, optional stock). New items are judged against their drawing by the customer's own inspection (`byDrawing`): it must pass, and how close it came (k: 0 dead on, 1 just inside every tolerance) sets the number on the other machine.
+  - **Edge finder** (lathe → mill): Ø10 tip to −0.02. Touch-offs sideways to ±(0.003 + 0.01k) mm.
+  - **Mill table nut** (lathe → mill, bronze, drawing only; M1 done properly): table slack 0.012 + 0.05k (a worn mill rolls 0.25–0.45).
+  - **Cross-slide gib** (mill → lathe, from flat bar, four faces to 22 × 5.5): the lathe's cross-slide 0.82 + 0.13(1 − k) stiff (adjusted old gib 0.78).
+  - **Dividing head** (both): a spindle with two journals true to 0.02 (between centres, lathe) and a body squared on the mill. Assembled when both are fitted: on the mill a part turns by any division (¼, ⅙, ⅛, 1/12, ½) to σ 0.005 + 0.02 × mean k degrees.
+- **Story** (`story.ts`): `arc2` — buying the mill or bolting on the slide brings the margin note on making each other better; `octagon` — after the first cross-machine item made to a drawing, the makerspace asks for an octagon (key job, 160 ¤) that needs the dividing head; the Next line says how. Generated octagon bosses join the board (makerspace, model engineers); Ways up name "make the dividing head".
+- **UI:** Mill → Tooling lists what each machine can make for the other, and the dividing head's state; Lathe → Restore → Tooling lists what concerns the lathe. Save v11 fills in the new tooling.
+- Checked (tests/arc2): a rough nut 0.258 → 0.052, a good one → 0.037; a gib from flat bar took the lathe 0.45 → 0.865; the dividing head at σ 0.016° cut an octagon 0.06° true. A ridge left along a wide face reads as full thickness to the calipers — the lanes have to reach both edges.
+
 ## 0z. Turning the part in the vise; blocks and flat bar straight onto the mill
 
 - **Stamps carry an angle** ([u, v, w, r, kind, angle]; save v10 adds 0 to old records): how far the part had been turned in the vise when that cut was made. Turning (`turnWork`, Mill → "Turn it in the vise": ¼, ⅙, ½) needs the spindle stopped and the cutter clear; how well the new position is set: a round part squared with a try-square 0.3°, by eye 1.5°, in collet blocks (Market, 45 ¤) 0.03°; a block on its next face against the fixed jaw 0.1°. Touch off again after a turn.

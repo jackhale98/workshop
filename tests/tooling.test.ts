@@ -95,8 +95,8 @@ describe('tooling made to a drawing', () => {
     rough.endFace = { ra: 4, pass: 3, label: 'faced' };
     const a = TOOLING['carriage-stop'].judge(fine), b = TOOLING['carriage-stop'].judge(rough);
     expect(a.ok && b.ok).toBe(true);
-    expect(a.q.repeat!).toBeLessThan(TOOLING['carriage-stop'].quick.q.repeat!);
-    expect(b.q.repeat!).toBeGreaterThan(TOOLING['carriage-stop'].quick.q.repeat!);
+    expect(a.q.repeat!).toBeLessThan(TOOLING['carriage-stop'].quick!.q.repeat!);
+    expect(b.q.repeat!).toBeGreaterThan(TOOLING['carriage-stop'].quick!.q.repeat!);
     // fitted, it sets the machine's number
     const g = shop('tool1');
     g.parts.push({ id: 'cs', label: 'stop block', materialId: 'steel-1018', wp: fine, madeDay: 1, tapped: false });

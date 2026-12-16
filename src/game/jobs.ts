@@ -46,7 +46,7 @@ export type Feature =
   | { kind: 'flat'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number }
   /** milled: n faces round the part over [s0, s1] — a square (4) or hex (6) — the size across each opposite pair
    *  (nominal2: the second pair of a block that isn't square), and how true the faces are to each other, degrees */
-  | { kind: 'flats'; label: string; s0: number; s1: number; n: 4 | 6; nominal: number; nominal2?: number; plus: number; minus: number; ang: number }
+  | { kind: 'flats'; label: string; s0: number; s1: number; n: 4 | 6 | 8; nominal: number; nominal2?: number; plus: number; minus: number; ang: number }
   /** drilled down through a block or plate: holes at (s from the end, v from the centreline), each to ± pos */
   | { kind: 'holes'; label: string; pts: [number, number][]; dia: number; pos: number }
   /** drilled across, through, at s from the end: its diameter (a drill's), and ± on where it is */
@@ -253,7 +253,7 @@ function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat
     return { checks: [{ label: f.label, spec, actual: `${fmt(fl.across)} across`, ok: b.ok }], worst: b.r };
   }
   if (f.kind === 'flats') {
-    const name = f.n === 4 ? 'square' : 'hex';
+    const name = f.n === 4 ? 'square' : f.n === 6 ? 'hex' : 'octagon';
     const spec = `${fmt(f.nominal, 2)}${f.nominal2 ? ` × ${fmt(f.nominal2, 2)}` : ''} ±${f.plus} across, faces true to ${f.ang}°`;
     if (!rec) return none(spec);
     const angs = faceAngles(rec, f.s0, f.s1);
@@ -387,6 +387,15 @@ const jid = (p: string, rng: RngState) => `${p}-${Math.floor(next(rng) * 2 ** 32
 export function keyJob(key: string, day: number): Job {
   const base = { offeredDay: day, status: 'offered' as const, key, id: `key-${key}` };
   switch (key) {
+    case 'octagon':
+      return { ...base, customer: 'makerspace', title: 'Octagon for a regulator handle', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
+        brief: 'One of our members is building a live-steam loco and wants the regulator handle’s boss octagonal — eight faces, 18 across, true to each other. The collet blocks only do fours and sixes. If your mill had a dividing head…',
+        features: [
+          { kind: 'od', label: 'Shaft Ø', s0: 17.5, s1: 48.5, nominal: 20, plus: 0, minus: 0.08 },
+          { kind: 'flats', label: 'Octagon', s0: 0, s1: 16, n: 8, nominal: 18, plus: 0.05, minus: 0.05, ang: 0.5 },
+          { kind: 'length', label: 'Length', nominal: 50, plus: 0.3, minus: 0.3 },
+        ],
+        pay: 160, refHours: 3, deadlineDay: day + 14 };
     case 'hingepin':
       return { ...base, customer: 'neighbour', title: 'Gate hinge pin', kind: 'lathe', qty: 1, materialId: 'steel-1018', units: 'metric',
         brief: 'The pin in my top gate’s hinge has rusted half through and the gate drags on the ground. Could you turn me a new one? The hinge takes a 15 mm pin — it has to slide in without flopping about. I’ve left the old one on your bench.',

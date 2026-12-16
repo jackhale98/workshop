@@ -71,7 +71,7 @@ export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materi
           {f.n === 4 && !job.stock && <rect x={X(f.s1)} y={cy - h * 0.34} width={(f.s1 - f.s0) * scale} height={h * 0.68} fill="none" stroke={ink} strokeWidth="1.2" />}
           {f.n === 6 && !job.stock && <><line x1={X(f.s1)} y1={cy - h * 0.2} x2={X(f.s0)} y2={cy - h * 0.2} stroke={ink} /><line x1={X(f.s1)} y1={cy + h * 0.2} x2={X(f.s0)} y2={cy + h * 0.2} stroke={ink} /></>}
           <text x={X((f.s0 + f.s1) / 2)} y={top - 22} fontSize="12" fontFamily="var(--mono)" textAnchor="middle">
-            {f.n === 4 ? `□ ${f.nominal}${f.nominal2 ? ` × ${f.nominal2}` : ''}` : `HEX ${f.nominal}`} ±{f.plus} A/F{job.stock ? ', ALL FOUR FACES' : ''}, FACES TRUE TO {f.ang}°
+            {f.n === 4 ? `□ ${f.nominal}${f.nominal2 ? ` × ${f.nominal2}` : ''}` : f.n === 6 ? `HEX ${f.nominal}` : `OCTAGON ${f.nominal}`} ±{f.plus} A/F{job.stock ? ', ALL FOUR FACES' : ''}, FACES TRUE TO {f.ang}°
           </text>
         </g>;
         if (f.kind === 'holes') return <g key={`m${k}`}>
