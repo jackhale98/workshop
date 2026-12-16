@@ -83,6 +83,24 @@ const migrations: Record<number, (g: any) => any> = {
     if (g.lathe?.sim?.cond && t['carriage-stop'].made) g.lathe.sim.cond.stopRepeat ??= 0.01;
     return g;
   },
+  // v9 → v10: milling stamps carry the angle the part was turned to in the vise ([u, v, w, r, kind] → […, angle 0])
+  9: (g) => {
+    const fix = (rec: any) => {
+      if (!rec?.stamps || rec.stride === 6) return;
+      const out: number[] = [];
+      for (let i = 0; i + 4 < rec.stamps.length; i += 5) out.push(rec.stamps[i], rec.stamps[i + 1], rec.stamps[i + 2], rec.stamps[i + 3], rec.stamps[i + 4], 0);
+      rec.stamps = out;
+    };
+    const seen = new Set<unknown>();
+    const walk = (o: any) => {
+      if (!o || typeof o !== 'object' || seen.has(o)) return;
+      seen.add(o);
+      if (Array.isArray(o.stamps) && typeof o.tram === 'number') { fix(o); return; }
+      for (const k of Object.keys(o)) walk(o[k]);
+    };
+    walk(g);
+    return g;
+  },
 };
 
 /** Every saved surface (in the sim, the parts tray, stock offcuts, four-jaw bases) gets a zero array for a new error source. */

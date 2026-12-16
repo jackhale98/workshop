@@ -27,7 +27,11 @@ export function millDemo(): GameState {
   g.cash = 300; // enough for a collet chuck and an edge finder, to see what they change
 
   part(g, 'demo-shaft-60', 'Shaft Ø20 × 60 (for the keyway)', 19.98, 60);
-  part(g, 'demo-shaft-60b', 'Shaft Ø20 × 60 (a spare)', 19.98, 60);
+  part(g, 'demo-shaft-60b', 'Shaft Ø20 × 60 (for the square end)', 19.98, 60);
+  g.stock.push(
+    { id: 'demo-flat', materialId: 'al-6061', shape: 'flat', dia: 25.4, thick: 6.35, length: 80, label: 'Aluminium flat 25.4 × 6.35 × 80 mm (sawn)' },
+    { id: 'demo-block', materialId: 'steel-1018', shape: 'square', dia: 25.4, length: 45, label: 'Mild steel □25.4 × 45 mm (sawn block)' },
+  );
   part(g, 'demo-pin-16', 'Pin Ø16 × 40 (for the flat)', 15.98, 40);
   part(g, 'demo-pin-12', 'Pin Ø12 × 50 (for the cross-hole)', 11.96, 50);
   part(g, 'demo-shaft-140', 'Shaft Ø20 × 140 (too long for the slide)', 19.98, 140);
@@ -74,6 +78,27 @@ export function millDemo(): GameState {
       ],
     }),
   );
-  note(g, 'Demo shop', 'A shop set up for milling: the vertical slide, end mills, an indicator and a worn mill are yours, and the parts in the tray are already turned. Nothing here is saved — your own career is untouched. Start at Mill → On the lathe.');
+  g.jobs.push(
+    job({
+      id: 'demo-square', customer: 'neighbour', title: 'Square-ended shaft, 13 square',
+      brief: 'A crank for the old mangle: the spare Ø20 shaft with a 13 mm square on the end, 14 long. Mill a face, turn it a quarter in the vise (Turn it: ¼), touch the top again, mill the next. Four faces.',
+      materialId: 'steel-1018', pay: 55, refHours: 1.8, deadlineDay: 10,
+      features: [
+        { kind: 'od', label: 'Shaft Ø', s0: 15.5, s1: 58.5, nominal: 20, plus: 0, minus: 0.08 },
+        { kind: 'flats', label: 'Square', s0: 0, s1: 14, n: 4, nominal: 13, plus: 0.08, minus: 0.08, ang: 1 },
+        { kind: 'length', label: 'Length', nominal: 60, plus: 0.3, minus: 0.3 },
+      ],
+    }),
+    job({
+      id: 'demo-bracket', customer: 'makerspace', title: 'Bracket, 2 holes, 80 long', stock: { shape: 'flat', w: 25.4, t: 6.35 },
+      brief: 'A shelf bracket from the aluminium flat bar on the rack: clamp it straight from the rack, find the side and the end, then centre drill and drill two Ø6 holes on the centreline, 12 and 68 from one end.',
+      materialId: 'al-6061', pay: 35, refHours: 1, deadlineDay: 10,
+      features: [
+        { kind: 'holes', label: 'Hole', pts: [[12, 0], [68, 0]], dia: 6, pos: 0.15 },
+        { kind: 'length', label: 'Length (sawn)', nominal: 80, plus: 0.5, minus: 0.5 },
+      ],
+    }),
+  );
+  note(g, 'Demo shop', 'A shop set up for milling: the vertical slide, end mills, an indicator and a worn mill are yours, the parts in the tray are already turned, and there’s a block and some flat bar on the rack. Nothing here is saved — your own career is untouched. Start at Mill → On the lathe.');
   return g;
 }

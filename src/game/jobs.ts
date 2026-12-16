@@ -9,7 +9,7 @@ export const THREAD_SPECS: Record<ThreadKey, StudSpec> = { 'axle-stud': AXLE_STU
 export const leadError = (tpi: number, nominalPitch: number, over: number) => over * Math.abs(25.4 / tpi / nominalPitch - 1);
 
 export const THREAD_NAMES = { 'axle-stud': '½-20 UNF', m10: 'M10 × 1.5', 'm12-screw': 'M12 × 1.75' } as const;
-import { flatOf, holeOf, keywayOf } from '../sim/mill';
+import { faceAngles, flatOf, holeOf, keywayOf } from '../sim/mill';
 import { flipWp, idxFromEnd, poseOf, solidAt, zoneStats, type Workpiece } from '../sim/workpiece';
 import { buildSolid, contoursAt } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
@@ -44,6 +44,11 @@ export type Feature =
   | { kind: 'keyway'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number; depth: number; dPlus: number; dMinus: number; sym: number }
   /** milled: a flat over [s0, s1], toleranced by the size across it */
   | { kind: 'flat'; label: string; s0: number; s1: number; nominal: number; plus: number; minus: number }
+  /** milled: n faces round the part over [s0, s1] — a square (4) or hex (6) — the size across each opposite pair
+   *  (nominal2: the second pair of a block that isn't square), and how true the faces are to each other, degrees */
+  | { kind: 'flats'; label: string; s0: number; s1: number; n: 4 | 6; nominal: number; nominal2?: number; plus: number; minus: number; ang: number }
+  /** drilled down through a block or plate: holes at (s from the end, v from the centreline), each to ± pos */
+  | { kind: 'holes'; label: string; pts: [number, number][]; dia: number; pos: number }
   /** drilled across, through, at s from the end: its diameter (a drill's), and ± on where it is */
   | { kind: 'xhole'; label: string; s: number; dia: number; pos: number }
   | { kind: 'thread'; label: string; spec: ThreadKey | 'custom'; /** a generated job's thread and nut, and its name */ stud?: StudSpec; name?: string; /** lead: how far N pitches may be off over this length, mm */ lead?: { over: number; max: number } };
@@ -73,6 +78,8 @@ export interface Job {
   result?: DeliveryResult;
   /** a generated offer stays on the board until this day (default: three days) */
   expiresDay?: number;
+  /** made from a block or flat bar straight on the mill, not turned: its section as sawn */
+  stock?: { shape: 'square' | 'flat'; w: number; t: number };
   /** how a generated job was made: its shape, and how far past the shop it was pitched */
   gen?: { arch: string; tier: 'easy' | 'past' | 'far' };
 }
@@ -157,7 +164,7 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       }
       continue;
     }
-    if (f.kind === 'keyway' || f.kind === 'flat' || f.kind === 'xhole') {
+    if (f.kind === 'keyway' || f.kind === 'flat' || f.kind === 'xhole' || f.kind === 'flats' || f.kind === 'holes') {
       const res = millCheck(part, f);
       for (const c of res.checks) checks.push(c);
       worst = Math.max(worst, res.worst);
@@ -201,8 +208,18 @@ function radiusOver(part: Workpiece, s0: number, s1: number) {
   return (z?.max ?? part.stockDia) / 2;
 }
 
+/** How far a face stands from the part's centre at that angle: cut (the highest of it), or as it was. */
+function faceTop(part: Workpiece, rec: NonNullable<Workpiece['milled']>, s0: number, s1: number, a: number) {
+  const quarter = Math.round(a / 90) % 2 !== 0;
+  const b = part.block;
+  const R = b ? (quarter ? b.w / 2 : b.t / 2) : radiusOver(part, s0, s1);
+  const halfW = b ? (quarter ? b.t / 2 : b.w / 2) : R;
+  const fl = flatOf(rec, R, s0, s1, a, R, halfW);
+  return fl ? fl.top : R;
+}
+
 /** A milled feature checked from what the cutter left (sim/mill). */
-function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat' | 'xhole' }>): { checks: FeatureCheck[]; worst: number } {
+function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat' | 'xhole' | 'flats' | 'holes' }>): { checks: FeatureCheck[]; worst: number } {
   const rec = part.milled;
   const none = (what: string) => ({ checks: [{ label: f.label, spec: what, actual: 'not there', ok: false }], worst: 99 });
   const band = (v: number, nom: number, plus: number, minus: number) => {
@@ -234,6 +251,42 @@ function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat
     if (!fl || fl.across > 2 * R - 0.01) return none(spec);
     const b = band(fl.across, f.nominal, f.plus, f.minus);
     return { checks: [{ label: f.label, spec, actual: `${fmt(fl.across)} across`, ok: b.ok }], worst: b.r };
+  }
+  if (f.kind === 'flats') {
+    const name = f.n === 4 ? 'square' : 'hex';
+    const spec = `${fmt(f.nominal, 2)}${f.nominal2 ? ` × ${fmt(f.nominal2, 2)}` : ''} ±${f.plus} across, faces true to ${f.ang}°`;
+    if (!rec) return none(spec);
+    const angs = faceAngles(rec, f.s0, f.s1);
+    if (angs.length < f.n) return { checks: [{ label: f.label, spec, actual: `${angs.length} of ${f.n} faces`, ok: false }], worst: 99 };
+    // half of the faces, each with the one opposite it
+    const base = angs[0], step = 360 / f.n;
+    const near = (a: number) => angs.reduce((b, x) => (Math.abs(((x - a + 540) % 360) - 180) < Math.abs(((b - a + 540) % 360) - 180) ? x : b), angs[0]);
+    const off = Math.max(...Array.from({ length: f.n }, (_, k) => Math.abs(((near(base + k * step) - (base + k * step) + 540) % 360) - 180)));
+    const checks: FeatureCheck[] = []; let worst = off / Math.max(f.ang, 1e-6);
+    for (let k = 0; k < f.n / 2; k++) {
+      const a = near(base + k * step), b = near(base + k * step + 180);
+      const ta = faceTop(part, rec, f.s0, f.s1, a), tb = faceTop(part, rec, f.s0, f.s1, b);
+      const across = ta + tb, nom = k % 2 === 1 && f.nominal2 ? f.nominal2 : f.nominal;
+      const r = band(across, nom, f.plus, f.minus);
+      checks.push({ label: `${f.label} across ${k + 1}`, spec: `${fmt(nom, 2)} ±${f.plus}`, actual: fmt(across), ok: r.ok });
+      worst = Math.max(worst, r.r);
+    }
+    checks.push({ label: `${f.label} faces true`, spec: `within ${f.ang}° (a ${name})`, actual: `${off.toFixed(2)}° out`, ok: off <= f.ang });
+    return { checks, worst };
+  }
+  if (f.kind === 'holes') {
+    const T = part.block ? part.block.t / 2 : part.stockDia / 2;
+    const checks: FeatureCheck[] = []; let worst = 0;
+    f.pts.forEach(([su, sv], k) => {
+      const h = rec ? holeOf(rec, T, su, sv, -T) : null;
+      const spec = `Ø${f.dia} through at ${fmt(su, 1)}, ${sv === 0 ? 'on the centreline' : `${fmt(sv, 1)} across`} ±${f.pos}`;
+      if (!h) { checks.push({ label: `${f.label} ${k + 1}`, spec, actual: 'not there', ok: false }); worst = 99; return; }
+      const miss = Math.hypot(h.at - su, h.off - sv);
+      const ok = h.through && miss <= f.pos && h.dia >= f.dia - 0.01 && h.dia <= f.dia + 0.15;
+      checks.push({ label: `${f.label} ${k + 1}`, spec, actual: `Ø${fmt(h.dia, 2)} ${h.through ? 'through' : 'not through'}, ${fmt(miss, 2)} off`, ok });
+      worst = Math.max(worst, ok ? miss / Math.max(f.pos, 1e-6) : 2);
+    });
+    return { checks, worst };
   }
   const R = radiusOver(part, f.s - 2, f.s + 2);
   const spec = `Ø${f.dia} through, ${fmt(f.s, 1)} ±${f.pos} from the end`;

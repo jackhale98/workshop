@@ -64,8 +64,16 @@ export const MILL_DEFS: Record<MillKind, MillDef> = {
 };
 
 export interface MillTool { id: string; kind: 'endmill' | 'drill' | 'centre'; dia: number }
-export interface MillWork { shape: 'round' | 'square'; size: number; len: number; materialId: string; /** a turned part's radius every 0.5 mm along u (else size / 2 all along) */ prof?: number[] }
-/** What the cutter left, in the part's frame: stamps of [u, v, w, r, kind] (kind 0 end mill, 1 drill, 2 centre). */
+export interface MillWork {
+  shape: 'round' | 'square'; size: number; len: number; materialId: string;
+  /** a turned part's radius every 0.5 mm along u (else size / 2 all along) */
+  prof?: number[];
+  /** a block or flat bar: its width (across, v) and thickness (up, w) as it first went in */
+  rect?: { w: number; t: number };
+  /** how far it's been turned in the vise since it first went in, degrees (with the error of setting it) */
+  angle?: number;
+}
+/** What the cutter left, in the part's frame: stamps of [u, v, w, r, kind, angle] (kind 0 end mill, 1 drill, 2 centre; angle: how the part was turned in the vise, degrees). */
 export interface MillRecord { stamps: number[]; tram: number }
 
 export interface MillState {
@@ -88,7 +96,7 @@ export interface MillState {
 
 export interface MillEvent { type: 'info' | 'warn' | 'bad' | 'good'; message: string }
 
-const STAMP = 5;
+const STAMP = 6;
 /** chip thickness when feeding by hand, mm/tooth [BAL] */
 const HAND_CHIP = 0.012;
 
@@ -106,17 +114,22 @@ export function initMill(kind: MillKind, cond: MillCond, seed: string): MillStat
 
 const rngOf = (st: MillState, label: string): RngState => split(makeRng(st.rngSeed), `${label}:${++st.seq}`);
 const half = (w: MillWork) => w.size / 2;
-/** The part's radius at u. */
-export const radiusAt = (w: MillWork, u: number) => (w.prof ? w.prof[Math.max(0, Math.min(w.prof.length - 1, Math.round(u / 0.5)))] : w.size / 2);
+/** A block's half-width and half-height as it sits now (quarter turns swap them). */
+const rectNow = (w: MillWork) => { const q = Math.round((w.angle ?? 0) / 90) % 2 !== 0; const r = w.rect!; return q ? { hw: r.t / 2, ht: r.w / 2 } : { hw: r.w / 2, ht: r.t / 2 }; };
+/** The part's radius at u (a block: its half-width as it sits). */
+export const radiusAt = (w: MillWork, u: number) => (w.rect ? rectNow(w).hw : w.prof ? w.prof[Math.max(0, Math.min(w.prof.length - 1, Math.round(u / 0.5)))] : w.size / 2);
+/** How high the part's top stands above its centre, before cutting. */
+export const topHeight = (w: MillWork, u: number) => (w.rect ? rectNow(w).ht : radiusAt(w, u));
 
 /** The part's top at v (before any cutting), at u along it. */
 export function topAt(w: MillWork, v: number, u = -1): number {
+  if (w.rect) { const r = rectNow(w); return Math.abs(v) >= r.hw ? -Infinity : r.ht; }
   const R = u >= 0 ? radiusAt(w, u) : half(w);
   if (Math.abs(v) >= R) return -Infinity;
   return w.shape === 'round' ? Math.sqrt(R * R - v * v) : R;
 }
 /** Half the part's width at height w (where a cutter's side would touch it). */
-const halfWidthAt = (wk: MillWork, w: number, u = -1) => { const R = u >= 0 ? radiusAt(wk, u) : half(wk); return wk.shape === 'round' ? (w <= 0 ? R : Math.sqrt(Math.max(0, R * R - w * w))) : R; };
+const halfWidthAt = (wk: MillWork, w: number, u = -1) => { if (wk.rect) return rectNow(wk).hw; const R = u >= 0 ? radiusAt(wk, u) : half(wk); return wk.shape === 'round' ? (w <= 0 ? R : Math.sqrt(Math.max(0, R * R - w * w))) : R; };
 
 export function toolPos(st: MillState) {
   const u = st.x.p + st.off.x;
@@ -131,20 +144,79 @@ const HMS = new Map<string, HM>();
 
 function hmFor(st: MillState): HM | null {
   const wk = st.work; if (!wk) return null;
-  const key = `${wk.shape}:${wk.size}:${wk.len}:${wk.prof?.length ?? 0}`;
+  const key = `${wk.shape}:${wk.size}:${wk.len}:${wk.prof?.length ?? 0}:${(wk.angle ?? 0).toFixed(3)}`;
   let h = HMS.get(st.id);
   if (!h || h.key !== key || h.applied > st.rec.stamps.length) {
     const cell = 0.2, R = half(wk);
     const u0 = -2, v0 = -(R + 1);
     const nu = Math.ceil((wk.len + 4) / cell), nv = Math.ceil((2 * R + 2) / cell);
     const top = new Float32Array(nu * nv);
-    for (let i = 0; i < nu; i++) { const u = u0 + (i + 0.5) * cell; for (let j = 0; j < nv; j++) top[i * nv + j] = u < 0 || u > wk.len ? -Infinity : topAt(wk, v0 + (j + 0.5) * cell, u); }
+    const faces = facesOtherThan(st.rec, wk.angle ?? 0);
+    for (let i = 0; i < nu; i++) {
+      const u = u0 + (i + 0.5) * cell;
+      for (let j = 0; j < nv; j++) {
+        const v = v0 + (j + 0.5) * cell;
+        let t = u < 0 || u > wk.len ? -Infinity : topAt(wk, v, u);
+        for (const f of faces) if (u >= f.u0 && u <= f.u1) t = Math.min(t, planeTop(f, v, (wk.angle ?? 0)));
+        top[i * nv + j] = t;
+      }
+    }
     h = { cell, nu, nv, u0, v0, top, applied: 0, key };
     HMS.set(st.id, h);
   }
   const s = st.rec.stamps;
-  for (; h.applied < s.length; h.applied += STAMP) carve(h, s[h.applied], s[h.applied + 1], s[h.applied + 2], s[h.applied + 3], st.rec.tram);
+  const now = wk.angle ?? 0;
+  for (; h.applied < s.length; h.applied += STAMP) if (sameAngle(s[h.applied + 5], now)) carve(h, s[h.applied], s[h.applied + 1], s[h.applied + 2], s[h.applied + 3], st.rec.tram);
   return h;
+}
+
+const sameAngle = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180) < 0.5;
+
+/** Faces milled with the part turned another way, each as a plane: its angle, its height, where it runs. */
+interface Face { ang: number; h: number; u0: number; u1: number; v0: number; v1: number }
+function facesOtherThan(rec: MillRecord, now: number): Face[] {
+  const by = new Map<number, Face>();
+  const s = rec.stamps;
+  for (let i = 0; i < s.length; i += STAMP) {
+    if (s[i + 4] !== 0 || sameAngle(s[i + 5], now)) continue;
+    const k = Math.round(s[i + 5] * 10) / 10;
+    const f = by.get(k) ?? { ang: s[i + 5], h: -Infinity, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity };
+    // the face stands as high as its highest pass (the calipers find that)
+    f.h = Math.max(f.h, s[i + 2]); f.u0 = Math.min(f.u0, s[i] - s[i + 3]); f.u1 = Math.max(f.u1, s[i] + s[i + 3]);
+    f.v0 = Math.min(f.v0, s[i + 1] - s[i + 3]); f.v1 = Math.max(f.v1, s[i + 1] + s[i + 3]);
+    by.set(k, f);
+  }
+  return [...by.values()];
+}
+
+/** How high material stands at v (now) where a face cut at another angle has taken it down. */
+function planeTop(f: Face, v: number, now: number) {
+  const d = ((f.ang - now) * Math.PI) / 180, c = Math.cos(d), sn = Math.sin(d);
+  if (c > 0.05) {
+    const w = (f.h - v * sn) / c;
+    const vf = v * c - w * sn;            // where that point is across the face, in the face's own frame
+    return vf >= f.v0 && vf <= f.v1 ? w : Infinity;
+  }
+  if (c > -0.05) return v * sn >= f.h ? -Infinity : Infinity;   // a face on the side: gone past it
+  return Infinity;                                                // a face underneath: no limit from above
+}
+
+/**
+ * Turn the part in the vise by deg (about its own axis). sigma: how well the new position is set, degrees
+ * (a try-square, by eye, a collet block). A block turns only by quarters and keeps a side on the fixed jaw.
+ */
+export function turnWork(st: MillState, deg: number, sigma: number): MillEvent {
+  const wk = st.work; if (!wk) return { type: 'warn', message: 'Nothing in the vise.' };
+  if (st.spindle) return { type: 'warn', message: 'Stop the spindle first.' };
+  const p = toolPos(st);
+  if (p.u + toolR(st) > 0 && p.u - toolR(st) < wk.len && p.w < topHeight(wk, Math.max(0, Math.min(wk.len, p.u))) + 1 && Math.abs(p.v) < radiusAt(wk, 0) + toolR(st)) return { type: 'warn', message: 'Wind the cutter up clear of the work first.' };
+  if (wk.rect && Math.abs(deg % 90) > 1e-6) return { type: 'warn', message: 'A block goes in the vise on its faces: quarter turns only.' };
+  const before = wk.rect ? rectNow(wk).hw : 0;
+  wk.angle = (wk.angle ?? 0) + deg + normal(rngOf(st, 'turn'), 0, sigma);
+  // a block's side stays against the fixed jaw: its centre moves if its width changed
+  if (wk.rect) st.off.y += rectNow(wk).hw - before;
+  HMS.delete(st.id);
+  return { type: 'good', message: `Turned it ${deg}° in the vise. Touch off again before you trust the dials.` };
 }
 
 function carve(h: HM, u: number, v: number, w: number, r: number, tram: number) {
@@ -257,12 +329,12 @@ export function millTurn(st: MillState, axis: Axis, grads: number): MillEvent[] 
 }
 
 function pushStamp(st: MillState, u: number, v: number, w: number, r: number, kind: number) {
-  const s = st.rec.stamps, n = s.length;
+  const s = st.rec.stamps, n = s.length, ang = Math.round((st.work?.angle ?? 0) * 1e4) / 1e4;
   if (n >= STAMP) {
-    const du = s[n - 5] - u, dv = s[n - 4] - v, dw = s[n - 3] - w;
-    if (s[n - 1] === kind && du * du + dv * dv < 0.0016 && Math.abs(dw) < 0.002) return;
+    const du = s[n - 6] - u, dv = s[n - 5] - v, dw = s[n - 4] - w;
+    if (s[n - 2] === kind && s[n - 1] === ang && du * du + dv * dv < 0.0016 && Math.abs(dw) < 0.002) return;
   }
-  s.push(Math.round(u * 1e4) / 1e4, Math.round(v * 1e4) / 1e4, Math.round(w * 1e4) / 1e4, Math.round(r * 1e4) / 1e4, kind);
+  s.push(Math.round(u * 1e4) / 1e4, Math.round(v * 1e4) / 1e4, Math.round(w * 1e4) / 1e4, Math.round(r * 1e4) / 1e4, kind, ang);
 }
 
 const hasMark = (rec: MillRecord, u: number, v: number) => {
@@ -294,11 +366,11 @@ export function millTouch(st: MillState, axis: Axis): MillEvent {
     if (p.w < top) return { type: 'warn', message: 'The cutter’s already below the top.' };
     need = top + Math.abs(normal(rr, 0, st.touchTop)) - p.w;
   } else if (axis === 'y') {
-    if (p.v + r > -halfWidthAt(wk, p.w, Math.max(0, p.u)) + 0.01 || p.w >= radiusAt(wk, Math.max(0, p.u)) - 0.3) return { type: 'warn', message: 'Bring the cutter down beside the work first, clear of its side.' };
+    if (p.v + r > -halfWidthAt(wk, p.w, Math.max(0, p.u)) + 0.01 || p.w >= topHeight(wk, Math.max(0, p.u)) - 0.3) return { type: 'warn', message: 'Bring the cutter down beside the work first, clear of its side.' };
     if (p.u < 0 || p.u > wk.len) return { type: 'warn', message: 'The cutter isn’t alongside the work.' };
     need = -halfWidthAt(wk, p.w, p.u) - r - Math.abs(normal(rr, 0, st.touchSide)) - p.v;
   } else {
-    if (p.u + r > 0.01 || p.w >= radiusAt(wk, 0) - 0.3 || Math.abs(p.v) > half(wk)) return { type: 'warn', message: 'Bring the cutter down just off the end of the work first.' };
+    if (p.u + r > 0.01 || p.w >= topHeight(wk, 0) - 0.3 || Math.abs(p.v) > half(wk)) return { type: 'warn', message: 'Bring the cutter down just off the end of the work first.' };
     need = -r - Math.abs(normal(rr, 0, st.touchSide)) - p.u;
   }
   // feed it in through the screw, slack and all, until it's there
@@ -331,15 +403,25 @@ export function sectionAt(st: MillState, u: number, step = 0.25): [number, numbe
 
 /* ---------------- what was cut: the drawing's features ---------------- */
 
-const stampsOf = (rec: MillRecord, kind: number) => {
-  const out: { u: number; v: number; w: number; r: number }[] = [];
-  for (let i = 0; i < rec.stamps.length; i += STAMP) if (rec.stamps[i + 4] === kind) out.push({ u: rec.stamps[i], v: rec.stamps[i + 1], w: rec.stamps[i + 2], r: rec.stamps[i + 3] });
+const stampsOf = (rec: MillRecord, kind: number, angle: number | null = 0) => {
+  const out: { u: number; v: number; w: number; r: number; a: number }[] = [];
+  for (let i = 0; i < rec.stamps.length; i += STAMP) {
+    if (rec.stamps[i + 4] !== kind || (angle != null && !sameAngle(rec.stamps[i + 5], angle))) continue;
+    out.push({ u: rec.stamps[i], v: rec.stamps[i + 1], w: rec.stamps[i + 2], r: rec.stamps[i + 3], a: rec.stamps[i + 5] });
+  }
   return out;
 };
 
+/** The angles the part was milled at with an end mill (each face's real angle, errors and all). */
+export function faceAngles(rec: MillRecord, s0 = -Infinity, s1 = Infinity): number[] {
+  const out: number[] = [];
+  for (const p of stampsOf(rec, 0, null)) if (p.u + p.r > s0 && p.u - p.r < s1 && !out.some((a) => sameAngle(a, p.a))) out.push(p.a);
+  return out.sort((a, b) => a - b);
+}
+
 /** A keyway along [s0, s1] on a round part: width, depth below the crown, how far off centre, and where it runs. */
-export function keywayOf(rec: MillRecord, R: number, s0: number, s1: number) {
-  const all = stampsOf(rec, 0).filter((p) => p.u + p.r > s0 - 1 && p.u - p.r < s1 + 1 && p.w < R - 0.3 && Math.abs(p.v) < R);
+export function keywayOf(rec: MillRecord, R: number, s0: number, s1: number, angle = 0) {
+  const all = stampsOf(rec, 0, angle).filter((p) => p.u + p.r > s0 - 1 && p.u - p.r < s1 + 1 && p.w < R - 0.3 && Math.abs(p.v) < R);
   if (!all.length) return null;
   const mid = all.filter((p) => p.u - p.r >= s0 - 0.5 && p.u + p.r <= s1 + 0.5 && p.u > Math.min(...all.map((q) => q.u)) + p.r && p.u < Math.max(...all.map((q) => q.u)) - p.r);
   const use = mid.length ? mid : all;
@@ -351,15 +433,15 @@ export function keywayOf(rec: MillRecord, R: number, s0: number, s1: number) {
 }
 
 /** A flat over [s0, s1] on a round part: the size across it (what calipers read), and how far it is from flat. */
-export function flatOf(rec: MillRecord, R: number, s0: number, s1: number) {
-  const ps = stampsOf(rec, 0).filter((p) => p.u + p.r > s0 && p.u - p.r < s1);
+export function flatOf(rec: MillRecord, R: number, s0: number, s1: number, angle = 0, top = R, halfW = R) {
+  const ps = stampsOf(rec, 0, angle).filter((p) => p.u + p.r > s0 && p.u - p.r < s1);
   if (!ps.length) return null;
   let hiS = -Infinity, loCut = Infinity, hiCut = -Infinity;
   const nu = 10;
   for (let a = 0; a <= nu; a++) {
     const u = s0 + 0.4 + ((s1 - s0 - 0.8) * a) / nu;
-    for (let v = -R + 0.05; v <= R - 0.05; v += 0.2) {
-      let surf = Math.sqrt(R * R - v * v), cut = false;
+    for (let v = -halfW + 0.05; v <= halfW - 0.05; v += 0.2) {
+      let surf = top === R && halfW === R ? Math.sqrt(R * R - v * v) : top, cut = false;
       for (const p of ps) {
         const du = u - p.u, dv = v - p.v;
         if (du * du + dv * dv > p.r * p.r) continue;
@@ -370,23 +452,23 @@ export function flatOf(rec: MillRecord, R: number, s0: number, s1: number) {
       if (cut) { loCut = Math.min(loCut, surf); hiCut = Math.max(hiCut, surf); }
     }
   }
-  return { across: R + hiS, flatness: isFinite(hiCut) ? hiCut - loCut : 0 };
+  return { across: R + hiS, top: hiS, flatness: isFinite(hiCut) ? hiCut - loCut : 0 };
 }
 
 /** A hole drilled across near s: its size, where it is, how far off the axis, and whether it goes through. */
-export function holeOf(rec: MillRecord, R: number, s: number) {
-  const ps = stampsOf(rec, 1).filter((p) => Math.abs(p.u - s) < 4 && p.w < R - 0.2);
+export function holeOf(rec: MillRecord, R: number, s: number, v: number | null = null, bottom = -R) {
+  const ps = stampsOf(rec, 1, null).filter((p) => Math.abs(p.u - s) < 4 && (v == null || Math.abs(p.v - v) < 4) && p.w < R - 0.2);
   if (!ps.length) return null;
   const deep = ps.filter((p) => p.w < 0);
   const use = deep.length ? deep : ps;
   const mean = (f: (p: { u: number; v: number }) => number) => use.reduce((a, p) => a + f(p), 0) / use.length;
-  return { dia: 2 * Math.max(...use.map((p) => p.r)), at: mean((p) => p.u), off: mean((p) => p.v), through: Math.min(...ps.map((p) => p.w)) < -R + 0.3 };
+  return { dia: 2 * Math.max(...use.map((p) => p.r)), at: mean((p) => p.u), off: mean((p) => p.v), through: Math.min(...ps.map((p) => p.w)) < bottom + 0.3 };
 }
 
 /** The record turned end for end (the part put in the other way round): u → L − u, v → −v. */
 export function flipRecord(rec: MillRecord, L: number): MillRecord {
   const s = rec.stamps.slice();
-  for (let i = 0; i < s.length; i += STAMP) { s[i] = Math.round((L - s[i]) * 1e4) / 1e4; s[i + 1] = -s[i + 1]; }
+  for (let i = 0; i < s.length; i += STAMP) { s[i] = Math.round((L - s[i]) * 1e4) / 1e4; s[i + 1] = -s[i + 1]; s[i + 5] = -s[i + 5]; }
   return { stamps: s, tram: -rec.tram };
 }
 
@@ -438,13 +520,16 @@ export function millTruth(st: MillState, what: MillMeasure, u: number, u2 = u, p
   if (u < 0 || u > wk.len) return `That’s off the part (it’s ${wk.len.toFixed(0)} long).`;
   const R = radiusAt(wk, u);
   if (what === 'across-flat') {
+    // the calipers sit on the face that's up and whatever is opposite it: the round, or another face
     const h = hmFor(st)!;
     let top = -Infinity;
     for (let v = -R + 0.05; v <= R - 0.05; v += 0.1) top = Math.max(top, Math.min(topAt(wk, v, u), surfaceAt(h, u, v)));
-    return R + top;
+    const now = wk.angle ?? 0;
+    const opp = facesOtherThan(st.rec, now).find((f) => sameAngle(f.ang, now + 180) && u >= f.u0 && u <= f.u1);
+    return top + (opp ? opp.h : topHeight(wk, u));
   }
   if (what === 'hole-pin') {
-    const hole = holeOf(st.rec, R, u);
+    const hole = holeOf(st.rec, R, u, null, -topHeight(wk, u));
     if (!hole || !hole.through) return 'No hole through there for a pin.';
     return hole.at - pin / 2;
   }
@@ -470,5 +555,5 @@ export function cutterClear(st: MillState): boolean {
   const p = toolPos(st), r = toolR(st);
   if (p.u + r < 0 || p.u - r > wk.len) return true;
   if (Math.abs(p.v) > radiusAt(wk, Math.max(0, Math.min(wk.len, p.u))) + r) return true;
-  return p.w > radiusAt(wk, Math.max(0, Math.min(wk.len, p.u))) + 2;
+  return p.w > topHeight(wk, Math.max(0, Math.min(wk.len, p.u))) + 2;
 }

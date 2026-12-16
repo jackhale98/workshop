@@ -10,8 +10,8 @@ import { makeRng, normal, split, uniform } from '../core/rng';
 import { DRILLS, INSTRUMENTS } from '../content/equipment';
 import { instrumentBias, measure, type Reading } from '../sim/measure';
 import { CUSTOMERS, type Feature } from './jobs';
-import { clampWork, cutterClear, flipRecord, holeOf, initMill, radiusAt, millTouch, millTruth, millTurn, millZero, setTool, MILL_DEFS, type MillMeasure, type Axis, type MillCond, type MillEvent, type MillKind, type MillRecord, type MillState, type MillTool, type MillWork } from '../sim/mill';
-import { zoneStats, type Workpiece } from '../sim/workpiece';
+import { clampWork, cutterClear, turnWork, flipRecord, holeOf, initMill, radiusAt, millTouch, millTruth, millTurn, millZero, setTool, MILL_DEFS, type MillMeasure, type Axis, type MillCond, type MillEvent, type MillKind, type MillRecord, type MillState, type MillTool, type MillWork } from '../sim/mill';
+import { makeRoundStock, zoneStats, type Workpiece } from '../sim/workpiece';
 import { log, note, rngFor, spend, type GameState, type PartItem } from './state';
 import { startKeywayGuide } from './keywayGuide';
 
@@ -117,11 +117,14 @@ export function clampPart(g: GameState, kind: MillKind, partId: string, flip: bo
   if (s.item) return 'There’s already a part in the vise.';
   const p = g.parts.find((x) => x.id === partId); if (!p) return 'No such part.';
   const d = MILL_DEFS[kind];
-  const prof = profileOf(p.wp, flip);
-  const size = 2 * Math.max(...prof);
-  if (size > d.maxSize) return `Ø${size.toFixed(1)} is too big for this vise.`;
+  const b = p.wp.block;
+  const prof = b ? [] : profileOf(p.wp, flip);
+  const size = b ? Math.max(b.w, b.t) : 2 * Math.max(...prof);
+  if (size > d.maxSize) return `${size.toFixed(1)} across is too big for this vise.`;
   if (p.wp.zEnd > d.maxLen) return `${p.wp.zEnd.toFixed(0)} mm is too long for the ${kind === 'vslide' ? 'vertical slide — that wants the mill' : 'mill’s vise'}.`;
-  const work: MillWork = { shape: 'round', size, len: p.wp.zEnd, materialId: p.materialId, prof };
+  const work: MillWork = b
+    ? { shape: 'square', size, len: p.wp.zEnd, materialId: p.materialId, rect: { w: b.w, t: b.t }, angle: 0 }
+    : { shape: 'round', size, len: p.wp.zEnd, materialId: p.materialId, prof, angle: 0 };
   const prior: MillRecord | undefined = p.wp.milled ? (flip ? flipRecord(p.wp.milled, p.wp.zEnd) : p.wp.milled) : undefined;
   refresh(g, kind);
   clampWork(s.st, work, prior);
@@ -349,4 +352,38 @@ export function tryKey(g: GameState, kind: MillKind): string {
       : gap < f.plus + 0.002 ? 'slides in, a little free'
         : 'rocks in the slot — it’s wide';
   return `${CUSTOMERS[job.customer].who}’s ${f.nominal} mm key ${verdict}.`;
+}
+
+/* ---------------- stock straight onto the mill; turning the part in the vise ---------------- */
+
+/** A sawn block or length of flat bar from the rack, into the vise as it is (a part from now on). */
+export function clampStock(g: GameState, kind: MillKind, stockId: string): string | null {
+  const st = g.stock.find((x) => x.id === stockId);
+  if (!st || (st.shape !== 'square' && st.shape !== 'flat')) return 'Only sawn blocks and flat bar go straight in the vise; round bar is turned first.';
+  const t = st.shape === 'flat' ? st.thick ?? 6.35 : st.dia;
+  const wp = makeRoundStock({ id: st.id, materialId: st.materialId, dia: st.dia, stickout: st.length, gripLength: 0, chuckE: 0, setup: 1 });
+  wp.block = { w: st.dia, t };
+  const item: PartItem = { id: st.id, label: st.label, materialId: st.materialId, wp, madeDay: g.day, tapped: false };
+  g.parts.push(item);
+  const e = clampPart(g, kind, st.id, false);
+  if (e) { g.parts = g.parts.filter((x) => x.id !== st.id); return e; }
+  g.stock = g.stock.filter((x) => x.id !== stockId);
+  return null;
+}
+
+/** How a turn in the vise is set: a block against the fixed jaw; a round part in collet blocks, with a try-square, or by eye. */
+export function turnHow(g: GameState, kind: MillKind, deg: number): { sigma: number; how: string; min: number } {
+  const w = g.mills?.[kind]?.st.work;
+  if (w?.rect) return { sigma: 0.1, how: 'on its face against the fixed jaw', min: 4 };
+  if (hasKit(g, 'colletblock') && (deg % 60 === 0 || deg % 90 === 0)) return { sigma: 0.03, how: 'in the collet block', min: 2 };
+  if (deg % 90 === 0) return { sigma: 0.3, how: 'squared up with a try-square', min: 5 };
+  return { sigma: 1.5, how: 'by eye', min: 5 };
+}
+
+export function millTurnPart(g: GameState, kind: MillKind, deg: number): MillEvent {
+  const s = setupOf(g, kind); if (!s?.item) return { type: 'warn', message: 'Nothing in the vise.' };
+  const h = turnHow(g, kind, deg);
+  const e = turnWork(s.st, deg, h.sigma);
+  if (e.type === 'good') { spend(g, h.min); e.message = `Turned it ${deg}°, ${h.how}. Touch off again before you trust the dials.`; }
+  return e;
 }

@@ -32,12 +32,12 @@ export function Market() {
             <thead><tr><th>Bar</th><th>Size</th><th>Price</th><th></th></tr></thead>
             <tbody>
               {G.STOCK_CATALOG.map((c, i) => {
-                const shape = (c as { shape?: 'square' }).shape ?? 'round';
+                const shape = (c as { shape?: 'square' | 'flat' }).shape ?? 'round';
                 const p = G.stockPrice(g, i);
                 return (
                   <tr key={i}>
                     <td>{material(c.materialId).name}</td>
-                    <td className="mono">{shape === 'square' ? '□' : 'Ø'}{(c.dia / 25.4).toFixed(c.dia === 25.4 ? 0 : 1)} in × {c.length}{shape === 'square' ? ' block' : ''}</td>
+                    <td className="mono">{shape === 'flat' ? 'flat 1 × ¼' : `${shape === 'square' ? '□' : 'Ø'}${(c.dia / 25.4).toFixed(c.dia === 25.4 ? 0 : 1)}`} in × {c.length}{shape === 'square' ? ' block' : shape === 'flat' ? ' bar' : ''}</td>
                     <td className="num">{p.toFixed(1)} ¤</td>
                     <td><button className="btn sm" disabled={g.cash < p} onClick={() => act((d) => G.buyStock(d, i))}>Buy</button></td>
                   </tr>
@@ -68,7 +68,7 @@ export function Market() {
         <header><h2>Your stock</h2></header>
         <div className="body">
           {g.stock.map((s) => (
-            <div className="list-item" key={s.id}><div className="grow">{s.label}</div><span className="mono small">{s.shape === 'flat' ? `${s.length.toFixed(0)} mm left` : ''}</span></div>
+            <div className="list-item" key={s.id}><div className="grow">{s.label}</div><span className="mono small">{s.shape === 'flat' && !s.thick ? `${s.length.toFixed(0)} mm left` : ''}</span></div>
           ))}
         </div>
       </div>

@@ -66,6 +66,8 @@ export interface Workpiece {
   geomFlip?: boolean;
   /** what a milling cutter left on it (sim/mill), in the drawing's frame: s from the end */
   milled?: MillRecord;
+  /** a block or flat bar milled straight from stock (no turning): its width and thickness */
+  block?: { w: number; t: number };
   /**
    * Where each setting's axis of rotation sat, in the part's own frame (x, y mm), keyed by setup id.
    * Surfaces cut in different settings run out against each other by twice the distance between their

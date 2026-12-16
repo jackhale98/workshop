@@ -45,7 +45,7 @@ function play(seed: string, varied = false) {
   const key = (k: string) => g.jobs.find((j) => j.key === k);
   /** a day of template work: take what's on offer, as time allows */
   const templateDay = () => {
-    for (const j of g.jobs.filter((x) => x.status === 'offered' && !x.key && !x.features.some((f) => f.kind === 'keyway' || f.kind === 'flat' || f.kind === 'xhole'))) { if (g.minute + j.refHours * 90 < G.DAY_MINUTES) doJob(j); }
+    for (const j of g.jobs.filter((x) => x.status === 'offered' && !x.key && !x.features.some((f) => f.kind === 'keyway' || f.kind === 'flat' || f.kind === 'xhole' || f.kind === 'flats' || f.kind === 'holes'))) { if (g.minute + j.refHours * 90 < G.DAY_MINUTES) doJob(j); }
     G.endDay(g);
   };
 

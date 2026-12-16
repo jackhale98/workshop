@@ -16,7 +16,7 @@ import { customerOf, knownCustomers } from './variant';
 import type { GameState } from './state';
 
 type Tier = 'easy' | 'past' | 'far';
-type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis';
+type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis' | 'squareend' | 'hexend' | 'bracket' | 'squared';
 
 /** Bar the market sells, by material: diameter × length (mirrors the stock catalogue). */
 const BARS: Record<string, [number, number][]> = {
@@ -30,13 +30,13 @@ const BARS: Record<string, [number, number][]> = {
 
 /** Who wants what, and how tight they ever ask a key diameter (total band, mm). */
 const WANTS: Record<CustomerId, { arch: Arch[]; band: [number, number]; pay: number; /** what they want it made of, for pins, bushes, spacers and studs */ mats?: string[] }> = {
-  neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing', 'flatted', 'clevis'], band: [0.08, 0.4], pay: 0.85 },
-  bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle', 'flatted', 'clevis'], band: [0.03, 0.2], pay: 1 },
-  restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric', 'keyed'], band: [0.016, 0.08], pay: 1.15 },
-  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted'], band: [0.03, 0.2], pay: 1 },
-  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers', 'clevis', 'keyed'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
+  neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing', 'flatted', 'clevis', 'squareend', 'bracket'], band: [0.08, 0.4], pay: 0.85 },
+  bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle', 'flatted', 'clevis', 'hexend', 'bracket'], band: [0.03, 0.2], pay: 1 },
+  restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric', 'keyed', 'hexend'], band: [0.016, 0.08], pay: 1.15 },
+  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted', 'bracket', 'squared', 'squareend'], band: [0.03, 0.2], pay: 1 },
+  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers', 'clevis', 'keyed', 'bracket'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
   clockmaker: { arch: ['bushing', 'pin', 'spacers', 'flatted'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
-  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis'], band: [0.02, 0.1], pay: 0.95 },
+  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis', 'hexend', 'squared'], band: [0.02, 0.1], pay: 0.95 },
 };
 
 interface Thread { name: string; major: number; tpi?: number; pitch?: number; who: CustomerId[] }
@@ -69,6 +69,8 @@ interface Draft {
   features: Feature[]; refHours: number; extra: number;
   /** the features whose tolerance is pitched against the shop, and how the band sits about the nominal */
   key: { f: Feature; style: 'sym' | 'shaft' | 'hole' }[];
+  /** made straight from a block or flat bar */
+  stock?: { shape: 'square' | 'flat'; w: number; t: number };
   /** features toleranced the same as another (a shaft's two journals) */
   same?: [Feature, Feature][];
 }
@@ -271,6 +273,55 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
         brief: `A clevis pin for ${pick(rng, ['the trailer’s drawbar', 'a tractor top link', 'the boat-trailer winch post', 'a gate hinge'])}: Ø${fmtD(D)}, ${L} long, with a Ø${hd} hole across ${s} from one end for the split pin. If the hole’s too far in, the split pin won’t go past the clevis.`,
       };
     }
+    case 'squareend': case 'hexend': {
+      // a square (a crank handle, a tap wrench, a valve key) or a hex (a spanner on a stud) on the end of a shaft
+      const n = arch === 'squareend' ? 4 : 6;
+      const bar = barFor(rng, 'steel-1018', 16) ?? [25.4, 150];
+      const D = r05(uniform(rng, 12, Math.min(22, bar[0] - 1.5)));
+      const across = Math.round(D * (n === 4 ? uniform(rng, 0.62, 0.68) : uniform(rng, 0.78, 0.83)) * 2) / 2;
+      const L = Math.round(uniform(rng, 35, 85) / 5) * 5;
+      const sl = Math.round(uniform(rng, 8, n === 4 ? 18 : 14));
+      const ff: Feature = { kind: 'flats', label: n === 4 ? 'Square' : 'Hex', s0: 0, s1: sl, n: n as 4 | 6, nominal: across, plus: 0.08, minus: 0.08, ang: n === 4 ? 1 : 1 };
+      return {
+        arch, customer, materialId: 'steel-1018', qty: 1, units: 'metric',
+        features: [{ kind: 'od', label: 'Shaft Ø', s0: sl + 1.5, s1: L - 1.5, nominal: D, plus: 0, minus: 0.08 }, ff, { kind: 'length', label: 'Length', nominal: L, plus: 0.3, minus: 0.3 }],
+        key: [{ f: ff, style: 'sym' }], refHours: 1.8 + (n === 6 ? 0.6 : 0.3), extra: n === 6 ? 0.3 : 0.15,
+        title: n === 4 ? `Square-ended shaft, ${fmtD(across)} square` : `Hex-ended stud, ${fmtD(across)} A/F`,
+        brief: n === 4
+          ? `A ${pick(rng, ['crank for the old mangle', 'tap wrench to fit a square shank', 'valve key for the water main', 'handle shaft for a vice'])}: a Ø${fmtD(D)} shaft ${L} long with a ${fmtD(across)} mm square on the end, ${sl} long. The square goes into a socket, so all four faces matter.`
+          : `A ${pick(rng, ['spindle for a model loco’s union', 'stud with a hex to take a spanner', 'drive end for a hand pump', 'tensioner bolt'])}: Ø${fmtD(D)} × ${L}, with a ${fmtD(across)} A/F hex on the end, ${sl} long. A spanner has to sit on every pair of faces.`,
+      };
+    }
+    case 'bracket': {
+      // flat bar, sawn to length, with holes where the drawing puts them
+      const mat = matFor(rng, customer, ['steel-1018', 'al-6061']);
+      const L = mat === 'al-6061' || next(rng) < 0.6 ? 80 : 120;
+      const dia = pick(rng, [5, 6, 6.35]);
+      const n = pick(rng, [2, 2, 3]);
+      const pts: [number, number][] = n === 2 ? [[Math.round(uniform(rng, 10, 16)), 0], [L - Math.round(uniform(rng, 10, 16)), 0]]
+        : [[Math.round(uniform(rng, 10, 14)), 0], [L / 2, 0], [L - Math.round(uniform(rng, 10, 14)), 0]];
+      const fh: Feature = { kind: 'holes', label: 'Hole', pts, dia, pos: 0.2 };
+      return {
+        arch, customer, materialId: mat === 'al-6061' ? 'al-6061' : 'steel-1018', qty: 1, units: 'metric', stock: { shape: 'flat', w: 25.4, t: 6.35 },
+        features: [fh, { kind: 'length', label: 'Length (sawn)', nominal: L, plus: 0.5, minus: 0.5 }],
+        key: [{ f: fh, style: 'sym' }], refHours: 0.8 + n * 0.25, extra: 0.05,
+        title: `Bracket, ${n} holes, ${L} long`,
+        brief: `A bracket from 1 × ¼ in flat bar, ${L} long, for ${pick(rng, ['a shelf', 'the bike stand', 'a pump on the boat', 'the 3D printer’s spool arm', 'a gate latch'])}: ${n} × Ø${dia} holes on the centreline at ${pts.map((p) => p[0]).join(', ')} from one end. They bolt to existing holes, so where they are matters.`,
+      };
+    }
+    case 'squared': {
+      // a sawn block milled square on four faces
+      const a = Math.round(uniform(rng, 20, 23.5) * 2) / 2;
+      const b = next(rng) < 0.5 ? a : Math.round(uniform(rng, 18, a) * 2) / 2;
+      const ff: Feature = { kind: 'flats', label: 'Block', s0: 2, s1: 43, n: 4, nominal: a, ...(b !== a ? { nominal2: b } : {}), plus: 0.05, minus: 0.05, ang: 0.5 };
+      return {
+        arch, customer, materialId: 'steel-1018', qty: 1, units: 'metric', stock: { shape: 'square', w: 25.4, t: 25.4 },
+        features: [ff, { kind: 'length', label: 'Length (sawn)', nominal: 45, plus: 0.5, minus: 0.5 }],
+        key: [{ f: ff, style: 'sym' }], refHours: 1.6, extra: 0.15,
+        title: `Squared block ${fmtD(a)}${b !== a ? ` × ${fmtD(b)}` : ''}`,
+        brief: `A ${pick(rng, ['set-up block', 'parallel for the vise', 'mounting block for a cylinder', 'spacer block for a jig'])}: a sawn 1 in square block, 45 long, milled on all four faces to ${fmtD(a)}${b !== a ? ` × ${fmtD(b)}` : ' square'}, the faces square to each other.`,
+      };
+    }
     case 'block': {
       const sp = r05(uniform(rng, 10, 18));
       const sl = Math.round(uniform(rng, 8, 14));
@@ -291,9 +342,9 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
 function setBand(f: Feature, band: number, style: 'sym' | 'shaft' | 'hole') {
   if (f.kind === 'tir') { f.max = nice(band); return; }
   if (f.kind === 'thread') { if (f.lead) f.lead.max = nice(band); return; }
-  if (f.kind === 'xhole') { f.pos = nice(band / 2); return; }
+  if (f.kind === 'xhole' || f.kind === 'holes') { f.pos = nice(band / 2); return; }
   if (f.kind === 'keyway') { f.plus = nice(band); f.minus = 0; f.sym = nice(Math.max(0.02, band)); return; }
-  if (f.kind !== 'od' && f.kind !== 'id' && f.kind !== 'length' && f.kind !== 'ecc') return;
+  if (f.kind !== 'od' && f.kind !== 'id' && f.kind !== 'length' && f.kind !== 'ecc' && f.kind !== 'flats' && f.kind !== 'flat') return;
   if (f.kind === 'ecc' && f.ref === 'body') { f.plus = nice(band); f.minus = 0; return; }
   if (style === 'sym') { const h = nice(band / 2); f.plus = h; f.minus = h; }
   else if (style === 'shaft') { f.plus = 0; f.minus = nice(band); }
@@ -309,7 +360,7 @@ function pitch(rng: RngState, g: GameState, d: Draft, tier: Tier) {
     const base = isFinite(now) ? now : best * uniform(rng, 1.3, 2.2);
     const want = tier === 'easy' ? base * uniform(rng, 1.15, 2.2) : tier === 'past' ? base * uniform(rng, 0.7, 0.95) : base * uniform(rng, 0.4, 0.7);
     // the customer's own sense of tight (lengths and run-out have their own scale)
-    const scale = f.kind === 'length' ? 2 : f.kind === 'tir' ? 0.5 : f.kind === 'ecc' ? 1.2 : f.kind === 'thread' ? 0.3 : f.kind === 'xhole' ? 2 : f.kind === 'keyway' ? 0.8 : 1;
+    const scale = f.kind === 'length' ? 2 : f.kind === 'tir' ? 0.5 : f.kind === 'ecc' ? 1.2 : f.kind === 'thread' ? 0.3 : f.kind === 'xhole' || f.kind === 'holes' ? 2 : f.kind === 'flats' ? 1.4 : f.kind === 'keyway' ? 0.8 : 1;
     setBand(f, Math.max(best * 1.1, Math.min(hi * scale, Math.max(lo * scale, want))), style);
   }
   for (const [a, b] of d.same ?? []) if ('plus' in a && 'plus' in b) { a.plus = b.plus; a.minus = b.minus; }
@@ -321,7 +372,7 @@ function payFor(g: GameState, d: Draft, r: JobReach) {
   // how hard the tightest key is, against a 0.1 band
   let diff = 1;
   for (const { f } of d.key) {
-    const band = f.kind === 'tir' ? f.max * 2 : f.kind === 'thread' ? (f.lead?.max ?? 0.1) * 3 : f.kind === 'xhole' ? f.pos : f.kind === 'length' ? (f.plus + f.minus) / 2 : 'plus' in f ? f.plus + f.minus : 0.1;
+    const band = f.kind === 'tir' ? f.max * 2 : f.kind === 'thread' ? (f.lead?.max ?? 0.1) * 3 : f.kind === 'xhole' || f.kind === 'holes' ? f.pos : f.kind === 'length' ? (f.plus + f.minus) / 2 : 'plus' in f ? f.plus + f.minus : 0.1;
     diff = Math.max(diff, Math.min(2.6, (0.1 / Math.max(band, 0.005)) ** 0.4));
   }
   const reachBonus = r.status === 'ok' ? 1 : r.status === 'stretch' ? 1.15 : 1.3;
@@ -359,6 +410,8 @@ export function generateJob(g: GameState, rng: RngState, day: number, want?: Tie
     pitch(rng, g, d, tier);
     const r = jobReach(g, d);
     if (r.ever === 'no') continue;
+    // out of reach is fine, but only with a way up the board can name (three upgrades or fewer)
+    if (r.status === 'no' && !r.ways.length) continue;
     const fits = tier === 'easy' ? r.status === 'ok'
       : tier === 'past' ? r.status === 'stretch' || (r.status === 'no' && !!r.ways[0] && r.ways[0].status !== 'no' && r.ways[0].steps.length === 1)
         : r.status === 'no';
@@ -375,7 +428,7 @@ function finish(rng: RngState, g: GameState, d: Draft, r: JobReach, day: number,
   const hard = r.status === 'no' ? 2 : r.status === 'stretch' ? 1 : 0;
   return {
     id, customer: d.customer, title: d.title, brief: d.brief, kind: 'lathe', qty: d.qty, materialId: d.materialId, units: d.units,
-    features: d.features, pay: payFor(g, d, r), refHours: Math.round(d.refHours * 10) / 10,
+    features: d.features, pay: payFor(g, d, r), ...(d.stock ? { stock: d.stock } : {}), refHours: Math.round(d.refHours * 10) / 10,
     offeredDay: day, deadlineDay: day + 3 + d.qty + [0, 3, 9][hard], expiresDay: day + [3, 6, 10][hard],
     status: 'offered', gen: { arch: d.arch, tier },
   };

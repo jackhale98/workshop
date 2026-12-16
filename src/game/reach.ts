@@ -31,7 +31,7 @@ export interface ShopView {
   /** the carriage stop's repeatability, 1σ mm, if one's made */
   stopRepeat: number | null;
   /** milling: the vertical slide, end mills, a collet chuck, an edge finder; the mill (as it is, or as one would come) */
-  vslide: boolean; endmills: boolean; collet: boolean; edge: boolean;
+  vslide: boolean; endmills: boolean; collet: boolean; edge: boolean; colletBlock: boolean;
   millOwned: boolean; mill: MillCond;
 }
 
@@ -55,7 +55,7 @@ export function shopView(g: GameState): ShopView {
     threads: !!(g.lathe.tailLocked || g.flags.thNutGood),
     metricTrain: c?.metricTrain ?? null,
     stopRepeat: cs?.made ? cs.q.repeat ?? 0.01 : null,
-    vslide: !!g.hasVSlide, endmills: !!g.kit?.includes('endmills'), collet: !!g.kit?.includes('collet'), edge: !!g.kit?.includes('edgefinder'),
+    vslide: !!g.hasVSlide, endmills: !!g.kit?.includes('endmills'), collet: !!g.kit?.includes('collet'), edge: !!g.kit?.includes('edgefinder'), colletBlock: !!g.kit?.includes('colletblock'),
     millOwned: !!g.hasMill, mill: { ...(g.mill?.cond ?? TYPICAL_MILL) },
   };
 }
@@ -87,6 +87,7 @@ export const UPGRADES: Upgrade[] = [
   { id: 'endmills', label: 'Buy a set of end mills', where: 'market', price: 35, open: (_g, v) => !v.endmills, apply: (v) => { v.endmills = true; } },
   { id: 'collet', label: 'Buy a collet chuck for the lathe', where: 'market', price: 60, open: (_g, v) => !v.collet, apply: (v) => { v.collet = true; } },
   { id: 'edgefinder', label: 'Buy an edge finder', where: 'market', price: 25, open: (_g, v) => !v.edge, apply: (v) => { v.edge = true; } },
+  { id: 'colletblock', label: 'Buy square and hex collet blocks', where: 'market', price: 45, open: (_g, v) => !v.colletBlock, apply: (v) => { v.colletBlock = true; } },
   { id: 'mill', label: 'Buy the vertical mill', where: 'market', price: 420, open: (_g, v) => !v.millOwned, apply: (v) => { v.millOwned = true; } },
   { id: 'm1', label: 'M1: take up the mill’s table nuts', where: 'mill', open: (g) => !g.mill?.nutsDone, apply: (v) => { v.mill.bx = 0.04; v.mill.by = 0.03; } },
   { id: 'm2', label: 'M2: adjust the mill’s gibs', where: 'mill', open: (g) => !g.mill?.gibDone, apply: (v) => { v.mill.stiff = 9000; } },
@@ -194,7 +195,7 @@ export function featureHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: 
       if (!ind) return NONE;
       return hold([{ label: 'setting the throw on the indicator', mm: 2 * ind.mm + 0.01 }]);
     }
-    case 'keyway': case 'flat': case 'xhole': return millHold(v, job, f, sh);
+    case 'keyway': case 'flat': case 'xhole': case 'flats': case 'holes': return millHold(v, job, f, sh);
     case 'thread': {
       const s = studOf(f);
       if (!v.threads) return NONE;
@@ -214,8 +215,8 @@ export function featureNeed(f: Feature): number | null {
     case 'od': case 'id': case 'length': case 'ecc': return f.plus + f.minus;
     case 'tir': return f.max;
     case 'thread': return f.lead ? f.lead.max : 1;
-    case 'keyway': case 'flat': return f.plus + f.minus;
-    case 'xhole': return 2 * f.pos;
+    case 'keyway': case 'flat': case 'flats': return f.plus + f.minus;
+    case 'xhole': case 'holes': return 2 * f.pos;
   }
 }
 
@@ -231,13 +232,21 @@ function millSetups(v: ShopView, len: number, size: number) {
   return out;
 }
 
-function millHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: Extract<Feature, { kind: 'keyway' | 'flat' | 'xhole' }>, sh: ReturnType<typeof partShape>): Hold {
-  const size = Math.max(...job.features.map((x) => (x.kind === 'od' ? x.nominal : 0)), 8);
+function millHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: Extract<Feature, { kind: 'keyway' | 'flat' | 'xhole' | 'flats' | 'holes' }>, sh: ReturnType<typeof partShape>): Hold {
+  const stock = (job as { stock?: Job['stock'] }).stock;
+  const size = stock ? Math.max(stock.w, stock.t) : Math.max(...job.features.map((x) => (x.kind === 'od' ? x.nominal : 0)), 8);
   const touchSide = v.edge ? 0.005 : 0.02, touchTop = 0.02;
   let best: Hold = NONE;
   for (const { name, c } of millSetups(v, sh.len, size)) {
     let h: Hold;
-    if (f.kind === 'xhole') {
+    if (f.kind === 'holes') {
+      const m = measureTerm(v, 'length', 20);
+      h = hold([
+        { label: v.edge ? 'finding the edges (edge finder)' : 'finding the edges with a paper', mm: 2 * touchSide },
+        { label: `${name}’s slack`, mm: 0.2 * Math.max(c.bx, c.by) },
+        { label: 'the drill finding its mark', mm: 0.016 },
+      ], m);
+    } else if (f.kind === 'xhole') {
       // centre drilled first; positioned off the end of the part
       const m = measureTerm(v, 'length', f.s);
       h = hold([
@@ -249,7 +258,19 @@ function millHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: Extract<Fe
       if (!v.endmills) continue;
       const runout = { label: name === 'the vertical slide' && !v.collet ? 'the end mill running out in the three-jaw' : 'the end mill’s run-out', mm: 2 * c.runout + 0.01 };
       const spring = { label: `${name} springing under the cut`, mm: 30 / c.stiff };
-      if (f.kind === 'flat') {
+      if (f.kind === 'flats') {
+        // the size across each pair, and how true the faces are to each other: the worst of the two
+        const sizeH = hold([
+          { label: 'touching off the top', mm: touchTop },
+          { label: `${name}’s knee slack`, mm: 0.1 * c.bz },
+          { label: name === 'the mill' ? 'the mill’s head out of tram' : 'the slide not square to the spindle', mm: Math.abs(c.tram) * size },
+          { label: `${name} springing under the cut`, mm: 15 / c.stiff },
+        ], measureTerm(v, 'od', f.nominal));
+        const sigma = stock ? 0.1 : v.colletBlock ? 0.03 : f.n === 4 ? 0.3 : 1.5;
+        const angH: Hold = { mm: 4 * sigma, top: stock ? 'the block against the fixed jaw' : v.colletBlock ? 'the collet block' : f.n === 4 ? 'setting each quarter with a try-square' : 'setting each sixth by eye', terms: [] };
+        const rs = [sizeH.mm / (f.plus + f.minus), angH.mm / (2 * f.ang)];
+        h = rs[0] >= rs[1] ? { ...sizeH, mm: rs[0] * (f.plus + f.minus) } : { ...angH, mm: rs[1] * (f.plus + f.minus) };
+      } else if (f.kind === 'flat') {
         const m = measureTerm(v, 'od', f.nominal);
         h = hold([
           { label: 'touching off the top', mm: touchTop },

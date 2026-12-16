@@ -64,3 +64,25 @@ test('the milling demo opens by link, isn’t saved, and leaves the career alone
   await page.locator('nav button', { hasText: 'Mill' }).click();
   await expect(page.getByRole('link', { name: 'Try it in the demo shop' })).toBeVisible();
 });
+
+test('milling demo: a bracket from flat bar on the rack, and a square end turned in quarters', async ({ page, errors }, info) => {
+  void errors;
+  await fresh(page);
+  await page.goto('./?demo=mill');
+  await page.locator('nav button', { hasText: 'Jobs' }).click();
+  await page.locator('.list-item', { hasText: 'Bracket, 2 holes' }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('svg[aria-label^="Drawing"]')).toContainText('2 × Ø6 THRU');
+  await page.screenshot({ path: info.outputPath('bracket-drawing.png') });
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.locator('.list-item', { hasText: 'Square-ended shaft' }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('svg[aria-label^="Drawing"]')).toContainText('□ 13');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.locator('nav button', { hasText: 'Mill' }).click();
+  await page.getByRole('tab', { name: 'The mill' }).click();
+  await page.getByLabel('Part to clamp').selectOption({ label: 'Aluminium flat 25.4 × 6.35 × 80 mm (sawn)' });
+  await page.getByRole('button', { name: /Clamp it in the vise/ }).click();
+  await expect(page.getByText('A block turns onto its next face')).toBeVisible();
+  await page.getByRole('button', { name: '½ turn' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Turned it 180°');
+  await page.screenshot({ path: info.outputPath('flat-in-vise.png'), fullPage: true });
+});

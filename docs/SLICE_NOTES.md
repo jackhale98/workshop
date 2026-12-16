@@ -34,6 +34,15 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0z. Turning the part in the vise; blocks and flat bar straight onto the mill
+
+- **Stamps carry an angle** ([u, v, w, r, kind, angle]; save v10 adds 0 to old records): how far the part had been turned in the vise when that cut was made. Turning (`turnWork`, Mill → "Turn it in the vise": ¼, ⅙, ½) needs the spindle stopped and the cutter clear; how well the new position is set: a round part squared with a try-square 0.3°, by eye 1.5°, in collet blocks (Market, 45 ¤) 0.03°; a block on its next face against the fixed jaw 0.1°. Touch off again after a turn.
+- Faces cut at other angles come back as planes when the height map is built (a face on top limits from above; on the side, beyond it is gone), so touch-offs and the cutter's bite see earlier faces.
+- **Blocks and flat bar** (sawn 1 in square × 45; 1 × ¼ in flat bar 80 and 120, steel and aluminium) clamp straight from the rack (`clampStock`): a part with `wp.block {w, t}` and no turning. Quarter turns swap width and height.
+- **Features:** `flats` (n = 4 or 6: the size across each opposite pair, a second size for a block that isn't square, and how true the faces are to each other, degrees) and `holes` (drilled down through a block or plate at (s, v), each to ± pos). Drawings: □ / HEX callouts, a plan view of plate with its holes. "Across the flat" now reads against the opposite face if there is one.
+- **Jobs:** square-ended shafts, hex-ended studs (by eye the faces come out ~2.6° off: the collet block is the way up), brackets from flat bar, squared blocks. Out-of-reach work is only offered with a way up of three steps or fewer.
+- Demo: a square end on the spare shaft, a bracket from aluminium flat bar on the rack, a sawn block.
+
 ## 0y. The guided first keyway; machines that improve each other (plan)
 
 - **First-keyway guide** (`game/keywayGuide.ts`, flag `kwStep`): the same coach as the first job and first thread, on the Mill screen, with its numbers from the keyed job on hand and the machine in use (division counts per axis). Steps: set up → clamp end out → the end mill → touch the near side below centre, zero → wind across Ø/2 + cutter/2 → touch the top, zero → touch the end, zero → wind to the start → passes to depth + the paper → measure under the slot → try the key → take it out. Starts the first time the slide is bolted on or the mill bought, and in the demo; restart in Settings. Touch and zero are noted as flags (`mt_*`, `mz_*`).

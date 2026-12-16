@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { act, nudge, setUI, toast, useGame } from '../app/store';
 import * as M from '../game/mill';
-import { MILL_DEFS, depthGrid, radiusAt, sectionAt, toolPos, type Axis, type MillEvent, type MillKind, type MillMeasure, type MillState } from '../sim/mill';
+import { MILL_DEFS, depthGrid, radiusAt, sectionAt, topHeight, toolPos, type Axis, type MillEvent, type MillKind, type MillMeasure, type MillState } from '../sim/mill';
 import { INSTRUMENTS } from '../content/equipment';
 import { Wheel } from './Wheel';
 
@@ -97,9 +97,12 @@ function SetupCard({ kind }: { kind: MillKind }) {
           <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Part to clamp" data-coach="sel:clamp-part">
             <option value="">— choose a part from the tray —</option>
             {g.parts.map((p) => <option key={p.id} value={p.id}>{p.label} · {p.wp.zEnd.toFixed(0)} long</option>)}
+            {g.stock.some((x) => x.shape !== 'round') && <optgroup label="From the rack, as sawn">
+              {g.stock.filter((x) => x.shape !== 'round').map((x) => <option key={x.id} value={`stock:${x.id}`}>{x.label}</option>)}
+            </optgroup>}
           </select>
           <label className="row small"><input type="checkbox" checked={flip} onChange={(e) => setFlip(e.target.checked)} /> the other end out (the drawing measures from the end)</label>
-          <button className="btn primary" disabled={!pick} onClick={() => say(act((x) => M.clampPart(x, kind, pick, flip)))}>Clamp it in the vise (10 min)</button>
+          <button className="btn primary" disabled={!pick} onClick={() => say(act((x) => (pick.startsWith('stock:') ? M.clampStock(x, kind, pick.slice(6)) : M.clampPart(x, kind, pick, flip))))}>Clamp it in the vise (10 min)</button>
         </> : <>
           <div className="row"><span className="grow small"><b>{s.item.label}</b> in the vise{s.flip ? ', the other end out' : ''}.</span>
             <button className="btn sm" data-coach="btn:take-out" onClick={() => say(act((x) => M.unclampPart(x, kind)))}>Take it out</button></div>
@@ -111,8 +114,31 @@ function SetupCard({ kind }: { kind: MillKind }) {
             <button className={`btn sm ${s.st.spindle ? 'danger' : 'primary'}`} onClick={() => say(act((x) => M.millSpindle(x, kind, !s.st.spindle)))}>{s.st.spindle ? 'Stop' : 'Start'} spindle</button>
           </div>
           {!g.kit?.includes('endmills') && <p className="small warn">No end mills yet — just the drills. A set is in the Market.</p>}
+          <TurnRow kind={kind} />
         </>}
       </div>
+    </div>
+  );
+}
+
+/** Turn the part in the vise about its own axis: for a second flat, a square, a hex, the next face of a block. */
+function TurnRow({ kind }: { kind: MillKind }) {
+  const g = useGame();
+  const wk = g.mills![kind]!.st.work;
+  if (!wk) return null;
+  const turns = wk.rect ? [90, 180] : [90, 60, 180];
+  const nominal = Math.round(((wk.angle ?? 0) % 360 + 360) % 360 / 15) * 15 % 360;
+  const label = (d: number) => (d === 90 ? '¼ turn' : d === 60 ? '⅙ turn' : '½ turn');
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <div className="row tight" data-coach="row:turn">
+        <span className="small">Turn it in the vise:</span>
+        {turns.map((d) => <button key={d} className="btn sm" onClick={() => say(act((x) => M.millTurnPart(x, kind, d)))}>{label(d)}</button>)}
+      </div>
+      <p className="small muted" style={{ margin: 0 }}>
+        {nominal ? `About ${nominal}° round from how it went in. ` : ''}
+        {wk.rect ? 'A block turns onto its next face against the fixed jaw.' : `Quarters ${M.turnHow(g, kind, 90).how}; sixths ${M.turnHow(g, kind, 60).how}.`}
+      </p>
     </div>
   );
 }
@@ -185,7 +211,9 @@ function Views({ st }: { st: MillState }) {
         {/* end view */}
         <g transform={`translate(${W + 8},0)`}>
           <rect x="0" y="0" width="124" height="134" fill="none" stroke="#1b1d2122" />
-          <circle cx={ex} cy={ey} r={R * es} fill="#e7e4dc" stroke="#1b1d21" strokeDasharray="2 2" />
+          {wk.rect
+            ? <rect x={ex - radiusAt(wk, 0) * es} y={ey - topHeight(wk, 0) * es} width={2 * radiusAt(wk, 0) * es} height={2 * topHeight(wk, 0) * es} fill="#e7e4dc" stroke="#1b1d21" strokeDasharray="2 2" />
+            : <circle cx={ex} cy={ey} r={R * es} fill="#e7e4dc" stroke="#1b1d21" strokeDasharray="2 2" />}
           <polyline points={sec.map(([v, w]) => `${ex + v * es},${ey - w * es}`).join(' ')} fill="none" stroke="#1b1d21" strokeWidth="1.4" />
           {st.tool && <rect x={ex + (p.v - r) * es} y={ey - (p.w + 6) * es} width={2 * r * es} height={6 * es} fill={below ? '#b23a2a55' : '#1b1d2133'} stroke="#1b1d21" strokeWidth=".8" />}
           <text x={60} y={143} fontSize="9" textAnchor="middle" fontFamily="var(--mono)">end on, at {p.u.toFixed(1)}</text>

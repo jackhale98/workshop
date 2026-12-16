@@ -6,7 +6,7 @@ const tolText = (f: { plus: number; minus: number }) =>
   f.plus === f.minus ? `±${f.plus}` : `+${f.plus} / −${f.minus}`;
 
 /** Engineering drawing generated from the job's features (D9 / M3-15 lite), customer's units shown alongside. */
-export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materialId' | 'qty' | 'units'> & { customer?: Job['customer'] } }) {
+export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materialId' | 'qty' | 'units'> & { customer?: Job['customer']; stock?: Job['stock'] } }) {
   const ink = '#1b1d21';
   const od = job.features.find((f) => f.kind === 'od') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
   const id = job.features.find((f) => f.kind === 'id') as Extract<Feature, { kind: 'od' | 'id' }> | undefined;
@@ -16,7 +16,7 @@ export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materi
   const tir = job.features.find((f) => f.kind === 'tir') as Extract<Feature, { kind: 'tir' }> | undefined;
   const thr = job.features.find((f) => f.kind === 'thread') as Extract<Feature, { kind: 'thread' }> | undefined;
   const ts = thr ? studOf(thr) : null;
-  const L = len?.nominal ?? 20, D = steps.length >= 2 ? Math.max(...steps.map((f) => f.nominal)) : od?.nominal ?? (ts ? ts.major[1] : 20), d = id?.nominal ?? 0;
+  const L = len?.nominal ?? 20, D = job.stock ? job.stock.w : steps.length >= 2 ? Math.max(...steps.map((f) => f.nominal)) : od?.nominal ?? (ts ? ts.major[1] : 20), d = id?.nominal ?? 0;
   const scale = Math.min(300 / L, 150 / D);
   const x0 = 120, cy = 130, w = L * scale, h = D * scale, hb = d * scale;
   const inch = (mm: number) => (mm / 25.4).toFixed(4);
@@ -43,7 +43,7 @@ export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materi
       <line x1={x0 - 40} y1={cy - h / 2} x2={x0 - 40} y2={cy + h / 2} stroke={ink} markerStart="url(#ar)" markerEnd="url(#ar)" />
       <line x1={x0 - 46} y1={cy - h / 2} x2={x0 - 2} y2={cy - h / 2} stroke={ink} strokeWidth=".6" />
       <line x1={x0 - 46} y1={cy + h / 2} x2={x0 - 2} y2={cy + h / 2} stroke={ink} strokeWidth=".6" />
-      <text x={x0 - 48} y={cy} fontSize="13" fontFamily="var(--mono)" textAnchor="end" transform={`rotate(-90 ${x0 - 48} ${cy})`} dy="-2">Ø{D.toFixed(2)} {steps.length >= 2 ? '' : od ? tolText(od) : ''}</text>
+      <text x={x0 - 48} y={cy} fontSize="13" fontFamily="var(--mono)" textAnchor="end" transform={`rotate(-90 ${x0 - 48} ${cy})`} dy="-2">{job.stock ? '' : 'Ø'}{D.toFixed(2)} {steps.length >= 2 ? '' : od ? tolText(od) : ''}{job.stock ? ' (as sawn)' : ''}</text>
       {/* length */}
       <line x1={x0} y1={cy + h / 2 + 34} x2={x0 + w} y2={cy + h / 2 + 34} stroke={ink} markerStart="url(#ar)" markerEnd="url(#ar)" />
       <line x1={x0} y1={cy + h / 2 + 4} x2={x0} y2={cy + h / 2 + 40} stroke={ink} strokeWidth=".6" />
@@ -54,6 +54,7 @@ export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materi
         <text x={x0 + w + 42} y={cy - h / 2 - 28} fontSize="13" fontFamily="var(--mono)">Ø{d.toFixed(2)} {tolText(id)} THRU</text>
       </>}
       {od?.raMax != null && <text x={x0 + w / 2} y={cy - h / 2 - 10} fontSize="12" textAnchor="middle">√Ra {od.raMax}</text>}
+      {job.stock && <text x={x0} y={cy + h / 2 + 62} fontSize="11" fontFamily="var(--mono)">{job.stock.shape === 'flat' ? `PLAN VIEW · FROM ${(job.stock.w / 25.4).toFixed(0)} × ¼ in FLAT BAR, SAWN` : 'FROM 1 in SQUARE BAR, SAWN'}</text>}
       {/* milled: keyway (dashed slot on the crown), flat (a chord line), cross-hole (a circle on the centreline) */}
       {job.features.map((f, k) => {
         const X = (sv: number) => x0 + w - sv * scale;
@@ -66,6 +67,21 @@ export function Drawing({ job }: { job: Pick<Job, 'title' | 'features' | 'materi
           <line x1={X(f.s1)} y1={y} x2={X(f.s0)} y2={y} stroke={ink} strokeWidth="1.6" />
           <text x={X((f.s0 + f.s1) / 2)} y={top - 22} fontSize="12" fontFamily="var(--mono)" textAnchor="middle">FLAT {f.nominal} {tolText(f)} A/F</text>
         </g>; }
+        if (f.kind === 'flats') return <g key={`m${k}`}>
+          {f.n === 4 && !job.stock && <rect x={X(f.s1)} y={cy - h * 0.34} width={(f.s1 - f.s0) * scale} height={h * 0.68} fill="none" stroke={ink} strokeWidth="1.2" />}
+          {f.n === 6 && !job.stock && <><line x1={X(f.s1)} y1={cy - h * 0.2} x2={X(f.s0)} y2={cy - h * 0.2} stroke={ink} /><line x1={X(f.s1)} y1={cy + h * 0.2} x2={X(f.s0)} y2={cy + h * 0.2} stroke={ink} /></>}
+          <text x={X((f.s0 + f.s1) / 2)} y={top - 22} fontSize="12" fontFamily="var(--mono)" textAnchor="middle">
+            {f.n === 4 ? `□ ${f.nominal}${f.nominal2 ? ` × ${f.nominal2}` : ''}` : `HEX ${f.nominal}`} ±{f.plus} A/F{job.stock ? ', ALL FOUR FACES' : ''}, FACES TRUE TO {f.ang}°
+          </text>
+        </g>;
+        if (f.kind === 'holes') return <g key={`m${k}`}>
+          {f.pts.map(([su, sv], i) => <g key={i}>
+            <circle cx={X(su)} cy={cy + sv * scale} r={Math.max(2.5, (f.dia / 2) * scale)} fill="none" stroke={ink} strokeWidth="1.4" />
+            <line x1={X(su)} y1={cy - h / 2 - 4} x2={X(su)} y2={cy + h / 2 + 4} stroke={ink} strokeWidth=".6" strokeDasharray="6 2 2 2" />
+            <text x={X(su)} y={cy + h / 2 + 18} fontSize="11" fontFamily="var(--mono)" textAnchor="middle">{su}</text>
+          </g>)}
+          <text x={x0 + w / 2} y={top - 22} fontSize="12" fontFamily="var(--mono)" textAnchor="middle">{f.pts.length} × Ø{f.dia} THRU ±{f.pos} (FROM THE END{f.pts.every((q) => q[1] === 0) ? ', ON THE CENTRELINE' : ''})</text>
+        </g>;
         if (f.kind === 'xhole') return <g key={`m${k}`}>
           <circle cx={X(f.s)} cy={cy} r={Math.max(2.5, (f.dia / 2) * scale)} fill="none" stroke={ink} strokeWidth="1.4" />
           <line x1={X(f.s)} y1={cy - h / 2 - 6} x2={X(f.s)} y2={cy + h / 2 + 6} stroke={ink} strokeWidth=".6" strokeDasharray="6 2 2 2" />

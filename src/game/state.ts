@@ -28,7 +28,7 @@ import type { MetricTrain } from '../sim/lathe';
 import { newTooling, TOOLING, type ToolingId, type ToolingState } from './tooling';
 import { runStory } from './story';
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -39,6 +39,8 @@ const BASE_PER_KG = 6; // ¤/kg for index 1.0 [BAL]
 export interface StockItem {
   /** round: dia is the diameter; square: dia is the width across flats */
   id: string; materialId: string; shape: 'round' | 'flat' | 'square'; dia: number; length: number; label: string; wp?: Workpiece;
+  /** flat bar: its thickness (dia is its width) */
+  thick?: number;
 }
 export interface PartItem {
   id: string; label: string; materialId: string; wp: Workpiece; madeDay: number; tapped: boolean; reserved?: string;
@@ -233,8 +235,12 @@ export const STOCK_CATALOG = [
   { materialId: 'brass-360', dia: 25.4, length: 100 },
   { materialId: 'bronze-932', dia: 25.4, length: 60 },
   { materialId: 'ss-304', dia: 25.4, length: 100 },
-  // sawn blocks of square bar, for the four-jaw
+  // sawn blocks of square bar, for the four-jaw or the mill
   { materialId: 'steel-1018', dia: 25.4, length: 45, shape: 'square' as const },
+  // flat bar, 1 in × ¼ in, sawn to length: brackets and plates on the mill
+  { materialId: 'steel-1018', dia: 25.4, length: 80, shape: 'flat' as const, thick: 6.35 },
+  { materialId: 'steel-1018', dia: 25.4, length: 120, shape: 'flat' as const, thick: 6.35 },
+  { materialId: 'al-6061', dia: 25.4, length: 80, shape: 'flat' as const, thick: 6.35 },
   // for the conversion gear: blanks, and a disc for the dividing plate
   { materialId: 'steel-1018', dia: 170, length: 25 },
   { materialId: 'steel-1018', dia: 70, length: 40 },
@@ -255,6 +261,7 @@ export const SHOP_ITEMS = [
   { id: 'endmills', label: 'HSS end mills, 3–12 mm (a set of seven)', price: 35, kind: 'kit' as const },
   { id: 'collet', label: 'ER25 collet chuck for the Southfield (end mills run true)', price: 60, kind: 'kit' as const },
   { id: 'edgefinder', label: 'Edge finder (finds a side to 0.005 mm)', price: 25, kind: 'kit' as const },
+  { id: 'colletblock', label: 'Collet blocks, square and hex: turn a round part in the vise by exact quarters or sixths', price: 45, kind: 'kit' as const },
   { id: 'mill', label: 'Linley No. 2 vertical mill — used, out of a school workshop (vise and collets with it)', price: 420, kind: 'mill' as const },
 ];
 
@@ -321,7 +328,7 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
     g.parts = g.parts.filter((p) => !itemIds.includes(p.id));
     g.capability.latheParts += itemIds.length;
     if (res.reports.every((r) => r.ok)) {
-      const tightest = Math.min(...j.features.map((f) => (f.kind === 'length' || f.kind === 'thread' ? Infinity : f.kind === 'tir' ? f.max : f.kind === 'xhole' ? f.pos : Math.max(f.plus, f.minus))));
+      const tightest = Math.min(...j.features.map((f) => (f.kind === 'length' || f.kind === 'thread' ? Infinity : f.kind === 'tir' ? f.max : f.kind === 'xhole' || f.kind === 'holes' ? f.pos : Math.max(f.plus, f.minus))));
       g.capability.bestTol = Math.min(g.capability.bestTol, tightest);
     }
   }
@@ -337,20 +344,21 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
 export const itemPrice = (g: GameState, id: string) => g.prices?.[id] ?? SHOP_ITEMS.find((s) => s.id === id)?.price ?? 0;
 /** What a bar from the catalogue costs in this run. */
 export function stockPrice(g: GameState, idx: number) {
-  const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' };
+  const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' | 'flat' };
   const p = priceOfStock(c.materialId, c.dia, c.length, c.shape ?? 'round');
   return Math.max(1, Math.round(p * (g.metal ?? 1) * 10) / 10);
 }
 
 export function buyStock(g: GameState, idx: number): string | null {
-  const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' };
+  const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' | 'flat'; thick?: number };
   const shape = c.shape ?? 'round';
   const price = stockPrice(g, idx);
   if (g.cash < price) return 'Not enough cash.';
   g.cash -= price;
   const m = material(c.materialId);
-  const size = shape === 'square' ? `□${c.dia.toFixed(1).replace(/\.0$/, '')}` : `Ø${c.dia.toFixed(1).replace(/\.0$/, '')}`;
-  g.stock.push({ id: `stk-${g.day}-${g.minute}-${g.stock.length}-${idx}`, materialId: c.materialId, shape, dia: c.dia, length: c.length, label: `${m.name} ${size} × ${c.length} mm${shape === 'square' ? ' (sawn block)' : ''}` });
+  const n = (v: number) => v.toFixed(2).replace(/\.?0+$/, '');
+  const size = shape === 'square' ? `□${n(c.dia)}` : shape === 'flat' ? `flat ${n(c.dia)} × ${n(c.thick!)}` : `Ø${n(c.dia)}`;
+  g.stock.push({ id: `stk-${g.day}-${g.minute}-${g.stock.length}-${idx}`, materialId: c.materialId, shape, dia: c.dia, length: c.length, ...(c.thick ? { thick: c.thick } : {}), label: `${m.name} ${size} × ${c.length} mm${shape === 'square' ? ' (sawn block)' : shape === 'flat' ? ' (sawn)' : ''}` });
   log(g, `Bought ${m.name} bar for ${price} ¤.`);
   return null;
 }

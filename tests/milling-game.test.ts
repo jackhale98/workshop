@@ -146,7 +146,7 @@ describe('the milling demo shop', () => {
     const g = millDemo();
     expect(g.hasVSlide && g.hasMill && g.kit?.includes('endmills')).toBe(true);
     expect(g.mills?.mill).toBeTruthy();
-    expect(g.jobs.filter((j) => j.status === 'active').length).toBe(4);
+    expect(g.jobs.filter((j) => j.status === 'active').length).toBe(6);
     expect(M.mountVSlide(g)).toBeNull();
     expect(M.clampPart(g, 'vslide', 'demo-shaft-60', false)).toBeNull();
     expect(M.clampPart(g, 'mill', 'demo-shaft-140', false)).toBeNull();

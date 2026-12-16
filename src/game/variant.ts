@@ -33,7 +33,7 @@ const PARTS: Part[] = [
 const PRICED: [string, number][] = [
   ['mic-0-1', 60], ['mic-25-50', 70], ['tele-gauge', 30], ['dti', 70], ['thread-wires', 25], ['dial-ind', 35],
   ['fourjaw', 120], ['carbide-rh', 12], ['tap', 40], ['vslide', 95],
-  ['endmills', 35], ['collet', 60], ['edgefinder', 25], ['mill', 420],
+  ['endmills', 35], ['collet', 60], ['edgefinder', 25], ['colletblock', 45], ['mill', 420],
 ];
 const BARGAIN_NAMES: Record<string, string> = {
   'mic-0-1': 'a 0–1 in micrometer', 'mic-25-50': 'a 25–50 mm micrometer', 'tele-gauge': 'a set of telescoping gauges', dti: 'a dial test indicator',
@@ -101,7 +101,7 @@ export interface GuestPlan { id: GuestId; arrives: number }
 const CORE: Record<CustomerId, Priority> = {
   neighbour: 'cost', bikeshop: 'cost', restorer: 'precision', makerspace: 'speed', boatyard: 'speed', clockmaker: 'precision', modelclub: 'precision',
 };
-const SHAPES = ['pin', 'axle', 'spacers', 'bushing', 'shaft', 'stud', 'eccentric', 'block', 'keyed', 'flatted', 'clevis'];
+const SHAPES = ['pin', 'axle', 'spacers', 'bushing', 'shaft', 'stud', 'eccentric', 'block', 'keyed', 'flatted', 'clevis', 'squareend', 'hexend', 'bracket', 'squared'];
 
 export const classicClient = (id: CustomerId): ClientProfile => ({ priorities: CUSTOMERS[id].priorities, pay: 1, fussy: 1, calls: 1, likes: {} });
 

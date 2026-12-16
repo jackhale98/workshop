@@ -77,7 +77,9 @@ export function JobModal({ jobId }: { jobId: string }) {
         </>}
         {j.status === 'active' && <>
           <button className="btn primary" onClick={() => setUI({ modal: { kind: 'deliver', jobId: j.id } })}>Deliver…</button>
-          <button className="btn" onClick={() => setUI({ modal: null, screen: 'lathe' })}>Go to the lathe</button>
+          {j.stock
+            ? <button className="btn" onClick={() => setUI({ modal: null, screen: 'mill' })}>Go to the mill</button>
+            : <button className="btn" onClick={() => setUI({ modal: null, screen: 'lathe' })}>Go to the lathe</button>}
         </>}
         {j.result && <button className="btn" onClick={() => setUI({ modal: { kind: 'report', jobId: j.id } })}>Last inspection report</button>}
       </div>
@@ -116,7 +118,7 @@ function ReachPanel({ job }: { job: Job }) {
       <header><h2>Can the shop do it?</h2><span className="grow" /><ReachTag r={r} /></header>
       <div className="body stack">
         <p className="small" style={{ margin: 0 }}>
-          {r.status === 'ok' ? 'Yes — everything on the drawing is inside what this lathe and your instruments can hold.'
+          {r.status === 'ok' ? 'Yes — everything on the drawing is inside what the shop’s machines and your instruments can hold.'
             : r.status === 'stretch' ? 'Just about, with care: spring passes, measure twice, and some luck.'
               : 'Not as the shop stands.'}
           {worst && isFinite(worst.can) && worst.top ? ` ${worst.label}: mostly ${worst.top}.` : ''}
