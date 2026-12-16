@@ -153,3 +153,49 @@ describe('the milling demo shop', () => {
     for (const j of g.jobs) expect(jobReach(g, j).ever).not.toBe('no');
   });
 });
+
+describe('the first-keyway guide', () => {
+  it('walks a player through the demo’s keyway, step by step, to a part the customer passes', async () => {
+    const { millDemo } = await import('../src/game/demo');
+    const { activeGuide, advanceCoach } = await import('../src/game/tutorial');
+    const g = millDemo();
+    const step = () => { advanceCoach(g, null); const a = activeGuide(g); return a ? a.guide.steps[a.idx].id : g.flags.kwStep; };
+    const seen: (string | number | boolean)[] = [step()];
+    const note = () => { const s = step(); if (seen[seen.length - 1] !== s) seen.push(s); };
+    expect(activeGuide(g)!.guide.id).toBe('keyway');
+    g.jobs.find((j) => j.id === 'demo-keyed')!; // the keyed job on hand
+    M.mountVSlide(g); note();
+    M.clampPart(g, 'vslide', 'demo-shaft-60', false); note();
+    G.buyItem(g, 'collet');
+    M.millSetTool(g, 'vslide', 'em-5'); note();
+    // the rest as the guide says it: the same moves as the machinist's keyway above
+    const st = () => g.mills!.vslide!.st;
+    const per = (a: Axis) => MILL_DEFS.vslide.axes[a].mmPerGrad;
+    const wind = (a: Axis, mm: number) => { M.millWheel(g, 'vslide', a, mm / per(a)); note(); };
+    const dial = (a: Axis) => st()[a].s - st()[a].zero;
+    const toFromBelow = (a: Axis, mm: number) => { wind(a, mm - 0.5 - dial(a)); wind(a, 0.5); };
+    M.millSpindle(g, 'vslide', true);
+    wind('x', 17.5 - toolPos(st()).u); wind('z', -(toolPos(st()).w + 3));
+    M.millTouchOff(g, 'vslide', 'y'); M.millZeroDial(g, 'vslide', 'y'); note();
+    wind('y', -1); wind('z', 15 - toolPos(st()).w);
+    toFromBelow('y', 12.5); note();
+    M.millTouchOff(g, 'vslide', 'z'); M.millZeroDial(g, 'vslide', 'z'); note();
+    wind('z', 2); wind('x', -(toolPos(st()).u + 5.5)); wind('z', -4);
+    M.millTouchOff(g, 'vslide', 'x'); M.millZeroDial(g, 'vslide', 'x'); note();
+    wind('z', 6);
+    for (const d of [0.5, 1, 1.5, 2, 2.5, 2.82]) {
+      toFromBelow('x', 10);
+      wind('z', -d + 0.5 - dial('z')); wind('z', -0.5);
+      wind('x', 20); wind('z', 3);
+    }
+    M.millSpindle(g, 'vslide', false); wind('z', 6);
+    expect(typeof M.millMeasure(g, 'vslide', 'calipers', 'under-slot', 17)).not.toBe('string'); note();
+    M.tryKey(g, 'vslide'); note();
+    M.unclampPart(g, 'vslide'); note();
+    console.log('guide steps:', seen.join(' → '));
+    expect(seen).toEqual(['clamp', 'cutter', 'side', 'centre', 'top', 'end', 'start', 'cut', 'measure', 'key', 'out', 'done']);
+    const r = inspectLathePart(g.parts.find((p) => p.id === 'demo-shaft-60')!.wp, g.jobs.find((j) => j.id === 'demo-keyed')!);
+    console.log(r.checks.map((c) => `${c.label} ${c.actual}${c.ok ? '' : ' ✕'}`).join(' | '));
+    expect(r.checks.filter((c) => c.label.startsWith('Keyway')).every((c) => c.ok)).toBe(true);
+  });
+});

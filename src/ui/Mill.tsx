@@ -60,7 +60,7 @@ function VSlide() {
   if (!g.mills?.vslide) return (
     <div className="panel"><header><h2>Milling on the lathe</h2></header><div className="body stack">
       <p className="small">Top slide off, vertical slide on. The lathe can’t turn while it’s there.{g.kit?.includes('collet') ? ' The end mill goes in the collet chuck.' : ' The end mill goes in the three-jaw — it’ll run out by half the chuck’s TIR, and the slot comes out that much wide. A collet chuck holds it true.'}</p>
-      <button className="btn primary" onClick={() => say(act((d) => M.mountVSlide(d)))}>Bolt the vertical slide on (30 min)</button>
+      <button className="btn primary" data-coach="btn:mount-vslide" onClick={() => say(act((d) => M.mountVSlide(d)))}>Bolt the vertical slide on (30 min)</button>
     </div></div>
   );
   return <Station kind="vslide" />;
@@ -94,7 +94,7 @@ function SetupCard({ kind }: { kind: MillKind }) {
       <div className="body stack">
         {!s.item ? <>
           <label className="small">Part to clamp (up to {d.maxLen} long, Ø{d.maxSize})</label>
-          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Part to clamp">
+          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Part to clamp" data-coach="sel:clamp-part">
             <option value="">— choose a part from the tray —</option>
             {g.parts.map((p) => <option key={p.id} value={p.id}>{p.label} · {p.wp.zEnd.toFixed(0)} long</option>)}
           </select>
@@ -102,9 +102,9 @@ function SetupCard({ kind }: { kind: MillKind }) {
           <button className="btn primary" disabled={!pick} onClick={() => say(act((x) => M.clampPart(x, kind, pick, flip)))}>Clamp it in the vise (10 min)</button>
         </> : <>
           <div className="row"><span className="grow small"><b>{s.item.label}</b> in the vise{s.flip ? ', the other end out' : ''}.</span>
-            <button className="btn sm" onClick={() => say(act((x) => M.unclampPart(x, kind)))}>Take it out</button></div>
+            <button className="btn sm" data-coach="btn:take-out" onClick={() => say(act((x) => M.unclampPart(x, kind)))}>Take it out</button></div>
           <div className="row tight">
-            <select aria-label="Cutter" value={s.st.tool?.id ?? ''} onChange={(e) => say(act((x) => M.millSetTool(x, kind, e.target.value || null)))} style={{ flex: 1, minWidth: 0 }}>
+            <select aria-label="Cutter" data-coach="sel:cutter" value={s.st.tool?.id ?? ''} onChange={(e) => say(act((x) => M.millSetTool(x, kind, e.target.value || null)))} style={{ flex: 1, minWidth: 0 }}>
               <option value="">— no cutter —</option>
               {tools.map((t) => <option key={t.id} value={t.id}>{M.toolLabel(t)}</option>)}
             </select>
@@ -130,12 +130,12 @@ function Controls({ kind }: { kind: MillKind }) {
           {AXES.map((a) => {
             const div = (st[a].s - st[a].zero) / st[a].mmPerGrad;
             return (
-              <div key={a} className="stack" style={{ alignItems: 'center', gap: 4 }}>
+              <div key={a} className="stack" style={{ alignItems: 'center', gap: 4 }} data-coach={`wheel:${a}`}>
                 <Wheel label={d.axes[a].label} angle={div * 3.6} grads={100} size={118}
                   onTurn={(deg) => nudge((x) => say(M.millWheel(x, kind, a, deg / 3.6)))}
                   reading={`${div.toFixed(1)} div`} hint={`${(div * st[a].mmPerGrad).toFixed(3)} mm`} />
                 <div className="row tight">
-                  <button className="btn sm" onClick={() => say(act((x) => M.millTouchOff(x, kind, a)))}>Touch</button>
+                  <button className="btn sm" data-coach={`btn:touch-${a}`} onClick={() => say(act((x) => M.millTouchOff(x, kind, a)))}>Touch</button>
                   <button className="btn sm" onClick={() => nudge((x) => M.millZeroDial(x, kind, a))}>Zero</button>
                 </div>
               </div>
@@ -221,7 +221,7 @@ function MeasureCard({ kind }: { kind: MillKind }) {
   return (
     <div className="panel" data-testid="mill-measure"><header><h2>Measure</h2><span className="grow" /><span className="small muted">from the end facing out</span></header>
       <div className="body stack">
-        <select aria-label="What to measure" value={what} onChange={(e) => setWhat(e.target.value as MillMeasure)}>
+        <select aria-label="What to measure" data-coach="sel:measure" value={what} onChange={(e) => setWhat(e.target.value as MillMeasure)}>
           {WHATS.map((w) => <option key={w} value={w}>{M.MEASURE_LABEL[w]}</option>)}
         </select>
         <div className="row tight">
@@ -237,7 +237,7 @@ function MeasureCard({ kind }: { kind: MillKind }) {
           </select>
           <button className="btn primary sm" disabled={!use} onClick={take}>Take a reading</button>
         </div>
-        {hasKey && <button className="btn sm" onClick={() => toast(act((d) => M.tryKey(d, kind)), 'info')}>Try the customer’s key in the slot</button>}
+        {hasKey && <button className="btn sm" data-coach="btn:try-key" onClick={() => toast(act((d) => M.tryKey(d, kind)), 'info')}>Try the customer’s key in the slot</button>}
         {log.length > 0 && <div className="small mono">{log.map((l, i) => <p key={i} style={{ margin: '2px 0', opacity: i ? 0.65 : 1 }}>{l}</p>)}</div>}
         <p className="small muted" style={{ margin: 0 }}>
           {what === 'wall-near' || what === 'wall-far' ? 'Take both walls: half the difference is how far the slot is off centre.'

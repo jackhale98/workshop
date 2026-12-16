@@ -13,6 +13,7 @@ import { CUSTOMERS, type Feature } from './jobs';
 import { clampWork, cutterClear, flipRecord, holeOf, initMill, radiusAt, millTouch, millTruth, millTurn, millZero, setTool, MILL_DEFS, type MillMeasure, type Axis, type MillCond, type MillEvent, type MillKind, type MillRecord, type MillState, type MillTool, type MillWork } from '../sim/mill';
 import { zoneStats, type Workpiece } from '../sim/workpiece';
 import { log, note, rngFor, spend, type GameState, type PartItem } from './state';
+import { startKeywayGuide } from './keywayGuide';
 
 export interface MillSetup { st: MillState; item: PartItem | null; flip: boolean }
 /** The mill's own state in the career: as bought, and what's been done to it. */
@@ -77,6 +78,7 @@ export function mountVSlide(g: GameState): string | null {
   if (g.mills?.vslide) return null;
   g.mills = { ...(g.mills ?? {}), vslide: { st: initMill('vslide', vslideCond(g), `${g.seed}:vs`), item: null, flip: false } };
   refresh(g, 'vslide');
+  if (g.flags.kwStep === undefined) startKeywayGuide(g);
   spend(g, 30);
   log(g, 'Took the top slide off and bolted the vertical slide to the cross-slide, square to the spindle (near enough).');
   return null;
@@ -157,6 +159,8 @@ export function millSetTool(g: GameState, kind: MillKind, id: string | null): st
   const s = setupOf(g, kind); if (!s) return 'Not set up.';
   const t = id ? millTools(g).find((x) => x.id === id) ?? null : null;
   const e = setTool(s.st, t);
+  // the cutter goes into whatever holds it now: a collet chuck bought since, say
+  if (!e) refresh(g, kind);
   if (e) return e.message;
   spend(g, 3);
   return null;
@@ -183,10 +187,15 @@ export function millWheel(g: GameState, kind: MillKind, axis: Axis, grads: numbe
 export function millTouchOff(g: GameState, kind: MillKind, axis: Axis): MillEvent {
   const s = setupOf(g, kind); if (!s) return { type: 'warn', message: 'Not set up.' };
   spend(g, 2);
-  return millTouch(s.st, axis);
+  const e = millTouch(s.st, axis);
+  // for the keyway guide: touched, and not yet zeroed since
+  if (e.type === 'good') { g.flags[`mt_${axis}`] = true; delete g.flags[`mz_${axis}`]; }
+  return e;
 }
 export function millZeroDial(g: GameState, kind: MillKind, axis: Axis) {
-  const s = setupOf(g, kind); if (s) millZero(s.st, axis);
+  const s = setupOf(g, kind); if (!s) return;
+  millZero(s.st, axis);
+  if (g.flags[`mt_${axis}`]) g.flags[`mz_${axis}`] = true;
 }
 
 /* ---------------- the mill: buying it, and M1–M4 ---------------- */
@@ -195,6 +204,7 @@ export function arriveMill(g: GameState) {
   g.hasMill = true;
   g.mill = { cond: rollMillCond(g.seed), adj: 0 };
   ensureMill(g);
+  if (g.flags.kwStep === undefined) startKeywayGuide(g);
   note(g, 'Margin note, binder p.50', 'A mill out of a school workshop. The table nuts are worn (M1), the gibs are slack (M2), the head was never trammed (M3) and the vise was bolted down any old how (M4). An indicator does most of it. Make the restorations before you trust it with a keyway.', 'mill');
 }
 
@@ -314,6 +324,7 @@ export function millMeasure(g: GameState, kind: MillKind, instrumentId: string, 
   g.readings.unshift(reading);
   if (g.readings.length > 30) g.readings.length = 30;
   spend(g, reading.timeMin);
+  if (reading.ok && (what === 'under-slot' || what === 'slot-width' || what === 'wall-near' || what === 'wall-far')) g.flags.kwMeasured = true;
   const at = what === 'floor-sweep' ? `${u.toFixed(1)} → ${(u2 ?? u).toFixed(1)}` : what === 'hole-pin' ? '' : `at ${u.toFixed(1)}`;
   return { what, at, reading };
 }
@@ -331,6 +342,7 @@ export function tryKey(g: GameState, kind: MillKind): string {
   const w = millTruth(s.st, 'slot-width', u);
   spend(g, 1);
   if (typeof w === 'string') return `${CUSTOMERS[job.customer].who}’s ${f.nominal} mm key: ${w.toLowerCase()}`;
+  g.flags.kwKey = true;
   const gap = w - f.nominal;
   const verdict = gap < -0.004 ? 'won’t go in — the slot’s tight'
     : gap < 0.015 ? 'pushes in with a thumb: a good fit'

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { act, deleteCareer, envelopeOf, exportCareer, importSave, newCareer, renameCareer, setMuted, setUI, startOver, switchCareer, toast, useCareers, useGame, useUI } from '../app/store';
 import { startThreadGuide } from '../game/tutorial';
+import { startKeywayGuide } from '../game/keywayGuide';
 
 /** Download a backup file. */
 async function download(blob: Blob | null, name: string) {
@@ -104,6 +105,7 @@ export function Settings() {
           <div className="row tight">
             {(g.flags.tutStep === 'off' || g.flags.tutStep === 'done') && <button className="btn sm" onClick={() => act((d) => { d.flags.tutStep = 0; })}>Turn the first-job guide back on</button>}
             {(g.flags.thStep === 'off' || g.flags.thStep === 'done') && <button className="btn sm" onClick={() => act((d) => startThreadGuide(d))}>Restart the first-thread guide</button>}
+            {(g.mills?.vslide || g.hasMill) && typeof g.flags.kwStep !== 'number' && <button className="btn sm" onClick={() => act((d) => startKeywayGuide(d))}>{g.flags.kwStep === undefined ? 'Start' : 'Restart'} the first-keyway guide</button>}
           </div>
           {!ui.demo && <p className="small" style={{ margin: 0 }}>Want to try milling before you’ve earned it? <a href="?demo=mill">Open the milling demo shop</a> — a separate shop that isn’t saved.</p>}
           <button className="btn sm" style={{ alignSelf: 'start' }} onClick={() => setUI({ screen: 'ledger' })}>Paperwork: the ledger and job cards</button>

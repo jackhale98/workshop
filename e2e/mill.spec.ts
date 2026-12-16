@@ -47,9 +47,16 @@ test('the milling demo opens by link, isn’t saved, and leaves the career alone
   await page.goto('./?demo=mill');
   await expect(page.getByRole('status').filter({ hasText: 'Demo shop' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Milling', exact: true })).toBeVisible();
+  // the first-keyway guide is running, and moves on as you go
+  const guide = page.getByRole('region', { name: 'First keyway' });
+  await expect(guide).toContainText('Clamp the shaft');
   await page.getByRole('button', { name: /Bolt the vertical slide on/ }).click();
   await page.getByLabel('Part to clamp').selectOption({ label: 'Shaft Ø20 × 60 (for the keyway) · 60 long' });
   await page.getByRole('button', { name: /Clamp it in the vise/ }).click();
+  await expect(guide).toContainText('Put in the end mill');
+  await page.getByLabel('Cutter').selectOption({ label: 'End mill 5 mm' });
+  await expect(guide).toContainText('Touch the near side');
+  await page.screenshot({ path: test.info().outputPath('guide.png'), fullPage: false });
   await page.waitForTimeout(1200);
   // back to the real shop: still the fresh career, with nothing from the demo in it
   await page.getByRole('button', { name: 'Back to my shop' }).click();

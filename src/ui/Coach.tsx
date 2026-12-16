@@ -57,7 +57,7 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
         <span className="label">{a!.guide.title} · {i + 1}/{a!.guide.steps.length}</span>
         <b>{step.title}</b>
         <span style={{ flex: 1 }} />
-        <button className="btn sm" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })} title="Turn the guide off (you can turn it back on from Paperwork)">Skip guide</button>
+        <button className="btn sm" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })} title="Turn the guide off (you can turn it back on in Settings)">Skip guide</button>
       </div>
       {hint && <p className="coach-hint">{hint}</p>}
       <p className="coach-text">{step.text({ g, live: ui.live })}</p>

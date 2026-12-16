@@ -5,6 +5,7 @@
  */
 import { makeRoundStock } from '../sim/workpiece';
 import type { Job } from './jobs';
+import { startKeywayGuide } from './keywayGuide';
 import { buyItem, freeLathe, newGame, note, type GameState } from './state';
 
 function part(g: GameState, id: string, label: string, dia: number, len: number, materialId = 'steel-1018') {
@@ -19,6 +20,7 @@ export function millDemo(): GameState {
   const g = newGame('demo-mill');
   freeLathe(g);
   g.flags.tutStep = 'off'; g.flags.thStep = 'off';
+  startKeywayGuide(g);
   g.flags.nutNote = true; g.flags.demo = true;
   g.cash = 1200;
   for (const id of ['vslide', 'endmills', 'dti', 'mill']) buyItem(g, id);

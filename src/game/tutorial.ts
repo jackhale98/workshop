@@ -11,12 +11,13 @@ import { cuttingSpeed } from '../sim/physics';
 import { zoneStats } from '../sim/workpiece';
 import { MM_PER_INCH } from '../core/units';
 import { material } from '../content/materials';
+import { KEYWAY_STEPS } from './keywayGuide';
 
 export interface CoachCtx { g: GameState; live: FrameReport | null }
 export interface CoachStep {
   id: string;
   /** where the step happens */
-  screen: 'shop' | 'jobs' | 'lathe';
+  screen: 'shop' | 'jobs' | 'lathe' | 'mill';
   /** lathe tab the step happens in */
   tab?: 'setup' | 'machine' | 'measure' | 'restore';
   /** data-coach id of the control to highlight */
@@ -170,6 +171,7 @@ export function advanceCoach(g: GameState, live: FrameReport | null): boolean {
 export interface CoachHint { id: 'stickout' | 'speed' | 'backlash' | 'feed' | 'chatter' | 'crossed' | 'pastEnd' | 'drag'; text: string }
 export function coachHints({ g, live }: CoachCtx): CoachHint[] {
   if (activeGuide(g)?.guide.id === 'thread') return threadHints({ g, live });
+  if (activeGuide(g)?.guide.id === 'keyway') return [];
   const out: CoachHint[] = [];
   const push = (id: CoachHint['id'], text: string) => out.push({ id, text });
   const s = sim(g), w = wp(g);
@@ -297,10 +299,11 @@ function threadHints({ g, live }: CoachCtx): CoachHint[] {
   return out;
 }
 
-export interface Guide { id: 'pin' | 'thread'; flag: 'tutStep' | 'thStep'; title: string; steps: CoachStep[] }
+export interface Guide { id: 'pin' | 'thread' | 'keyway'; flag: 'tutStep' | 'thStep' | 'kwStep'; title: string; steps: CoachStep[] }
 export const GUIDES: Guide[] = [
   { id: 'pin', flag: 'tutStep', title: 'First job', steps: PIN_STEPS },
   { id: 'thread', flag: 'thStep', title: 'First thread', steps: THREAD_STEPS },
+  { id: 'keyway', flag: 'kwStep', title: 'First keyway', steps: KEYWAY_STEPS },
 ];
 
 /** The guide that's running (the first job's takes precedence), with its current step. */
