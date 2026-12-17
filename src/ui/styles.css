@@ -328,3 +328,10 @@ input[type=range] { min-height: 32px; }
   .shopfloor { max-width: 620px; }
 }
 .coach-x { min-width: 36px; padding: 4px 8px; }
+
+/* the binder: chapters wrap as buttons; a page row is one tap */
+.chapters { display: flex; flex-wrap: wrap; gap: 6px; }
+.chapters .btn { min-height: 38px; }
+.flag { color: var(--blue); }
+.binder-row { width: 100%; background: none; border: 0; border-bottom: 1px dashed var(--line); text-align: left; font: inherit; cursor: pointer; min-height: 48px; color: var(--ink); }
+.binder-row:hover { background: #2c5d8a0d; }

@@ -142,7 +142,38 @@ const entries: BinderEntry[] = [
   { id: 'mat-mild-steel', title: 'Mild and free-machining steel', body: '1018 is the everyday steel: forgiving, a bit gummy at low speed. 12L14 has lead in it and cuts like butter with lovely chips — use it when it doesn’t need welding.', sources: [] },
   { id: 'mat-aluminium', title: 'Aluminium', body: '6061 cuts fast and easy but loves to stick to the tool when you go slow and dry. It’s also springy (a third of steel’s stiffness) and it grows a lot when warm.', sources: [] },
   { id: 'mat-brass-bronze', title: 'Brass and bronze', body: 'Brass is the nicest thing you can put in a lathe — a sharp tool with little or no rake. Bearing bronze is tougher and dear: count your passes on a bronze nut.', sources: [] },
+  {
+    id: 'mill', title: 'The mill, and putting it right',
+    body: 'A small knee mill moves the work, not the cutter: the table along (X), the saddle in and out (Y), the knee up (Z). Four things go on an old one. The table nuts wear, so the dials lie when you change direction (M1). The gibs go slack and the table rocks under a cut, so the cutter springs out of it (M2). The head gets knocked out of square to the table — out of tram — and a wide flat comes out stepped (M3). And the vise gets bolted down crooked, so a keyway wanders across the shaft as it runs (M4). An indicator finds the last two: read it, move by what it says, read it again.',
+    margin: 'Tram first, then the vise. A crooked head makes a square vise look crooked.', sources: [],
+  },
+  {
+    id: 'milling', title: 'Touching off, and cutting a keyway',
+    body: 'You find the work with the cutter itself. Bring it to the side of a round bar below centre height, where the bar is widest, with a cigarette paper between: when the paper drags, zero the dial. The cutter’s centre is then half the bar plus half the cutter from the bar’s centre — wind that much across and you’re on centre. Touch the top and zero the depth; touch the end and zero the long travel. Always come at a number from the same side, or the slack in the screw puts you off by its width. Take the depth in passes: a vertical slide springs, and a full-depth bite chatters or snaps the cutter. Finish a paper’s thickness deeper than the drawing says.',
+    margin: 'An end mill in a three-jaw cuts wide by the chuck’s run-out. A collet holds it true.', sources: [],
+  },
+  {
+    id: 'indexing', title: 'Turning the work: squares, hexes and indexing',
+    body: 'A second face needs the part turned in the vise, and how well you set the new position is how true the faces come out. A quarter turn can be squared up with a try-square to a few tenths of a degree. A sixth by eye is a degree or two out, and a spanner shows it. Collet blocks — square and hex — turn a round part by exact quarters and sixths. Anything else wants a dividing head: a spindle, a plate of holes and a pin, and any number of divisions you like. Touch the top again after every turn; the dials don’t know you moved the work.',
+    sources: [],
+  },
+  {
+    id: 'cross-tooling', title: 'Machines that make machines',
+    body: 'A machine can make the parts that make another machine better, and that one can return the favour. The lathe turns a bronze nut for the mill’s table and an edge finder; the mill mills a straight, flat gib for the lathe’s cross-slide. Each new part is only as good as the machine that made it, so the improvements climb in turns. Make each one to its drawing and measure it honestly: the closer it comes, the more it gives back.',
+    margin: 'Every machine shop started as one machine and a lot of patience.', sources: [],
+  },
 ];
 
 export const BINDER: Record<string, BinderEntry> = Object.fromEntries(entries.map((e) => [e.id, BinderEntrySchema.parse(e)]));
 export const BINDER_ORDER = entries.map((e) => e.id);
+
+/** The binder in chapters, so it reads as a book and not a pile. */
+export const BINDER_CHAPTERS: { id: string; title: string; pages: string[] }[] = [
+  { id: 'start', title: 'Start here', pages: ['welcome', 'seized', 'dials', 'measuring', 'thermal', 'error-breakdown'] },
+  { id: 'turning', title: 'Turning', pages: ['speeds-feeds', 'deflection', 'chatter', 'parting', 'taper', 'interrupted-cut', 'tool-wear', 'bue'] },
+  { id: 'holding', title: 'Holding the work', pages: ['four-jaw', 'tailstock', 'centres', 'jigs'] },
+  { id: 'threads', title: 'Threads', pages: ['threading', 'conversion-gear'] },
+  { id: 'machine', title: 'Putting the lathe right', pages: ['backlash', 'gibs', 'bearings'] },
+  { id: 'milling', title: 'Milling', pages: ['mill', 'milling', 'indexing', 'cross-tooling'] },
+  { id: 'bench', title: 'Bench & materials', pages: ['layout', 'clearance-holes', 'mat-mild-steel', 'mat-aluminium', 'mat-brass-bronze', 'work-hardening'] },
+];

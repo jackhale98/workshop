@@ -91,3 +91,16 @@ test('the shop floor: each station opens its place, and what you own shows on it
   await floor.getByRole('button', { name: /^DESK · PAPERWORK/ }).click();
   await expect(page.getByRole('heading', { name: 'Notes and letters' })).toBeVisible();
 });
+
+test('the binder reads as a book: chapters, a page, and on to the next', async ({ page, errors }) => {
+  void errors;
+  await fresh(page);
+  await page.locator('nav button', { hasText: 'Binder' }).first().click();
+  await page.getByRole('tab', { name: /Milling/ }).click();
+  await page.getByRole('button', { name: /The mill, and putting it right/ }).click();
+  await expect(page.getByRole('heading', { name: 'The mill, and putting it right' })).toBeVisible();
+  await page.getByRole('button', { name: /Touching off, and cutting a keyway →/ }).click();
+  await expect(page.getByRole('heading', { name: 'Touching off, and cutting a keyway' })).toBeVisible();
+  await page.getByRole('button', { name: '← Milling' }).click();
+  await expect(page.getByRole('tab', { name: /Milling/ })).toHaveAttribute('aria-selected', 'true');
+});

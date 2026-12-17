@@ -42,6 +42,7 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - **The guide folds to one line** on other screens (step title, More, Take me there, ✕ to skip).
 - **The shop as a floor plan** (`ShopFloor.tsx`): a top-down drawing, portrait to fill a phone, drawn from the game — the lathe (seized hatching, running, the vertical slide, the 127 gear), the mill (or the empty corner) with its M1–M4 boxes, a shadow board of shop tooling (outlines until made), the job board's cards, the parts tray, the instruments drawer, the stock rack's bars, the binder, the door to the market and the desk with the post. Every station is a large tap target that opens its place (the right section, too).
 - Shop page: Next, the newest unread note as one line, the floor plan, up to three jobs on the bench. Notes live in Paperwork → Post.
+- **Binder** in chapters (Start here · Turning · Holding the work · Threads · Putting the lathe right · Milling · Bench & materials), one at a time; a page has Previous / Next within its chapter. Four new milling pages (the mill and M1–M4; touching off and a keyway; squares, hexes and indexing; machines that make machines) — notes had pointed at a "mill" page that didn't exist.
 - Also: inputs 40 px tall, checkboxes 20 px; the lathe's readouts 11 px; the dev notes ("working title · MVP", "real price ratios, game pacing") gone; stock sizes by their inch names or in mm; the milling demo's Next line.
 
 ## 0aa. Arc 2: the machines make each other better
