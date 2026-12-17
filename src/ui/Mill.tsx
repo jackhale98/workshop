@@ -5,6 +5,7 @@ import { MILL_DEFS, depthGrid, radiusAt, sectionAt, topHeight, toolPos, type Axi
 import { INSTRUMENTS } from '../content/equipment';
 import { TOOLING, dividingSigma, type ToolingId } from '../game/tooling';
 import { ToolingCard } from './Lathe';
+import { useSection } from './Segments';
 import { Wheel } from './Wheel';
 
 const say = (e: MillEvent | MillEvent[] | string | null | undefined) => {
@@ -17,7 +18,7 @@ const say = (e: MillEvent | MillEvent[] | string | null | undefined) => {
 export function MillScreen() {
   const g = useGame();
   const [kind, setKind] = useState<MillKind>(g.hasMill && !g.flags.demo ? 'mill' : 'vslide');
-  const [tab, setTab] = useState<'machine' | 'restore' | 'tooling'>('machine');
+  const [tab, setTab] = useSection<'machine' | 'restore' | 'tooling'>('mill-tab', 'machine');
   return (
     <div className="stack">
       <h1>Milling</h1>

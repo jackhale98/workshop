@@ -1,5 +1,7 @@
 import { promptInstall, useInstall } from '../app/install';
-import { setUI, toast, useGame } from '../app/store';
+import { act, setUI, toast, useGame } from '../app/store';
+import { Segments, useSection } from './Segments';
+import { MILL_COMPONENTS } from '../game/mill';
 import { CUSTOMERS } from '../game/jobs';
 import { TOOLING, type ToolingId, type ToolingState } from '../game/tooling';
 import { LATHE_COMPONENTS } from '../game/machine';
@@ -10,11 +12,30 @@ export function Ledger() {
   const RATE = 20;
   const made = (Object.entries(g.tooling) as [ToolingId, ToolingState][]).filter(([, t]) => t.made);
   const saved = made.reduce((a, [, t]) => a + t.minutesSaved, 0);
+  const unread = g.notes.filter((n) => !n.read).length;
+  const [sec, setSec] = useSection<'post' | 'jobs' | 'tooling' | 'machines' | 'log'>('ledger', unread ? 'post' : 'jobs');
   return (
     <div className="stack">
       <h1>Paperwork</h1>
-      <div className="panel">
-        <header><h2>Tooling ledger</h2><span className="grow" /><span className="small muted">the shop’s pride (D7)</span></header>
+      <Segments label="Paperwork" value={sec} onChange={setSec} items={[
+        { id: 'post', label: 'Post', count: g.notes.length, dot: unread > 0 },
+        { id: 'jobs', label: 'Job cards', count: delivered.length }, { id: 'tooling', label: 'Tooling', count: made.length }, { id: 'machines', label: 'Machines' }, { id: 'log', label: 'Log' },
+      ]} />
+      {sec === 'post' && <div className="panel">
+        <header><h2>Notes and letters</h2><span className="grow" />{unread > 0 && <button className="btn sm" onClick={() => act((d) => { for (const n of d.notes) n.read = true; })}>Mark all read</button>}</header>
+        <div className="body">
+          {g.notes.length === 0 && <p className="muted small">Nothing yet.</p>}
+          {g.notes.map((n) => (
+            <div key={n.id} className="list-item">
+              <div className="grow"><div className={n.read ? '' : 'unread'}>{n.from}</div><div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.text}</div></div>
+              <button className="btn sm" onClick={() => { act((d) => { const x = d.notes.find((y) => y.id === n.id); if (x) x.read = true; }); setUI({ modal: { kind: 'note', id: n.id } }); }}>Read</button>
+            </div>
+          ))}
+        </div>
+      </div>}
+
+      {sec === 'tooling' && <div className="panel">
+        <header><h2>Tooling ledger</h2><span className="grow" /><span className="small muted">what you made, and what it gave back</span></header>
         <div className="body">
           {made.length === 0 && <p className="muted small">No shop-made tooling yet. Every stop, mandrel and fixture you make is recorded here with what it does and the time it gives back.</p>}
           {made.length > 0 && (
@@ -29,9 +50,9 @@ export function Ledger() {
             </table>
           )}
         </div>
-      </div>
+      </div>}
 
-      <div className="panel">
+      {sec === 'jobs' && <div className="panel">
         <header><h2>Job cards</h2></header>
         <div className="body">
           {delivered.length === 0 && <p className="muted small">Delivered jobs appear here with their inspection reports.</p>}
@@ -48,9 +69,9 @@ export function Ledger() {
           )}
           <p className="small muted">Totals — earned {g.stats.earned} ¤ · jobs {g.stats.jobsDone} · scrapped items {g.stats.scrap}</p>
         </div>
-      </div>
+      </div>}
 
-      <div className="panel">
+      {sec === 'machines' && <><div className="panel">
         <header><h2>Machine record — Southfield 9"</h2></header>
         <div className="body">
           {!g.lathe.owned ? <p className="muted small">No lathe yet.</p> : (
@@ -63,11 +84,17 @@ export function Ledger() {
           )}
         </div>
       </div>
+      {g.hasMill && g.mill && <div className="panel">
+        <header><h2>Machine record — Linley No. 2 mill</h2></header>
+        <div className="body"><table className="paper"><thead><tr><th>Component</th><th>Effect</th><th /></tr></thead><tbody>
+          {MILL_COMPONENTS.map((c) => <tr key={c.id}><td>{c.name}<span className="small muted"> · {c.code}</span></td><td className="mono small">{c.effect(g)}</td><td>{c.done(g) ? '✓' : ''}</td></tr>)}
+        </tbody></table></div>
+      </div>}</>}
 
-      <div className="panel">
+      {sec === 'log' && <div className="panel">
         <header><h2>Shop log</h2></header>
-        <div className="body">{g.log.slice(0, 25).map((l, i) => <div key={i} className="small"><span className="mono muted">D{l.day} {String(8 + Math.floor(l.minute / 60)).padStart(2, '0')}:{String(Math.floor(l.minute % 60)).padStart(2, '0')}</span> {l.text}</div>)}</div>
-      </div>
+        <div className="body">{g.log.slice(0, 60).map((l, i) => <div key={i} className="small"><span className="mono muted">D{l.day} {String(8 + Math.floor(l.minute / 60)).padStart(2, '0')}:{String(Math.floor(l.minute % 60)).padStart(2, '0')}</span> {l.text}</div>)}</div>
+      </div>}
 
       <InstallPanel />
 

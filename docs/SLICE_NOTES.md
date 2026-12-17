@@ -34,6 +34,16 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0ab. UI pass: everything findable, one section at a time, the shop as a floor plan
+
+- **Audit** (`scripts/ui-audit.mjs`, with `vite preview` running): every screen at 390 px and 1280 px, career and demo — page height, anything wider than the screen, tap targets under 32 px, text under 10.5 px (SVG text by its rendered size), screenshots in /tmp/ui-audit. Before → after on a phone: Market 2532 → 959 px, Paperwork 1377 → 844, Shop 1123 → 908 (now with everything you own on it); no small targets or tiny text left.
+- **Navigation:** all seven places stay visible on a phone, as icons with short labels (Papers for Paperwork); the brand is hidden there. The unread dot is on Papers.
+- **One section at a time** (`Segments`, `useSection` remembers per screen): Jobs (Bench · Offers · Done · Customers), Market (Stock — round, square & flat, big blanks · Instruments · Machines · Rack; classifieds only when there are some), Paperwork (Post · Job cards · Tooling · Machines, the mill's record too · Log).
+- **The guide folds to one line** on other screens (step title, More, Take me there, ✕ to skip).
+- **The shop as a floor plan** (`ShopFloor.tsx`): a top-down drawing, portrait to fill a phone, drawn from the game — the lathe (seized hatching, running, the vertical slide, the 127 gear), the mill (or the empty corner) with its M1–M4 boxes, a shadow board of shop tooling (outlines until made), the job board's cards, the parts tray, the instruments drawer, the stock rack's bars, the binder, the door to the market and the desk with the post. Every station is a large tap target that opens its place (the right section, too).
+- Shop page: Next, the newest unread note as one line, the floor plan, up to three jobs on the bench. Notes live in Paperwork → Post.
+- Also: inputs 40 px tall, checkboxes 20 px; the lathe's readouts 11 px; the dev notes ("working title · MVP", "real price ratios, game pacing") gone; stock sizes by their inch names or in mm; the milling demo's Next line.
+
 ## 0aa. Arc 2: the machines make each other better
 
 - **Shop tooling now spans both machines** (`game/tooling.ts`: `madeOn`, `improves`, optional quick version, optional stock). New items are judged against their drawing by the customer's own inspection (`byDrawing`): it must pass, and how close it came (k: 0 dead on, 1 just inside every tolerance) sets the number on the other machine.

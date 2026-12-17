@@ -5,6 +5,7 @@ test('R5 lift test reads the bearings; the catch plate goes on for work between 
   await fresh(page);
   await page.getByRole('button', { name: 'Skip guide' }).first().click();
   await page.locator('nav button', { hasText: 'Market' }).click();
+  await page.getByRole('tab', { name: /Instruments/ }).click();
   await page.locator('.list-item', { hasText: 'Dial indicator 0–10' }).getByRole('button', { name: 'Buy' }).click();
   await page.locator('nav button', { hasText: 'Lathe' }).click();
   await page.getByRole('tab', { name: 'restore' }).click();

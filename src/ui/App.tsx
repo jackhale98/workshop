@@ -11,15 +11,16 @@ import { BINDER } from '../content/binder';
 import { Coach } from './Coach';
 import { MillScreen } from './Mill';
 import { Settings } from './Settings';
+import { NavIcon } from './Segments';
 
-const NAV: { id: Screen; label: string }[] = [
+const NAV: { id: Screen; label: string; short?: string }[] = [
   { id: 'shop', label: 'Shop' },
   { id: 'jobs', label: 'Jobs' },
   { id: 'lathe', label: 'Lathe' },
   { id: 'mill', label: 'Mill' },
   { id: 'market', label: 'Market' },
   { id: 'binder', label: 'Binder' },
-  { id: 'ledger', label: 'Paperwork' },
+  { id: 'ledger', label: 'Paperwork', short: 'Papers' },
 ];
 
 export function App() {
@@ -53,7 +54,7 @@ export function App() {
   return (
     <div className="app">
       <div className="topbar">
-        <div className="brand">WORKSHOP<small>working title · MVP slice</small></div>
+        <div className="brand">WORKSHOP</div>
         <div className="stat"><span className="label">Day</span><b>{g.day}</b></div>
         <div className="stat"><span className="label">Clock</span><b className={g.minute > G.DAY_MINUTES ? 'warn' : ''}>{G.clock(g)}</b></div>
         <div className="stat"><span className="label">Cash</span><b>{g.cash.toFixed(0)} ¤</b></div>
@@ -68,9 +69,10 @@ export function App() {
       <nav className="nav" aria-label="Stations">
         {NAV.map((n) => (
           <button key={n.id} data-coach={`nav:${n.id}`} className={ui.screen === n.id || (n.id === 'ledger' && ui.screen === 'log') ? 'on' : ''} onClick={() => setUI({ screen: n.id })}>
-            {n.label}
+            <NavIcon id={n.id} />
+            <span className="nav-label">{n.short ? <><span className="long">{n.label}</span><span className="short">{n.short}</span></> : n.label}</span>
             {n.id === 'jobs' && offered > 0 && <span className="dot" aria-label={`${offered} new offers`} />}
-            {n.id === 'shop' && unread > 0 && <span className="dot" aria-label={`${unread} unread notes`} />}
+            {n.id === 'ledger' && unread > 0 && <span className="dot" aria-label={`${unread} unread notes`} />}
             {n.id === 'lathe' && !g.lathe.owned && <span className="muted"> —</span>}
           </button>
         ))}

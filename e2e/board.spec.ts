@@ -17,7 +17,8 @@ test('the job board: offers say whether the shop can do them, and what would cha
     if (await again.count()) await again.click();
   }
   await page.locator('nav button', { hasText: 'Jobs' }).click();
-  const offers = page.locator('.panel', { hasText: 'Offers' }).locator('.list-item');
+  await page.getByRole('tab', { name: /Offers/ }).click();
+  const offers = page.getByTestId('jobs-offers').locator('.list-item');
   await expect(offers.first()).toBeVisible();
   await expect(offers.locator('.tag.good').first()).toBeVisible(); // always one in reach
   // open one that isn't in reach, if there is one, else the first
@@ -71,4 +72,22 @@ test('settings: careers side by side, the same shop from a seed, backups, switch
   await expect(page.getByLabel('Career name')).toHaveValue(/restored/);
   await expect(page.getByText('seed friday-lathe').first()).toBeVisible();
   await page.screenshot({ path: info.outputPath('settings.png'), fullPage: true });
+});
+
+test('the shop floor: each station opens its place, and what you own shows on it', async ({ page, errors }) => {
+  void errors;
+  await fresh(page);
+  await page.goto('./?demo=mill');
+  await page.locator('nav button', { hasText: 'Shop' }).first().click();
+  const floor = page.getByRole('img', { name: 'The shop, from above' });
+  await expect(floor.getByRole('button', { name: /^MILL/ })).toBeVisible();          // bought: drawn, M 0/4
+  await expect(floor.getByRole('button', { name: /BENCH · PARTS TRAY — 5 parts/ })).toBeVisible();
+  await floor.getByRole('button', { name: /^JOB BOARD/ }).click();
+  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+  await page.locator('nav button', { hasText: 'Shop' }).first().click();
+  await floor.getByRole('button', { name: /^TOOLING/ }).click();
+  await expect(page.getByText('Each machine can make the other better')).toBeVisible();
+  await page.locator('nav button', { hasText: 'Shop' }).first().click();
+  await floor.getByRole('button', { name: /^DESK · PAPERWORK/ }).click();
+  await expect(page.getByRole('heading', { name: 'Notes and letters' })).toBeVisible();
 });

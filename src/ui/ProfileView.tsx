@@ -190,7 +190,7 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
           fill={sim.tail.centre.seated ? '#1f4e79' : '#4a4d52'} fillOpacity=".55" stroke="#1b1d21" />;
       })()}
       {sim.spindleOn && <text x={8} y={H - 10} fontSize="12" fontFamily="var(--mono)">⟳ {sim.rpm} rpm</text>}
-      <text x={W - 8} y={H - 10} fontSize="11" textAnchor="end" fill="#4a4d52">{zoom === 'tool' ? 'ZOOM ON TOOL' : 'TAP THE PART TO PICK A MEASURING POSITION'}</text>
+      <text x={W - 8} y={H - 10} fontSize="22" textAnchor="end" fill="#4a4d52">{zoom === 'tool' ? 'ZOOM ON TOOL' : 'TAP TO MEASURE'}</text>
     </svg>
   );
 }

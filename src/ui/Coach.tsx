@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { act, getRoot, setUI, useGame, useUI } from '../app/store';
 import { activeGuide, advanceCoach, coachHints } from '../game/tutorial';
 
@@ -15,6 +15,7 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   const i = a?.idx ?? -1;
   const step = a ? a.guide.steps[i] : null;
   const shownFor = useRef<string | null>(null);
+  const [open, setOpen] = useState(false);
   // a hint stays up for a few seconds once it appears, so it doesn't flicker on and off with every frame
   const held = useRef<{ id: string; text: string; until: number } | null>(null);
 
@@ -51,12 +52,29 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   if (fresh && (!held.current || held.current.until < now || held.current.id === fresh.id)) held.current = { ...fresh, until: now + HOLD_MS };
   const hint = held.current && held.current.until >= now ? held.current.text : null;
   const elsewhere = step.screen !== ui.screen || (step.tab && ui.screen === 'lathe' && ui.latheTab !== step.tab);
+  // on another screen the guide folds to one line: where to go, not the whole step
+  if (elsewhere && step.screen !== ui.screen && !open) {
+    return (
+      <div className={`coach ${where} folded`} role="region" aria-label={a!.guide.title}>
+        <div className="coach-head">
+          <div className="coach-fold-text">
+            <span className="label">{a!.guide.title} · {i + 1}/{a!.guide.steps.length}</span>
+            <b className="coach-fold-title">{step.title}</b>
+          </div>
+          <button className="btn sm" onClick={() => setOpen(true)} aria-label="Show the step">More</button>
+          <button className="btn sm primary" onClick={() => setUI({ screen: step.screen, ...(step.tab ? { latheTab: step.tab } : {}) })}>Take me there</button>
+          <button className="btn sm coach-x" aria-label="Skip guide" title="Turn the guide off (you can turn it back on in Settings)" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })}>✕</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`coach ${where}`} role="region" aria-label={a!.guide.title}>
       <div className="coach-head">
         <span className="label">{a!.guide.title} · {i + 1}/{a!.guide.steps.length}</span>
         <b>{step.title}</b>
         <span style={{ flex: 1 }} />
+        {open && step.screen !== ui.screen && <button className="btn sm" onClick={() => setOpen(false)}>Fold</button>}
         <button className="btn sm" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })} title="Turn the guide off (you can turn it back on in Settings)">Skip guide</button>
       </div>
       {hint && <p className="coach-hint">{hint}</p>}

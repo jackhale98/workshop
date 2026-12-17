@@ -102,6 +102,7 @@ export interface Goal { id: string; when: (g: GameState) => boolean; text: (g: G
 
 /** The first goal whose `when` holds is the one shown. Order matters: earlier = more pressing. */
 export const GOALS: Goal[] = [
+  { id: 'demo', when: (g) => !!g.flags.demo, text: () => 'The milling demo: the jobs on the bench are all milling work. Start with the keyed shaft on the vertical slide (Mill → On the lathe), then the flat, the cross-hole, the square end and the bracket on the mill.' },
   { id: 'read-pin', when: (g) => job(g, 'hingepin')?.status === 'offered', text: () => 'Mrs. Okafor needs a new gate hinge pin. Open Jobs and look at her drawing.' },
   { id: 'free', when: (g) => g.lathe.seized, text: () => 'The Southfield is seized. Lathe → Restore → free it, then you can turn her pin.' },
   { id: 'turn-pin', when: (g) => active(g, 'hingepin'), text: () => 'Turn the pin: Ø14.85–15.00 mm, 50 mm long. Chuck the steel bar, touch off, wind in, take passes, measure, part off.' },

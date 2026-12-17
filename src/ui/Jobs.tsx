@@ -3,6 +3,7 @@ import { act, setUI, toast, useGame } from '../app/store';
 import * as G from '../game/state';
 import { CUSTOMERS, type DeliveryResult, type Job } from '../game/jobs';
 import { Drawing } from './Drawing';
+import { Segments, useSection } from './Segments';
 import { clientTraits, customerOf, knownCustomers } from '../game/variant';
 import { jobReach, REACH_WORDS, type FeatureReach, type JobReach, type Reach, type Where } from '../game/reach';
 
@@ -15,19 +16,25 @@ export function ReachTag({ r }: { r: JobReach }) {
 
 export function Jobs() {
   const g = useGame();
-  const groups: [string, Job[]][] = [
-    ['Offers', g.jobs.filter((j) => j.status === 'offered')],
-    ['Active', g.jobs.filter((j) => j.status === 'active')],
-    ['Delivered', g.jobs.filter((j) => j.status === 'delivered').slice(-6).reverse()],
-  ];
+  const offers = g.jobs.filter((j) => j.status === 'offered');
+  const bench = g.jobs.filter((j) => j.status === 'active');
+  const done = g.jobs.filter((j) => j.status === 'delivered').slice(-8).reverse();
+  const [sec, setSec] = useSection<'bench' | 'offers' | 'done' | 'customers'>('jobs', bench.length ? 'bench' : 'offers');
+  const groups: [string, string, Job[]][] = [['bench', 'On the bench', bench], ['offers', 'Offers', offers], ['done', 'Delivered', done]];
   return (
     <div className="stack">
       <h1>Jobs</h1>
-      {groups.map(([title, list]) => (
-        <div className="panel" key={title}>
+      <Segments label="Jobs" value={sec} onChange={setSec} items={[
+        { id: 'bench', label: 'Bench', count: bench.length },
+        { id: 'offers', label: 'Offers', count: offers.length, dot: offers.some((j) => j.offeredDay === g.day) },
+        { id: 'done', label: 'Done', count: g.jobs.filter((j) => j.status === 'delivered').length },
+        { id: 'customers', label: 'Customers' },
+      ]} />
+      {groups.filter(([id]) => id === sec).map(([id, title, list]) => (
+        <div className="panel" key={id} data-testid={`jobs-${id}`}>
           <header><h2>{title}</h2><span className="grow" /><span className="mono small">{list.length}</span></header>
           <div className="body">
-            {list.length === 0 && <p className="muted small">None.</p>}
+            {list.length === 0 && <p className="muted small">{id === 'bench' ? 'Nothing on the bench. Take one from the offers.' : id === 'offers' ? 'No offers today — new ones come in overnight.' : 'Nothing delivered yet.'}</p>}
             {list.map((j) => (
               <div className="list-item" key={j.id}>
                 <div className="grow">
@@ -40,7 +47,7 @@ export function Jobs() {
           </div>
         </div>
       ))}
-      <div className="panel"><header><h2>Customers</h2></header><div className="body">
+      {sec === 'customers' && <div className="panel"><header><h2>Customers</h2></header><div className="body">
         {knownCustomers(g).map((id) => {
           const c = customerOf(g, id), rel = g.rel[id] ?? 0;
           const traits = g.clients ? clientTraits(c) : [];
@@ -48,7 +55,7 @@ export function Jobs() {
             <div key={id} className="list-item"><div className="grow">{c.name}<div className="small muted">cares about: {c.priorities.join(', ')}{traits.length ? ` · ${traits.join(', ')}` : ''}</div></div><span className="mono">{rel >= 0 ? '+' : ''}{rel}</span></div>
           );
         })}
-      </div></div>
+      </div></div>}
     </div>
   );
 }
