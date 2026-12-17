@@ -45,6 +45,15 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - **Binder** in chapters (Start here · Turning · Holding the work · Threads · Putting the lathe right · Milling · Bench & materials), one at a time; a page has Previous / Next within its chapter. Four new milling pages (the mill and M1–M4; touching off and a keyway; squares, hexes and indexing; machines that make machines) — notes had pointed at a "mill" page that didn't exist.
 - Also: inputs 40 px tall, checkboxes 20 px; the lathe's readouts 11 px; the dev notes ("working title · MVP", "real price ratios, game pacing") gone; stock sizes by their inch names or in mm; the milling demo's Next line.
 
+## 0ac. Machine controls on a phone: look and crank without scrolling
+
+- **The mill works like the lathe.** The view of the work is pinned at the top with an X · Y · Z strip under it (dial divisions, mm, the cutter and ▶ when it turns); the controls are a bottom sheet with tabs — Setup · Wheels · Measure, plus Restore (the mill) and Tooling. The sheet sizes itself to the room under the view. The three wheels sit side by side, each with Touch and Zero right under it; the spindle button sits in a strip at the top of the Wheels tab that never scrolls away. The how-the-wheels-go paragraph folded into a disclosure.
+- **The sheet follows the guide.** Each keyway step opens the tab it happens on; measuring waits until the spindle is stopped, because that step starts by winding clear and stopping it on the wheels. Putting a cutter in turns to the wheels.
+- **The lathe gets room.** Spindle, speed and power feed moved above the wheels into a strip that stays at the top of the sheet; on a phone the carriage, cross-slide and top slide wheels are one row (112/104 px), shorter hints, keyboard help hidden. Things the guide brings into view land below the strip (scroll padding).
+- **The guide in a sheet** shows the step count and title with ✕, and its text clamped to two lines — tap to read it all. The demo banner is one slim line on the machine screens.
+- **The header measures itself**, so the sticky nav and the pinned views sit exactly under it however it wraps (it had been 13 px off on phones).
+- **Tested by playing it**: e2e/mill-phone.spec.ts cuts the demo’s keyway on a phone through the guide with the wheels’ own keys, and at every step checks that the guide, the view and the step’s control (and the spindle while cutting) are wholly on screen and not covered. It caught three layout bugs on the way (a clipping panel stopping the strip sticking, a readout wrapping to two lines and pushing the sheet down, measuring hiding the stop button).
+
 ## 0aa. Arc 2: the machines make each other better
 
 - **Shop tooling now spans both machines** (`game/tooling.ts`: `madeOn`, `improves`, optional quick version, optional stock). New items are judged against their drawing by the customer's own inspection (`byDrawing`): it must pass, and how close it came (k: 0 dead on, 1 just inside every tolerance) sets the number on the other machine.

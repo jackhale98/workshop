@@ -335,3 +335,57 @@ input[type=range] { min-height: 32px; }
 .flag { color: var(--blue); }
 .binder-row { width: 100%; background: none; border: 0; border-bottom: 1px dashed var(--line); text-align: left; font: inherit; cursor: pointer; min-height: 48px; color: var(--ink); }
 .binder-row:hover { background: #2c5d8a0d; }
+
+/* the header measures itself (App): sticky things sit just under it, whatever it wraps to */
+.nav { top: var(--hdr-top, 50px); }
+@media (max-width: 979px) { .station > .stack:first-child { top: var(--hdr, 101px); } }
+.demo-banner.slim { padding: 4px 8px 4px 12px; margin-bottom: 8px; font-size: 13px; }
+
+/* the mill station: the view pinned like the lathe's, the deck below */
+.mill-station .viewport svg { max-height: 34vh; }
+.mill-readout { display: flex !important; gap: 10px; flex-wrap: wrap; justify-content: space-between; padding: 4px 8px; border-top: 1px solid var(--ink); font-size: 13px; }
+.mill-readout b { font-size: 15px; }
+.mill-wheels { flex-wrap: nowrap; justify-content: space-between; }
+@media (max-width: 640px) { .mill-wheels .btn.sm { padding: 4px 8px; } }
+
+.mill-head h1 { margin: 0; }
+.mill-head .seg button { min-height: 36px; }
+@media (max-width: 640px) { .mill-head h1 { font-size: 20px; } }
+/* the lathe's spindle and feed stay at the top of the controls sheet while the rest scrolls */
+@media (max-width: 979px) {
+  .machine-strip { position: sticky; top: -8px; z-index: 2; background: var(--paper); margin: -8px -8px 0; padding: 8px 8px 6px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .machine-strip .row { gap: 6px; }
+  .mill-station .viewport svg { max-height: 30vh; }
+}
+
+@media (max-width: 979px) {
+  .station .controls .coach .coach-head { flex-wrap: nowrap; }
+  .station .controls .coach .coach-text.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+  .station .controls .coach .coach-text.clamp::after { content: ''; }
+  .machine-strip.row { flex-direction: row; align-items: center; }
+}
+.coach-text.clamp { cursor: pointer; }
+@media (max-width: 979px) { .mill-station .machine-strip { top: 0; margin: 0 0 4px; padding: 6px 0; } }
+/* a panel inside the sheet mustn't clip: it would stop the spindle strip sticking */
+@media (max-width: 979px) { .station .controls > .body .panel, .station .controls > .body .body { overflow: visible; } }
+
+@media (max-width: 979px) {
+  .machine-strip { z-index: 10 !important; }
+  .station .controls .coach .coach-text.clamp { -webkit-line-clamp: 2; }
+  /* the mill's view is short, so its sheet can stand taller */
+  .mill-station[data-sheet=half] .controls { height: var(--sheet-half, 52vh); }
+  .mill-station[data-sheet=half] { padding-bottom: var(--sheet-half, 52vh); }
+}
+
+.mill-readout { flex-wrap: nowrap !important; white-space: nowrap; gap: 6px !important; }
+@media (max-width: 640px) { .mill-readout { font-size: 12px; } .mill-readout b { font-size: 14px; } }
+.mill-wheels .wheelcap { height: auto; min-height: 0; }
+
+@media (max-width: 979px) {
+  /* in a sheet the step count is enough; the guide's name is the region's */
+  .station .controls .coach .coach-guide { display: none; }
+  /* things brought into view in the sheet land below the strip that stays at its top */
+  .station .controls > .body:has(.machine-strip) { scroll-padding-top: 170px; }
+  .mill-station .controls > .body:has(.machine-strip) { scroll-padding-top: 72px; }
+}
+a.btn { color: inherit; text-decoration: none; display: inline-flex; align-items: center; }

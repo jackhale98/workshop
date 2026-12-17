@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 /** Which section each screen last showed, for this session (so coming back lands where you were). */
 const last = new Map<string, string>();
@@ -43,3 +43,15 @@ export function NavIcon({ id }: { id: string }) {
 
 /** Open a screen on a given section (a station in the shop pointing at the right shelf). */
 export function presetSection(screen: string, value: string) { last.set(screen, value); }
+
+/** True on a phone-width screen (re-renders when that changes). */
+export function useNarrow(px = 640) {
+  const q = `(max-width: ${px}px)`;
+  const [n, setN] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(q).matches);
+  useEffect(() => {
+    if (typeof matchMedia === 'undefined') return;
+    const m = matchMedia(q); const f = () => setN(m.matches);
+    m.addEventListener('change', f); return () => m.removeEventListener('change', f);
+  }, [q]);
+  return n;
+}

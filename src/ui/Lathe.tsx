@@ -7,6 +7,7 @@ import { DRILLS, INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
 import { ProfileView } from './ProfileView';
 import { Wheel } from './Wheel';
+import { useNarrow } from './Segments';
 import { Coach } from './Coach';
 import { hands, startLive, stopLive } from '../app/live';
 import { liveCommit } from '../app/store';
@@ -642,7 +643,7 @@ function TailstockCard() {
  * Phone controls sheet handle: drag it up or down with a thumb (it follows the finger and snaps
  * to the nearest of minimised / half / full on release), tap the grip to cycle, or use ▲ ▼.
  */
-function SheetHandle() {
+export function SheetHandle() {
   const ui = useUI();
   const drag = useRef<{ y: number; h: number; moved: boolean; el: HTMLElement } | null>(null);
   const snaps = () => ({ min: 128, half: window.innerHeight * 0.52, full: window.innerHeight * 0.88 });
@@ -772,28 +773,12 @@ function MachineDeck() {
   const od = sim.wp ? maxOD(sim.wp) : 25;
   const setFeed = (pf: typeof hands.powerFeed) => { hands.powerFeed = pf; liveCommit(); };
   const dd = diaByDial(sim);
+  const narrow = useNarrow();
   return (
     <div className="stack">
       {!sim.wp && <p className="warn small">Chuck some stock first (Setup).</p>}
       {sim.thread.tpi != null && <ThreadingControls sim={sim} />}
-      <div className="wheels">
-        <Wheel ownKeys={false} coach="wheel:carriage" label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={164}
-          reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'slows 6:1 into the work' : 'clockwise → right · anticlockwise → left'} accent={hands.geared} />
-        <Wheel ownKeys={false} coach="wheel:cross" label="Cross-slide" angle={xDialGrads(sim) * 3.6} grads={100} onTurn={(d) => { hands.crossDeg += d; }} size={164}
-          reading={`${xDialGrads(sim).toFixed(1)} div${dd != null ? ` · Ø${dd.toFixed(3)}` : ''}`} hint="clockwise = in · 0.05 Ø/div" />
-      </div>
-      <div className="wheels">
-        <Wheel ownKeys={false} coach="wheel:top" label="Top slide" angle={((sim.top.zero - sim.top.s) / sim.top.mmPerGrad) * 3.6} grads={100} onTurn={(d) => { hands.topDeg += d; }} size={112}
-          reading={`${((sim.top.zero - sim.top.s) / sim.top.mmPerGrad).toFixed(1)} div`} hint={sim.compoundDeg ? 'thread infeed · 29½°' : 'facing depth'} />
-        {sim.tail.drill ? (
-          <Wheel ownKeys={false} label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={112}
-            reading={sim.wp ? `${Math.max(0, sim.wp.zEnd - sim.tail.tip).toFixed(1)} mm deep` : ''} hint={`${sim.tail.drill.label} · slow, steady turns`} />
-        ) : sim.tail.centre ? (
-          <Wheel ownKeys={false} label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={112}
-            reading={sim.tail.centre.seated ? 'centre in' : sim.wp ? `${Math.max(0, sim.tail.tip - sim.wp.zEnd).toFixed(1)} mm off` : ''} hint="live centre · clockwise = in" accent={sim.tail.centre.seated} />
-        ) : <div className="small muted" style={{ alignSelf: 'center' }}>Fit a drill or the live centre in the tailstock (Setup).</div>}
-      </div>
-
+      <div className="machine-strip">
       <div className="row">
         <button data-coach="btn:spindle" className={`btn lever ${sim.spindleOn ? 'on' : 'primary'}`} disabled={g.lathe.seized} onClick={() => spindle(!sim.spindleOn)}>{sim.spindleOn ? '■ Stop spindle' : (sim.spindleDir ?? 1) < 0 ? '◀ Start in reverse' : '▶ Start spindle'}</button>
         {sim.thread.tpi != null && <button className={`btn sm ${(sim.spindleDir ?? 1) < 0 ? 'on' : ''}`} title="Motor direction: reverse runs the carriage back on the leadscrew" onClick={() => lathe({ kind: 'spindle', rpm: sim.rpm, on: false, dir: (sim.spindleDir ?? 1) < 0 ? 1 : -1 })}>{(sim.spindleDir ?? 1) < 0 ? 'Reverse ✓' : 'Reverse'}</button>}
@@ -802,7 +787,7 @@ function MachineDeck() {
         </select>
       </div>
       <div className="row">
-        <span className="label">Power feed</span>
+        <span className="label">{narrow ? 'Feed' : 'Power feed'}</span>
         <div className="seg">
           <button className={hands.powerFeed === 'off' ? 'on' : ''} onClick={() => setFeed('off')}>Off</button>
           <button className={hands.powerFeed === 'long' ? 'on' : ''} disabled={!sim.spindleOn} onClick={() => setFeed('long')}>◀ Carriage</button>
@@ -813,7 +798,24 @@ function MachineDeck() {
         </select>
         <div className="seg" title="Speed up time while the power feed runs">{[1, 3, 10].map((w) => <button key={w} className={hands.warp === w ? 'on' : ''} onClick={() => { hands.warp = w; liveCommit(); }}>×{w}</button>)}</div>
       </div>
-      <p className="small muted" style={{ margin: 0 }}>Knock the feed off yourself before the shoulder{sim.stopZ != null ? ' — or let the carriage stop do it' : ''}. Space toggles it.</p>
+      </div>
+      {!narrow && <p className="small muted" style={{ margin: 0 }}>Knock the feed off yourself before the shoulder{sim.stopZ != null ? ' — or let the carriage stop do it' : ''}. Space toggles it.</p>}
+      <div className="wheels">
+        <Wheel ownKeys={false} coach="wheel:carriage" label="Carriage" angle={hands.angle.carriage} onTurn={(d) => { hands.carriageDeg += d; }} size={narrow ? 112 : 164}
+          reading={`Z ${zReadout(sim).toFixed(2)} mm`} hint={hands.geared ? 'slows 6:1 into the work' : narrow ? 'cw → right' : 'clockwise → right · anticlockwise → left'} accent={hands.geared} />
+        <Wheel ownKeys={false} coach="wheel:cross" label="Cross-slide" angle={xDialGrads(sim) * 3.6} grads={100} onTurn={(d) => { hands.crossDeg += d; }} size={narrow ? 112 : 164}
+          reading={`${xDialGrads(sim).toFixed(1)} div${dd != null ? ` · Ø${dd.toFixed(3)}` : ''}`} hint={narrow ? 'cw = in' : 'clockwise = in · 0.05 Ø/div'} />
+        <Wheel ownKeys={false} coach="wheel:top" label="Top slide" angle={((sim.top.zero - sim.top.s) / sim.top.mmPerGrad) * 3.6} grads={100} onTurn={(d) => { hands.topDeg += d; }} size={narrow ? 104 : 112}
+          reading={`${((sim.top.zero - sim.top.s) / sim.top.mmPerGrad).toFixed(1)} div`} hint={sim.compoundDeg ? 'thread infeed · 29½°' : 'facing depth'} />
+        {sim.tail.drill ? (
+          <Wheel ownKeys={false} label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={narrow ? 104 : 112}
+            reading={sim.wp ? `${Math.max(0, sim.wp.zEnd - sim.tail.tip).toFixed(1)} mm deep` : ''} hint={`${sim.tail.drill.label} · slow, steady turns`} />
+        ) : sim.tail.centre ? (
+          <Wheel ownKeys={false} label="Tailstock quill" angle={hands.angle.quill} onTurn={(d) => { hands.quillDeg += d; }} size={narrow ? 104 : 112}
+            reading={sim.tail.centre.seated ? 'centre in' : sim.wp ? `${Math.max(0, sim.tail.tip - sim.wp.zEnd).toFixed(1)} mm off` : ''} hint="live centre · clockwise = in" accent={sim.tail.centre.seated} />
+        ) : narrow ? null : <div className="small muted" style={{ alignSelf: 'center' }}>Fit a drill or the live centre in the tailstock (Setup).</div>}
+      </div>
+
 
       <div className="row tight">
         <button className="btn sm" data-coach="btn:zeroX" onClick={() => { lathe({ kind: 'zero', axis: 'x', refDia: refDia ? +refDia : null }); toast(refDia ? `X dial zeroed at Ø${refDia}.` : 'X dial collar zeroed.', 'info'); }}>Zero X dial</button>
@@ -823,7 +825,7 @@ function MachineDeck() {
           ? <button className="btn sm" onClick={() => act((d) => { d.lathe.sim!.stopZ = d.lathe.sim!.carriage; G.spend(d, 1); })}>Clamp carriage stop here</button>
           : <button className="btn sm on" onClick={() => act((d) => { d.lathe.sim!.stopZ = null; })}>Carriage stop set · remove</button>)}
       </div>
-      <p className="small muted">Keys: ← → carriage · ↓ cross-slide in, ↑ out · [ ] top slide · PgUp/PgDn quill · hold Shift for slow · Space = power feed{sim.thread.tpi ? ' · H = half-nut' : ''}.</p>
+      {!narrow && <p className="small muted">Keys: ← → carriage · ↓ cross-slide in, ↑ out · [ ] top slide · PgUp/PgDn quill · hold Shift for slow · Space = power feed{sim.thread.tpi ? ' · H = half-nut' : ''}.</p>}
       <details open={ui.showAssists} onToggle={(e) => setUI({ showAssists: (e.target as HTMLDetailsElement).open })}>
         <summary className="label" style={{ cursor: 'pointer', padding: '6px 0' }}>Assists (touch-off helpers, exact increments, automatic passes)</summary>
         <AssistsPanel />

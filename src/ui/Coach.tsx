@@ -8,7 +8,7 @@ import { activeGuide, advanceCoach, coachHints } from '../game/tutorial';
  */
 const HOLD_MS = 4000;
 
-export function Coach({ where }: { where: 'screen' | 'lathe' }) {
+export function Coach({ where }: { where: 'screen' | 'lathe' | 'machine' }) {
   const g = useGame();
   const ui = useUI();
   const a = activeGuide(g);
@@ -16,6 +16,8 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   const step = a ? a.guide.steps[i] : null;
   const shownFor = useRef<string | null>(null);
   const [open, setOpen] = useState(false);
+  // in a machine's controls sheet the step's text is clamped to a few lines until tapped
+  const [long, setLong] = useState<string | null>(null);
   // a hint stays up for a few seconds once it appears, so it doesn't flicker on and off with every frame
   const held = useRef<{ id: string; text: string; until: number } | null>(null);
 
@@ -45,8 +47,10 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   });
 
   if (!step) return null;
-  if (where === 'screen' && ui.screen === 'lathe') return null;
+  // on the machines the guide lives with the controls (the lathe's sheet; the mill screen places its own)
+  if (where === 'screen' && (ui.screen === 'lathe' || ui.screen === 'mill')) return null;
   if (where === 'lathe' && ui.screen !== 'lathe') return null;
+  if (where === 'machine' && ui.screen !== 'mill') return null;
   const now = performance.now();
   const fresh = coachHints({ g, live: ui.live })[0];
   if (fresh && (!held.current || held.current.until < now || held.current.id === fresh.id)) held.current = { ...fresh, until: now + HOLD_MS };
@@ -71,14 +75,18 @@ export function Coach({ where }: { where: 'screen' | 'lathe' }) {
   return (
     <div className={`coach ${where}`} role="region" aria-label={a!.guide.title}>
       <div className="coach-head">
-        <span className="label">{a!.guide.title} · {i + 1}/{a!.guide.steps.length}</span>
+        <span className="label"><span className="coach-guide">{a!.guide.title} · </span>{i + 1}/{a!.guide.steps.length}</span>
         <b>{step.title}</b>
         <span style={{ flex: 1 }} />
         {open && step.screen !== ui.screen && <button className="btn sm" onClick={() => setOpen(false)}>Fold</button>}
-        <button className="btn sm" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })} title="Turn the guide off (you can turn it back on in Settings)">Skip guide</button>
+        {where === 'screen'
+          ? <button className="btn sm" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })} title="Turn the guide off (you can turn it back on in Settings)">Skip guide</button>
+          : <button className="btn sm coach-x" aria-label="Skip guide" title="Turn the guide off (you can turn it back on in Settings)" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })}>✕</button>}
       </div>
       {hint && <p className="coach-hint">{hint}</p>}
-      <p className="coach-text">{step.text({ g, live: ui.live })}</p>
+      {where === 'screen'
+        ? <p className="coach-text">{step.text({ g, live: ui.live })}</p>
+        : <p className={`coach-text ${long === step.id ? '' : 'clamp'}`} onClick={() => setLong(long === step.id ? null : step.id)} title={long === step.id ? 'Tap to shorten' : 'Tap to read it all'}>{step.text({ g, live: ui.live })}</p>}
       {elsewhere && (
         <button className="btn sm primary" onClick={() => setUI({ screen: step.screen, ...(step.tab ? { latheTab: step.tab } : {}) })}>
           Take me there

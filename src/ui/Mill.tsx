@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { act, nudge, setUI, toast, useGame } from '../app/store';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { act, nudge, setUI, toast, useGame, useUI } from '../app/store';
 import * as M from '../game/mill';
 import { MILL_DEFS, depthGrid, radiusAt, sectionAt, topHeight, toolPos, type Axis, type MillEvent, type MillKind, type MillMeasure, type MillState } from '../sim/mill';
 import { INSTRUMENTS } from '../content/equipment';
 import { TOOLING, dividingSigma, type ToolingId } from '../game/tooling';
-import { ToolingCard } from './Lathe';
-import { useSection } from './Segments';
+import { SheetHandle, ToolingCard } from './Lathe';
+import { useNarrow, useSection } from './Segments';
+import { Coach } from './Coach';
+import { activeGuide } from '../game/tutorial';
 import { Wheel } from './Wheel';
 
 const say = (e: MillEvent | MillEvent[] | string | null | undefined) => {
@@ -19,18 +21,27 @@ export function MillScreen() {
   const g = useGame();
   const [kind, setKind] = useState<MillKind>(g.hasMill && !g.flags.demo ? 'mill' : 'vslide');
   const [tab, setTab] = useSection<'machine' | 'restore' | 'tooling'>('mill-tab', 'machine');
+  const station = kind === 'vslide' ? !!(g.hasVSlide && g.mills?.vslide) : !!g.hasMill;
   return (
-    <div className="stack">
-      <h1>Milling</h1>
-      <div className="row tight" role="tablist">
-        <button role="tab" className={`btn sm ${kind === 'vslide' ? 'primary' : ''}`} onClick={() => setKind('vslide')}>On the lathe</button>
-        <button role="tab" className={`btn sm ${kind === 'mill' ? 'primary' : ''}`} onClick={() => setKind('mill')}>The mill</button>
+    <div className="stack mill-screen">
+      <div className="row tight mill-head">
+        <h1>Milling</h1>
         <span className="grow" />
-        <button className={`btn sm ${tab !== 'tooling' ? 'primary' : ''}`} onClick={() => setTab('machine')}>Work</button>
-        {kind === 'mill' && g.hasMill && <button className={`btn sm ${tab === 'restore' ? 'primary' : ''}`} onClick={() => setTab('restore')}>Restore</button>}
-        <button className={`btn sm ${tab === 'tooling' ? 'primary' : ''}`} onClick={() => setTab('tooling')} data-coach="tab:mill-tooling">Tooling</button>
+        <div className="seg" role="tablist" aria-label="Which machine">
+          <button role="tab" aria-selected={kind === 'vslide'} className={kind === 'vslide' ? 'on' : ''} onClick={() => setKind('vslide')}>On the lathe</button>
+          <button role="tab" aria-selected={kind === 'mill'} className={kind === 'mill' ? 'on' : ''} onClick={() => setKind('mill')}>The mill</button>
+        </div>
       </div>
-      {tab === 'tooling' ? <CrossTooling /> : kind === 'vslide' ? <VSlide /> : !g.hasMill ? <NoMill /> : tab === 'restore' ? <MillRestore /> : <Station kind="mill" />}
+      {station ? <Station key={kind} kind={kind} tab={tab} setTab={setTab} /> : (
+        <>
+          <Coach where="machine" />
+          <div className="row tight">
+            <button className={`btn sm ${tab !== 'tooling' ? 'primary' : ''}`} onClick={() => setTab('machine')}>Machine</button>
+            <button className={`btn sm ${tab === 'tooling' ? 'primary' : ''}`} onClick={() => setTab('tooling')} data-coach="tab:mill-tooling">Tooling</button>
+          </div>
+          {tab === 'tooling' ? <CrossTooling /> : kind === 'vslide' ? <VSlide /> : <NoMill />}
+        </>
+      )}
     </div>
   );
 }
@@ -81,22 +92,97 @@ function VSlide() {
       <button className="btn primary" data-coach="btn:mount-vslide" onClick={() => say(act((d) => M.mountVSlide(d)))}>Bolt the vertical slide on (30 min)</button>
     </div></div>
   );
-  return <Station kind="vslide" />;
+  return null;
 }
 
-function Station({ kind }: { kind: MillKind }) {
+/** Which deck tab a step of the keyway guide happens on. */
+const DECK_FOR_STEP: Record<string, 'setup' | 'wheels' | 'measure'> = {
+  setup: 'setup', clamp: 'setup', cutter: 'setup', side: 'wheels', centre: 'wheels', top: 'wheels', end: 'wheels', start: 'wheels', cut: 'wheels', measure: 'measure', key: 'measure', out: 'setup',
+};
+
+type Deck = 'setup' | 'wheels' | 'measure';
+
+function Station({ kind, tab, setTab }: { kind: MillKind; tab: 'machine' | 'restore' | 'tooling'; setTab: (t: 'machine' | 'restore' | 'tooling') => void }) {
   const g = useGame();
+  const ui = useUI();
   const s = g.mills?.[kind];
-  if (!s) return <button className="btn primary" onClick={() => act((d) => { if (kind === 'mill') M.ensureMill(d); })}>Go to the mill</button>;
+  const [deck, setDeck] = useSection<Deck>(`mill-deck-${kind}`, s?.item && s.st.tool ? 'wheels' : 'setup');
+  // the deck follows the guide: the tab its step happens on
+  const a = activeGuide(g);
+  const stepId = a && a.guide.id === 'keyway' ? a.guide.steps[a.idx].id : null;
+  // (measuring waits for the spindle to stop: the step begins with winding clear and stopping it, on the wheels)
+  const spinning = !!s?.st.spindle;
+  useEffect(() => {
+    const want = stepId ? DECK_FOR_STEP[stepId] : null;
+    if (!want || (want === 'measure' && spinning)) return;
+    setDeck(want); setTab('machine');
+  }, [stepId, spinning]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a cutter going in means the wheels are next
+  const tool = s?.st.tool ?? null;
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } if (tool && s?.item && !stepId) setDeck('wheels'); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the mill's setup is made the first time you walk up to it
+  useEffect(() => { if (!s && kind === 'mill') act((d) => { M.ensureMill(d); }); }, [s, kind]);
+  const stationRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = stationRef.current; const vp = el?.querySelector('.viewport') as HTMLElement | null;
+    if (!el || !vp) return;
+    const fit = () => {
+      const room = window.innerHeight - (vp.getBoundingClientRect().bottom + window.scrollY) - 6;
+      const h = Math.max(window.innerHeight * 0.42, Math.min(window.innerHeight * 0.66, room));
+      el.style.setProperty('--sheet-half', `${Math.round(h)}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(vp);
+    window.addEventListener('resize', fit);
+    return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
+  });
+  if (!s) return null;
+  const work = !!(s.item && s.st.work);
+  const shown: Deck | 'restore' | 'tooling' = tab !== 'machine' ? tab : !work ? 'setup' : deck;
+  const items: { id: Deck | 'restore' | 'tooling'; label: string }[] = [
+    { id: 'setup', label: 'Setup' }, { id: 'wheels', label: 'Wheels' }, { id: 'measure', label: 'Measure' },
+    ...(kind === 'mill' ? [{ id: 'restore' as const, label: 'Restore' }] : []), { id: 'tooling', label: 'Tooling' },
+  ];
   return (
-    <>
-      <SetupCard kind={kind} />
-      {s.item && s.st.work && <>
-        <Views st={s.st} />
-        <Controls kind={kind} />
-        <MeasureCard kind={kind} />
-      </>}
-    </>
+    <div className="station mill-station" data-sheet={ui.sheet} ref={stationRef}>
+      <div className="stack">
+        <div className="viewport">
+          {work ? <Views st={s.st} /> : <p className="small muted" style={{ margin: 0, padding: 12 }}>Nothing in the vise — clamp a part (Setup).</p>}
+          <MillReadout kind={kind} />
+        </div>
+      </div>
+      <div className="controls panel">
+        <SheetHandle />
+        <Coach where="machine" />
+        <div className="tabs" role="tablist" aria-label="Mill controls">
+          {items.map((t) => (
+            <button key={t.id} role="tab" data-coach={t.id === 'tooling' ? 'tab:mill-tooling' : `tab:mill-${t.id}`} aria-selected={shown === t.id} className={shown === t.id ? 'on' : ''}
+              onClick={() => { if (t.id === 'restore' || t.id === 'tooling') setTab(t.id); else { setTab('machine'); setDeck(t.id); } }}>{t.label}</button>
+          ))}
+        </div>
+        <div className="body">
+          {shown === 'setup' && <SetupCard kind={kind} />}
+          {shown === 'wheels' && <Controls kind={kind} />}
+          {shown === 'measure' && <MeasureCard kind={kind} />}
+          {shown === 'restore' && <MillRestore />}
+          {shown === 'tooling' && <CrossTooling />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Under the view: the three dials, the cutter and whether it's turning. */
+function MillReadout({ kind }: { kind: MillKind }) {
+  const g = useGame();
+  const st = g.mills![kind]!.st;
+  const d = MILL_DEFS[kind];
+  return (
+    <div className="compact-readout mill-readout">
+      {AXES.map((a) => { const div = (st[a].s - st[a].zero) / st[a].mmPerGrad; return <span key={a}><span className="label">{a.toUpperCase()}</span> <b className="mono">{div.toFixed(0)}</b><span className="small mono muted"> {(div * d.axes[a].mmPerGrad).toFixed(2)}</span></span>; })}
+      <span className={st.spindle ? 'good' : 'muted'}>{st.tool ? `${M.toolLabel(st.tool).replace('End mill ', '⌀').replace(' mm', '').replace('Centre drill No. 2', 'CD')}${st.spindle ? ' ▶' : ''}` : '—'}</span>
+    </div>
   );
 }
 
@@ -129,7 +215,7 @@ function SetupCard({ kind }: { kind: MillKind }) {
               <option value="">— no cutter —</option>
               {tools.map((t) => <option key={t.id} value={t.id}>{M.toolLabel(t)}</option>)}
             </select>
-            <button className={`btn sm ${s.st.spindle ? 'danger' : 'primary'}`} onClick={() => say(act((x) => M.millSpindle(x, kind, !s.st.spindle)))}>{s.st.spindle ? 'Stop' : 'Start'} spindle</button>
+            {s.st.spindle && <button className="btn sm danger" onClick={() => say(act((x) => M.millSpindle(x, kind, false)))}>Stop spindle</button>}
           </div>
           {!g.kit?.includes('endmills') && <p className="small warn">No end mills yet — just the drills. A set is in the Market.</p>}
           <TurnRow kind={kind} />
@@ -166,19 +252,23 @@ const AXES: Axis[] = ['x', 'y', 'z'];
 
 function Controls({ kind }: { kind: MillKind }) {
   const g = useGame();
+  const narrow = useNarrow();
   const st = g.mills![kind]!.st;
   const d = MILL_DEFS[kind];
   return (
-    <div className="panel"><header><h2>Handwheels</h2><span className="grow" /><span className={`tag ${st.spindle ? 'good' : 'idle'}`}>{st.spindle ? 'running' : 'stopped'}</span></header>
-      <div className="body stack">
-        <div className="wheels">
+    <div className="panel"><div className="body stack">
+        <div className="row machine-strip">
+          <button data-coach="btn:mill-spindle" className={`btn lever ${st.spindle ? 'on' : 'primary'}`} disabled={!st.tool} onClick={() => say(act((x) => M.millSpindle(x, kind, !st.spindle)))}>{st.spindle ? '■ Stop spindle' : '▶ Start spindle'}</button>
+          <span className="small muted">{st.tool ? M.toolLabel(st.tool) : 'No cutter in (Setup).'}</span>
+        </div>
+        <div className="wheels mill-wheels">
           {AXES.map((a) => {
             const div = (st[a].s - st[a].zero) / st[a].mmPerGrad;
             return (
               <div key={a} className="stack" style={{ alignItems: 'center', gap: 4 }} data-coach={`wheel:${a}`}>
-                <Wheel label={d.axes[a].label} angle={div * 3.6} grads={100} size={118}
+                <Wheel label={d.axes[a].label} angle={div * 3.6} grads={100} size={narrow ? 92 : 118}
                   onTurn={(deg) => nudge((x) => say(M.millWheel(x, kind, a, deg / 3.6)))}
-                  reading={`${div.toFixed(1)} div`} hint={`${(div * st[a].mmPerGrad).toFixed(3)} mm`} />
+                  reading={`${div.toFixed(1)} div`} hint={narrow ? null : `${(div * st[a].mmPerGrad).toFixed(3)} mm`} />
                 <div className="row tight">
                   <button className="btn sm" data-coach={`btn:touch-${a}`} onClick={() => say(act((x) => M.millTouchOff(x, kind, a)))}>Touch</button>
                   <button className="btn sm" onClick={() => nudge((x) => M.millZeroDial(x, kind, a))}>Zero</button>
@@ -187,9 +277,10 @@ function Controls({ kind }: { kind: MillKind }) {
             );
           })}
         </div>
-        <p className="small muted">{d.axes.x.hint}; {d.axes.y.hint}; {d.axes.z.hint}. A division is {d.axes.x.mmPerGrad} mm{d.axes.z.mmPerGrad !== d.axes.x.mmPerGrad ? ` (depth ${d.axes.z.mmPerGrad})` : ''}. Touch the side below centre height, the top from above, the end from beyond it — then zero and wind to the numbers, always coming at a number the same way.</p>
-      </div>
-    </div>
+        <details className="small"><summary>How the wheels go</summary>
+          <p className="muted" style={{ margin: '4px 0 0' }}>{d.axes.x.hint}; {d.axes.y.hint}; {d.axes.z.hint}. A division is {d.axes.x.mmPerGrad} mm{d.axes.z.mmPerGrad !== d.axes.x.mmPerGrad ? ` (depth ${d.axes.z.mmPerGrad})` : ''}. Touch the side below centre height, the top from above, the end from beyond it — then zero and wind to the numbers, always coming at a number the same way.</p>
+        </details>
+      </div></div>
   );
 }
 
@@ -217,7 +308,7 @@ function Views({ st }: { st: MillState }) {
   const es = Math.min(116 / (eHi - eLo), 124 / (wHi - wLo)), ex = 6 - eLo * es, ey = 8 + wHi * es;
   const below = p.w < radiusAt(wk, Math.max(0, Math.min(wk.len, p.u)));
   return (
-    <div className="panel"><header><h2>Looking down · and end on</h2></header><div className="body">
+    <div>
       <svg viewBox={`0 0 ${W + 132} 145`} style={{ width: '100%', background: '#fffdf8', border: '1px solid var(--ink)' }} role="img" aria-label="The work from above and end on">
         <polygon points={prof.join(' ')} fill="#e7e4dc" stroke="#1b1d21" strokeWidth="1" />
         {grid && grid.d.map((dd, k) => {
@@ -238,7 +329,7 @@ function Views({ st }: { st: MillState }) {
           <text x={60} y={143} fontSize="9" textAnchor="middle" fontFamily="var(--mono)">end on, at {p.u.toFixed(1)}</text>
         </g>
       </svg>
-    </div></div>
+    </div>
   );
 }
 

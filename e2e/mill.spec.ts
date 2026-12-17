@@ -34,7 +34,7 @@ test('milling: the vertical slide on the lathe, a cutter, touch off and a cut; t
   await page.getByRole('button', { name: 'Stop spindle' }).click();
 
   await page.getByRole('tab', { name: 'The mill' }).click();
-  await page.getByRole('button', { name: 'Restore' }).click();
+  await page.getByRole('tab', { name: 'Restore' }).click();
   await expect(page.getByText('M3 · Tram the head')).toBeVisible();
   await page.getByRole('button', { name: /Sweep the indicator/ }).click();
   await expect(page.getByText(/Last reading: [+-]\d/).first()).toBeVisible();
@@ -85,7 +85,7 @@ test('milling demo: a bracket from flat bar on the rack, and a square end turned
   await page.getByRole('button', { name: '½ turn' }).click();
   await expect(page.locator('.toast').last()).toContainText('Turned it 180°');
   // the machines making each other better
-  await page.getByRole('button', { name: 'Tooling' }).click();
+  await page.getByRole('tab', { name: 'Tooling' }).click();
   await expect(page.getByText('Tooling · Cross-slide gib')).toBeVisible();
   await expect(page.getByText('Tooling · Mill table nut')).toBeVisible();
   await expect(page.locator('.card', { hasText: 'Dividing head' }).first()).toContainText('two parts to make');

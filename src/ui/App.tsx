@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useLayoutEffect } from 'react';
 import { act, getRoot, setUI, useGame, useUI, type Screen, leaveDemo } from '../app/store';
 import * as G from '../game/state';
 import { Shop } from './Shop';
@@ -51,6 +51,17 @@ export function App() {
     }
   })();
 
+  useLayoutEffect(() => {
+    const top = document.querySelector('.topbar') as HTMLElement | null, nav = document.querySelector('.nav') as HTMLElement | null;
+    if (!top || !nav) return;
+    const set = () => {
+      document.documentElement.style.setProperty('--hdr-top', `${top.offsetHeight}px`);
+      document.documentElement.style.setProperty('--hdr', `${top.offsetHeight + nav.offsetHeight}px`);
+    };
+    set();
+    const ro = new ResizeObserver(set); ro.observe(top); ro.observe(nav);
+    return () => ro.disconnect();
+  }, []);
   return (
     <div className="app">
       <div className="topbar">
@@ -78,7 +89,12 @@ export function App() {
         ))}
       </nav>
       <main>
-        {ui.demo && (
+        {ui.demo && (ui.screen === 'lathe' || ui.screen === 'mill') ? (
+          <div className="demo-banner slim" role="status">
+            <span><b>Demo shop</b> · not saved</span>
+            <button className="btn sm" onClick={leaveDemo}>Back to my shop</button>
+          </div>
+        ) : ui.demo && (
           <div className="demo-banner" role="status">
             <span><b>Demo shop</b> — everything for milling, already bought. Nothing here is saved; your own career is untouched.</span>
             <button className="btn sm" onClick={leaveDemo}>Back to my shop</button>

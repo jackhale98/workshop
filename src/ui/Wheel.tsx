@@ -9,7 +9,7 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
   /** false: the arrow keys are handled for the whole machine (Lathe), not by this wheel when focused */
   ownKeys?: boolean;
   coach?: string; label: string; angle: number; onTurn: (deg: number) => void; size?: number; grads?: number;
-  reading?: string; hint?: string; accent?: boolean;
+  reading?: string; hint?: string | null; accent?: boolean;
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const last = useRef<number | null>(null);
@@ -74,7 +74,7 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
       <div className="wheelcap">
         <div className="label">{label}</div>
         {reading && <div className="mono">{reading}</div>}
-        <div className="small muted">{hint ?? '\u00a0'}</div>
+        {hint !== null && <div className="small muted">{hint ?? '\u00a0'}</div>}
       </div>
     </div>
   );
