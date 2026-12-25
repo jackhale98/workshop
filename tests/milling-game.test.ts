@@ -193,7 +193,7 @@ describe('the first-keyway guide', () => {
     M.tryKey(g, 'vslide'); note();
     M.unclampPart(g, 'vslide'); note();
     console.log('guide steps:', seen.join(' → '));
-    expect(seen).toEqual(['clamp', 'cutter', 'side', 'centre', 'top', 'end', 'start', 'cut', 'measure', 'key', 'out', 'done']);
+    expect(seen).toEqual(['setup', 'clamp', 'cutter', 'side', 'centre', 'top', 'end', 'start', 'cut', 'measure', 'key', 'out', 'done']);
     const r = inspectLathePart(g.parts.find((p) => p.id === 'demo-shaft-60')!.wp, g.jobs.find((j) => j.id === 'demo-keyed')!);
     console.log(r.checks.map((c) => `${c.label} ${c.actual}${c.ok ? '' : ' ✕'}`).join(' | '));
     expect(r.checks.filter((c) => c.label.startsWith('Keyway')).every((c) => c.ok)).toBe(true);

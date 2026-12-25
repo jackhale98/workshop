@@ -3,6 +3,7 @@ import { getRoot, setUI, useGame, useUI } from '../app/store';
 import { BAR_TIP_PROUD, tool, toolX, toolZ } from '../sim/lathe';
 import { solidAt, zAt, FLAG_CHATTER, type Workpiece } from '../sim/workpiece';
 import { material } from '../content/materials';
+import { handPaper } from './words';
 
 const W = 800, H = 340;
 
@@ -92,9 +93,9 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
     const P = (z: number, r: number) => `${X(z)},${Y(r)}`;
     if (t.kind === 'boring') {
       // same geometry the collision test uses: tip 0.8 mm proud of an 8 mm round bar
-      const top = tx - BAR_TIP_PROUD, bot = top - (t.diameter ?? 8);
+      const top = tx - BAR_TIP_PROUD, bot = top - (t.diameter ?? 8), out = t.own?.out ?? 60;
       return <g>
-        <path d={`M${P(tz + 1.6, top)} L${P(tz + 60, top)} L${P(tz + 60, bot)} L${P(tz + 1.6, bot)} Z`} fill="#1f4e79" fillOpacity=".55" stroke="#1b1d21" />
+        <path d={`M${P(tz + 1.6, top)} L${P(tz + out, top)} L${P(tz + out, bot)} L${P(tz + 1.6, bot)} Z`} fill="#1f4e79" fillOpacity=".55" stroke="#1b1d21" />
         <path d={`M${P(tz, tx)} L${P(tz + 0.6, tx)} L${P(tz + 2.4, top)} L${P(tz + 1.0, top - 1.2)} Z`} fill="#1f4e79" stroke="#1b1d21" />
       </g>;
     }
@@ -103,7 +104,11 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
       const f = t.noseRadius, k = Math.tan(Math.PI / 6), hgt = 7;
       return <path d={`M${P(tz - f, tx)} L${P(tz + f, tx)} L${P(tz + f + hgt * k, tx + hgt)} L${P(tz + 5, tx + 30)} L${P(tz - 5, tx + 30)} L${P(tz - f - hgt * k, tx + hgt)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
     }
-    if (t.kind === 'parting') return <path d={`M${P(tz, tx)} L${P(tz + 2, tx)} L${P(tz + 2, tx + 30)} L${P(tz, tx + 30)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
+    if (t.kind === 'parting') {
+      const bw = t.width ?? 2, deep = t.own?.deep;
+      // your own blade is short: past it there's the shank, and the shank won't go in
+      return <path d={`M${P(tz, tx)} L${P(tz + bw, tx)} ${deep ? `L${P(tz + bw, tx + deep)} L${P(tz + bw + 2, tx + deep)} L${P(tz + bw + 2, tx + 30)} L${P(tz - 2, tx + 30)} L${P(tz - 2, tx + deep)} L${P(tz, tx + deep)}` : `L${P(tz + bw, tx + 30)} L${P(tz, tx + 30)}`} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
+    }
     return <path d={`M${P(tz, tx + 0.4)} L${P(tz + 0.4, tx)} L${P(tz + 6, tx + 1.6)} L${P(tz + 14, tx + 7)} L${P(tz + 14, tx + 30)} L${P(tz + 2, tx + 30)} L${P(tz - 1.5, tx + 6)} Z`} fill="#1f4e79" fillOpacity=".75" stroke="#1b1d21" />;
   })();
 
@@ -138,24 +143,26 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
       </>}
       {/* drawing overlay: the active job's target diameter and where to part off (an assist) */}
       {wpLive && (() => {
-        const job = g.jobs.find((j) => j.status === 'active' && j.materialId === wpLive.materialId);
-        if (!job) return null;
-        const od = job.features.find((f) => f.kind === 'od') as { s0: number; s1: number; nominal: number; minus: number } | undefined;
-        const len = job.features.find((f) => f.kind === 'length') as { nominal: number } | undefined;
-        if (!od && !len) return null;
-        const L = len?.nominal ?? od!.s1 + 1;
-        const zA = wpLive.zEnd - L, zB = wpLive.zEnd;
-        const rT = od ? (od.nominal - od.minus / 2) / 2 : 0;
+        const job = handPaper(g, ui.jobInHand);
+        if (!job || job.stock || job.materialId !== wpLive.materialId) return null;
+        const L = (job.features.find((f) => f.kind === 'length') as { nominal: number } | undefined)?.nominal;
+        const zB = wpLive.zEnd, zA = zB - (L ?? 0);
+        // every outside diameter over its own stretch, the bore, and the grooves: numbers where there's room for them
+        const line = (key: string, a: number, b: number, d: number, dash = '7 4') => <g key={key}>{[1, -1].map((q) => <line key={q} x1={X(zB - b)} y1={Y((q * d) / 2)} x2={X(zB - a)} y2={Y((q * d) / 2)} stroke="#a85c00" strokeWidth="1.6" strokeDasharray={dash} />)}</g>;
+        let row = 0;
         return <g pointerEvents="none">
-          {od && <>
-            <line x1={X(zA)} y1={Y(rT)} x2={X(zB)} y2={Y(rT)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="7 4" />
-            <line x1={X(zA)} y1={Y(-rT)} x2={X(zB)} y2={Y(-rT)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="7 4" />
-            <text x={X(zB) - 4} y={Y(rT) - 4} fontSize="11" fill="#c06a00" textAnchor="end" fontFamily="var(--mono)">Ø{(2 * rT).toFixed(2)}</text>
-          </>}
-          {len && <>
+          {job.features.map((f, i) => {
+            if (f.kind !== 'od' && f.kind !== 'id' && f.kind !== 'groove') return null;
+            const a = f.kind === 'groove' ? f.s : f.span?.[0] ?? (f.s0 <= 3 ? 0 : f.s0), b = f.kind === 'groove' ? f.s + f.w : f.span?.[1] ?? (L && f.s1 > 0.75 * L ? L : f.s1);
+            const d = f.nominal + (f.plus - f.minus) / 2, mid = (X(zB - b) + X(zB - a)) / 2, room = X(zB - a) - X(zB - b) > 74;
+            return <g key={i}>{line('l', a, b, d, f.kind === 'id' ? '3 3' : '7 4')}
+              {room ? <text x={mid} y={Y(d / 2) - 5} fontSize="15" fill="#a85c00" textAnchor="middle" fontFamily="var(--mono)">Ø{d.toFixed(2)}</text>
+                : <text x={W - 8} y={H - 32 - 17 * row++} fontSize="15" fill="#a85c00" textAnchor="end" fontFamily="var(--mono)">{f.kind === 'groove' ? 'groove ' : ''}Ø{d.toFixed(2)}, {a.toFixed(0)}–{b.toFixed(0)}</text>}</g>;
+          })}
+          {L != null && zA > 0 && <>
             <rect x={X(zA - 2)} y={Y(R)} width={Math.max(X(zA) - X(zA - 2), 1)} height={2 * R * s} fill="#c06a00" fillOpacity=".12" />
-            <line x1={X(zA)} y1={Y(R)} x2={X(zA)} y2={Y(-R)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="7 4" />
-            <text x={X(zA - 2) - 3} y={Y(-R) - 4} fontSize="11" fill="#c06a00" textAnchor="end">part here</text>
+            <line x1={X(zA)} y1={Y(R)} x2={X(zA)} y2={Y(-R)} stroke="#a85c00" strokeWidth="1.6" strokeDasharray="7 4" />
+            <text x={Math.max(66, X(zA - 2) - 3)} y={Y(-R) - 4} fontSize="15" fill="#a85c00" textAnchor="end">part here</text>
           </>}
         </g>;
       })()}
@@ -165,18 +172,18 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
         return <g pointerEvents="none">
           <line x1={X(wpLive.zEnd - 22)} y1={Y(rO)} x2={X(wpLive.zEnd)} y2={Y(rO)} stroke="#c06a00" strokeWidth="1.4" strokeDasharray="7 4" />
           <line x1={X(zT)} y1={Y(R)} x2={X(zT)} y2={Y(-R)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="4 3" />
-          <text x={X(zT) + 3} y={Y(-R) - 4} fontSize="11" fill="#c06a00">thread ends</text>
+          <text x={X(zT) + 3} y={Y(-R) - 4} fontSize="15" fill="#a85c00">thread ends</text>
           {zP > 0 && <>
             <rect x={X(zP - 2)} y={Y(R)} width={Math.max(X(zP) - X(zP - 2), 1)} height={2 * R * s} fill="#c06a00" fillOpacity=".12" />
             <line x1={X(zP)} y1={Y(R)} x2={X(zP)} y2={Y(-R)} stroke="#c06a00" strokeWidth="1.6" strokeDasharray="7 4" />
-            <text x={X(zP - 2) - 3} y={Y(-R) - 4} fontSize="11" fill="#c06a00" textAnchor="end">part here</text>
+            <text x={X(zP - 2) - 3} y={Y(-R) - 4} fontSize="15" fill="#a85c00" textAnchor="end">part here</text>
           </>}
         </g>;
       })()}
       {/* measure marker */}
       {wpLive && ms >= 0 && ms <= wpLive.zEnd && <g>
         <line x1={X(wpLive.zEnd - ms)} y1={10} x2={X(wpLive.zEnd - ms)} y2={H - 10} stroke="#9a6a00" strokeDasharray="3 3" />
-        <text x={X(wpLive.zEnd - ms) + 4} y={22} fontSize="12" fill="#9a6a00" fontFamily="var(--mono)">s={ms.toFixed(1)}</text>
+        <text x={Math.min(W - 60, X(wpLive.zEnd - ms) + 4)} y={H - 34} fontSize="15" fill="#855a00" fontFamily="var(--mono)">{ms.toFixed(1)}</text>
       </g>}
       {toolShape}
       {sim.tail.drill && sim.tail.tip < z1 + 5 && (() => {
@@ -189,8 +196,14 @@ export function ProfileView({ zoom }: { zoom: 'fit' | 'tool' }) {
         return <path d={`M${X(tip)},${Y(0)} L${X(tip + lp)},${Y(rp)} L${X(zh)},${Y(rp)} L${X(zh)},${Y(rh)} L${X(zh + 60)},${Y(rh)} L${X(zh + 60)},${Y(-rh)} L${X(zh)},${Y(-rh)} L${X(zh)},${Y(-rp)} L${X(tip + lp)},${Y(-rp)} Z`}
           fill={sim.tail.centre.seated ? '#1f4e79' : '#4a4d52'} fillOpacity=".55" stroke="#1b1d21" />;
       })()}
-      {sim.spindleOn && <text x={8} y={H - 10} fontSize="12" fontFamily="var(--mono)">⟳ {sim.rpm} rpm</text>}
-      <text x={W - 8} y={H - 10} fontSize="22" textAnchor="end" fill="#4a4d52">{zoom === 'tool' ? 'ZOOM ON TOOL' : 'TAP TO MEASURE'}</text>
+      {sim.spindleOn && <text x={8} y={H - 10} fontSize="17" fontFamily="var(--mono)">⟳ {sim.rpm} rpm</text>}
+      <text x={W - 8} y={H - 10} fontSize="17" textAnchor="end" fill="#4a4d52">{zoom === 'tool' ? 'ZOOM ON TOOL' : wpLive ? 'TAP TO MEASURE' : ''}</text>
+      {!wpLive && <text x={W / 2 + 60} y={H / 2 - 14} fontSize="20" textAnchor="middle" fill="#4a4d52">Nothing in the chuck</text>}
+      {wpLive && sim.rest && (() => {
+        // the steady's finger, behind the work and just after the tool
+        const z = tz + 2, i = Math.round((z + sim.rest.d / 2) / 0.05), rr = wpLive.outer.r[i] ?? 0, on = 2 * rr >= sim.rest.lo && 2 * rr <= sim.rest.hi, at = on ? rr : sim.rest.hi / 2 + 3;
+        return <path d={`M${X(z)},${Y(-at)} H${X(z + sim.rest.d)} V${Y(-at - 40)} H${X(z)} Z`} fill={on ? '#b98545' : '#8b8f96'} fillOpacity=".75" stroke="#1b1d21" />;
+      })()}
     </svg>
   );
 }

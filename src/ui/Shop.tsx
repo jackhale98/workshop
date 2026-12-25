@@ -28,7 +28,7 @@ export function Shop() {
           </div>
         )}
         {active.length > 0 && <div className="panel">
-          <header><h2>On the bench</h2><span className="grow" /><button className="btn sm" onClick={() => { presetSection('jobs', 'bench'); setUI({ screen: 'jobs' }); }}>All jobs</button></header>
+          <header><h2>In hand</h2><span className="grow" /><button className="btn sm" onClick={() => { presetSection('jobs', 'bench'); setUI({ screen: 'jobs' }); }}>All jobs</button></header>
           <div className="body">
             {active.slice(0, 4).map((j) => (
               <div key={j.id} className="list-item">

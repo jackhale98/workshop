@@ -26,7 +26,7 @@ test('guided first job: from the shop to the first pass, by hand on the wheels',
   await expect.poll(() => coachTitle(page)).toBe('Touch off');
   for (let i = 0; i < 80 && (await coachTitle(page)) === 'Touch off'; i++) await crank(page, 'Cross-slide', 15, 200);
   await expect.poll(() => coachTitle(page)).toBe('Zero the dial');
-  await page.locator('input[placeholder="Ø here (opt.)"]').fill('25.4');
+  await page.locator('input[placeholder="Ø here"]').fill('25.4');
   await page.getByRole('button', { name: 'Zero X dial' }).click();
   await expect.poll(() => coachTitle(page)).toBe('Back off to the right');
   for (let i = 0; i < 10 && (await coachTitle(page)) === 'Back off to the right'; i++) await crank(page, 'Carriage', 240, 600);

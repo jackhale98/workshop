@@ -1,4 +1,4 @@
-import { test, expect, fresh, wheelText, num } from './helpers';
+import { test, expect, fresh, openCard, wheelText, num } from './helpers';
 
 test('threading: gears, top slide, the 60° tool, and the half-nut takes the carriage', async ({ page, errors }) => {
   void errors;
@@ -37,7 +37,7 @@ test('the first-thread guide starts from the R3 card and follows along', async (
   await page.locator('nav button', { hasText: 'Lathe' }).click();
   await page.getByRole('tab', { name: 'restore' }).click();
   await page.getByRole('button', { name: 'Free it' }).click();
-  await page.getByRole('button', { name: 'Guide me through my first thread' }).click();
+  await (await openCard(page, 'R3 · Tailstock clamp stud')).getByRole('button', { name: 'Guide me through my first thread' }).click();
   await expect(page.locator('.coach-head')).toContainText('First thread · 1/');
   await expect(page.locator('.coach-head b')).toHaveText('Chuck the ½ in bar');
   await page.locator('select').first().selectOption({ label: 'Mild steel bar Ø12.7 × 150 mm (½ in)' });

@@ -15,6 +15,10 @@ test('the job board: offers say whether the shop can do them, and what would cha
     await end.click();
     const again = page.getByRole('button', { name: 'Tap again to end' });
     if (await again.count()) await again.click();
+    // the morning: what the day took, and what's new
+    const morning = page.getByRole('dialog');
+    await expect(morning).toContainText(`Day ${d + 2}`);
+    await morning.getByRole('button', { name: 'Open the shop' }).click();
   }
   await page.locator('nav button', { hasText: 'Jobs' }).click();
   await page.getByRole('tab', { name: /Offers/ }).click();
@@ -81,12 +85,12 @@ test('the shop floor: each station opens its place, and what you own shows on it
   await page.locator('nav button', { hasText: 'Shop' }).first().click();
   const floor = page.getByRole('img', { name: 'The shop, from above' });
   await expect(floor.getByRole('button', { name: /^MILL/ })).toBeVisible();          // bought: drawn, M 0/4
-  await expect(floor.getByRole('button', { name: /BENCH · PARTS TRAY — 5 parts/ })).toBeVisible();
+  await expect(floor.getByRole('button', { name: /PARTS TRAY — 5 parts/ })).toBeVisible();
   await floor.getByRole('button', { name: /^JOB BOARD/ }).click();
   await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
   await page.locator('nav button', { hasText: 'Shop' }).first().click();
-  await floor.getByRole('button', { name: /^TOOLING/ }).click();
-  await expect(page.getByText('Each machine can make the other better')).toBeVisible();
+  await floor.getByRole('button', { name: /^BENCH · TOOLS/ }).click();
+  await expect(page.getByRole('heading', { name: 'The bench' })).toBeVisible();
   await page.locator('nav button', { hasText: 'Shop' }).first().click();
   await floor.getByRole('button', { name: /^DESK · PAPERWORK/ }).click();
   await expect(page.getByRole('heading', { name: 'Notes and letters' })).toBeVisible();

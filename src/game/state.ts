@@ -845,6 +845,9 @@ export function latheCmd(g: GameState, cmd: MachineCommand): CmdOutcome {
 export function addPartedPiece(g: GameState, piece: Workpiece) {
   const m = material(piece.materialId);
   if (piece.geom) { piece.chuckE = 0; rebuildOwnAxis(piece); }
+  // what was measured on the end of the bar was measured on this
+  const bar = readingKey(g);
+  if (bar.startsWith('bar:') && !piece.id.startsWith('copy-')) for (const r of g.readings) if (r.on === bar) r.on = piece.id;
   g.parts.push({ id: piece.id, label: `${m.name} part, ${piece.zEnd.toFixed(1)} mm long`, materialId: piece.materialId, wp: piece, madeDay: g.day, tapped: false });
   log(g, `Parted off a ${m.name} piece ${piece.zEnd.toFixed(1)} mm long.`);
   flagBinder(g, 'parting');
@@ -857,6 +860,9 @@ export function liveTime(g: GameState, seconds: number, spindleOn: boolean, enga
   spend(g, seconds / 60);
 }
 
+/** Which piece a reading belongs to: the part's id, or for a bar the setting it was chucked in. */
+export const readingKey = (g: GameState) => { const sim = g.lathe.sim, wp = sim?.wp; return !wp ? '' : wp.origin?.id ?? `bar:${wp.id}`; };
+
 export function measureOnLathe(g: GameState, instrumentId: string, target: MeasureTarget, part?: PartItem): Reading | string {
   const wp = part ? part.wp : g.lathe.sim?.wp;
   if (!wp) return 'Nothing to measure.';
@@ -866,8 +872,7 @@ export function measureOnLathe(g: GameState, instrumentId: string, target: Measu
   const inst = instrumentId === 'bore-gauge' ? { ...made, biasRangeMm: gaugeBias(g.tooling['bore-gauge'].q.k) } : made;
   const r = rngFor(g, `measure:${instrumentId}`);
   const reading = measure(wp, inst, target, instrumentBias(g.seed, inst), r, truthFromSolid(g, wp, target, !part));
-  const on = part?.id ?? wp.origin?.id;
-  g.readings.unshift(on ? { ...reading, on } : reading);
+  g.readings.unshift({ ...reading, on: part?.id ?? readingKey(g) });
   if (g.readings.length > 60) g.readings.length = 60;
   spend(g, reading.timeMin);
   if (g.lathe.sim?.wp && !part) g.lathe.sim = apply(g.lathe.sim, { kind: 'wait', seconds: reading.timeMin * 60 }).state;

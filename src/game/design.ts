@@ -124,6 +124,8 @@ export const PLANS: Plan[] = [
   { id: 'post', kind: 'block', name: 'Solid tool block', p: { w: 22, out: 14 }, mat: 'steel-1018', opens: 'heavier cuts without chatter, and the last hundredth on close ones' },
 ];
 
+/** How close to its drawing a made tool came, in words. */
+export const madeWords = (k: number) => (k < 0.25 ? 'as good as the drawing' : k < 0.6 ? 'close to the drawing' : 'just inside the drawing');
 export const MAT_WORDS = (id: string) => (id === 'hss' ? 'High-speed steel' : material(id).name);
 
 const HOLD = 45;              // the shank a boring bar is held by, mm

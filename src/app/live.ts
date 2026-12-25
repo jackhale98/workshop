@@ -68,6 +68,15 @@ function keyRates(dt: number) {
   if (k.has('PageUp')) hands.quillDeg -= 360 * 0.5 * fine * dt;
 }
 
+let day = 0;
+/** Everything out of your hands: wheels, keys, levers, and any turn still to be taken up. */
+function letGo() {
+  hands.carriageDeg = hands.crossDeg = hands.topDeg = hands.quillDeg = hands.jaw13Deg = hands.jaw24Deg = 0;
+  hands.keys.clear(); hands.powerFeed = 'off'; hands.warp = 1;
+  pending.carriage = pending.cross = pending.top = pending.quill = 0;
+  clockAcc = 0; engagedAcc = false;
+}
+
 function frame(now: number) {
   raf = requestAnimationFrame(frame);
   const realDt = Math.min((now - last) / 1000, 0.05);
@@ -76,6 +85,12 @@ function frame(now: number) {
   const g = root.game;
   const sim = g.lathe.sim;
   if (!sim || g.lathe.seized || root.ui.screen !== 'lathe') return;
+  // a new morning: nobody's holding anything, and nothing's running
+  if (g.day !== day) { letGo(); day = g.day; audio.motorOff(); }
+  // a card's open over the machine: hands off it (what's already feeding carries on)
+  if (root.ui.modal || root.ui.morning) { hands.keys.clear(); hands.carriageDeg = hands.crossDeg = hands.topDeg = hands.quillDeg = 0; if (!sim.spindleOn) return; }
+  // the feed is geared from the spindle: when that stops, the lever drops out
+  if (!sim.spindleOn && hands.powerFeed !== 'off') hands.powerFeed = 'off';
   keyRates(realDt);
 
   // four-jaw: the chuck key on a pair of jaws (only with the spindle stopped, and before cutting)
@@ -158,6 +173,8 @@ function frame(now: number) {
     G.liveTime(g, clockAcc, sim.spindleOn, engagedAcc);
     clockAcc = 0; engagedAcc = false;
     liveSave();
+    // the day ran out under the cut: the machine's been stopped, and this frame's view is of yesterday
+    if (g.day !== day) { letGo(); day = g.day; audio.motorOff(); liveCommit({ live: null }); return; }
   }
 
   publishAcc += realDt;
@@ -171,13 +188,15 @@ export function startLive() {
   if (raf) return;
   const { game, ui } = getRoot();
   if (game.lathe.sim?.spindleOn && !ui.muted) audio.motorOn(game.lathe.sim.rpm);
-  last = performance.now();
+  last = performance.now(); day = game.day;
   raf = requestAnimationFrame(frame);
 }
 export function stopLive() {
   if (raf) cancelAnimationFrame(raf);
   raf = 0;
-  hands.powerFeed = 'off';
+  const owing = clockAcc, was = engagedAcc;
+  letGo();
+  clockAcc = owing; engagedAcc = was;
   audio.silence();
   const g = getRoot().game;
   if (clockAcc > 0 && g.lathe.sim) { G.liveTime(g, clockAcc, g.lathe.sim.spindleOn, engagedAcc); clockAcc = 0; liveSave(); liveCommit(); }

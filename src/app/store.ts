@@ -10,13 +10,14 @@ import { toolZ, type MachineCommand, type SimEvent } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
 import { millDemo } from '../game/demo';
 import { freeShop } from '../game/freeplay';
+import { KINDS, type DesignKind } from '../game/design';
 import {
   careerKey, clearLast, envelope, exportBlob, getIndex, idbDelete, idbGet, idbPut, idbPutIf, importFile, leaveLast, metaOf, migrate, newCareerId, readCareer,
   requestPersistence, SaveError, updateIndex, type CareerMeta, type SaveEnvelope,
 } from '../persistence/save';
 import { audio } from '../audio/cutting';
 
-export type Screen = 'shop' | 'lathe' | 'mill' | 'jobs' | 'market' | 'binder' | 'ledger' | 'log' | 'settings';
+export type Screen = 'shop' | 'lathe' | 'mill' | 'bench' | 'jobs' | 'market' | 'binder' | 'ledger' | 'log' | 'settings';
 
 export interface CutAnim { before: Workpiece; after: Workpiece; zFrom: number; zTo: number; t0: number; dur: number; op: string }
 
@@ -25,7 +26,7 @@ export interface UIState {
   binderPage: string | null;
   toast: { text: string; kind: 'info' | 'warn' | 'bad' | 'good'; id: number; action?: { label: string; run: () => void } } | null;
   captions: { text: string; id: number; kind: string }[];
-  modal: { kind: 'report'; jobId: string } | { kind: 'note'; id: string } | { kind: 'deliver'; jobId: string } | { kind: 'job'; jobId: string } | { kind: 'text'; title: string; body: string }
+  modal: { kind: 'report'; jobId: string } | { kind: 'note'; id: string } | { kind: 'deliver'; jobId: string } | { kind: 'job'; jobId: string } | { kind: 'text'; title: string; body: string } | { kind: 'inhand' }
     | { kind: 'confirm'; title: string; body: string; yes: string; no: string; danger?: boolean; run: () => void; /** the job card to go back to on 'no' */ jobId?: string } | null;
   /** the day's summary is waiting (it opens once nothing else is) */
   morning: boolean;
@@ -36,6 +37,8 @@ export interface UIState {
   measurePart: string;
   /** the job in hand at the lathe, when there are several (blank: whichever suits the bar) */
   jobInHand: string;
+  /** the bench: which section, which ready drawing is open, and the tool on the drawing board */
+  bench: { sec: 'ready' | 'own' | 'mine' | 'grinder'; open: string; draft: DraftTool };
   anim: CutAnim | null;
   live: import('../sim/manual').FrameReport | null;
   showAssists: boolean;
@@ -52,6 +55,8 @@ export interface UIState {
   /** how saving is going: 'elsewhere' = this career has been saved from another tab since, so this tab has stopped */
   saving: 'ok' | 'off' | 'failed' | 'elsewhere';
 }
+/** a tool being thought about: nothing's drawn up yet */
+export interface DraftTool { kind: DesignKind; p: Record<string, number>; mat: string; /** the job it's for */ job: string }
 export interface BrokenSave { id: string; name: string; kind: 'newer' | 'damaged' | 'missing'; message: string }
 
 interface Root { game: GameState; ui: UIState }
@@ -60,6 +65,7 @@ let root: Root = {
   game: G.newGame(),
   ui: {
     screen: 'shop', binderPage: null, toast: null, captions: [], modal: null, morning: false, latheTab: 'setup', view: '2d', measureS: 8, measurePart: '', jobInHand: '',
+    bench: { sec: 'ready', open: '', draft: { kind: 'bar', p: { ...KINDS.bar.start }, mat: 'steel-1018', job: '' } },
     anim: null, live: null, showAssists: false, sheet: 'half', muted: (() => { try { return localStorage.getItem('workshop:muted') === '1'; } catch { return false; } })(), units: 'metric', lastSaved: null, persisted: null, demo: null, broken: null, saving: 'ok',
   },
 };
@@ -460,3 +466,8 @@ export function liveCommit(patch?: Partial<UIState>) {
   clockMoved();
 }
 export const liveSave = () => scheduleSave();
+
+/** Go to the bench: a section, with a ready drawing open or a tool on the board. */
+export function openBench(patch: Partial<UIState['bench']>) {
+  setUI({ modal: null, morning: false, screen: 'bench', bench: { ...root.ui.bench, ...patch } });
+}

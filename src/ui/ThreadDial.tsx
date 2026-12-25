@@ -1,5 +1,9 @@
 import { act, toast } from '../app/store';
 import * as G from '../game/state';
+import { nextPass, whyNotPass } from '../game/repeat';
+import { useGame } from '../app/store';
+import { audio } from '../audio/cutting';
+import { useState } from 'react';
 import { SOUTHFIELD_9 } from '../content/equipment';
 import { gearLabel, threadDial, type LatheState } from '../sim/lathe';
 
@@ -40,13 +44,33 @@ export function ThreadingControls({ sim }: { sim: LatheState }) {
       <div className="stack" style={{ gap: 4, minWidth: 0 }}>
         <div className="small"><b>{gearLabel(sim)}</b> · thread dial{sim.thread.metric ? ' (no use for metric)' : ''}</div>
         <button data-coach="btn:halfnut" className={`btn lever ${hn === 'closed' ? 'on' : hn === 'closing' ? '' : 'primary'}`}
-          onClick={() => act((g) => { const r = G.halfNut(g, hn === 'open'); if (r) toast(r, 'warn'); })}>
+          onClick={() => act((g) => G.halfNut(g, hn === 'open'))}>
           {hn === 'open' ? 'Close half-nut' : hn === 'closing' ? 'Dropping in… (tap to lift)' : 'Half-nut closed · open'}
         </button>
+        <NextPass />
         {sim.thread.metric
           ? <p className="small muted" style={{ margin: 0 }}>Metric on an inch leadscrew: close the half-nut once and leave it. At the end of a pass stop, wind out, run back in reverse, stop, wind in to your number, forward.</p>
           : <p className="small muted" style={{ margin: 0 }}>Chart: even TPI — any line · odd — any numbered line · ½ threads — 1 or 3 · 8, 16, 32 — anywhere. Key: H.</p>}
       </div>
+    </div>
+  );
+}
+
+/** Once you've cut the first passes yourself: another the same way, a chosen bit deeper. */
+function NextPass() {
+  const g = useGame();
+  const [div, setDiv] = useState(4);
+  const sim = g.lathe.sim!;
+  if (sim.toolId !== 'hss-thread60' || !sim.wp) return null;
+  const no = whyNotPass(g), n = sim.wp.thread?.at?.n ?? 0;
+  if (!n) return null;
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <div className="row tight">
+        <button className="btn sm primary" disabled={!!no} onClick={() => { let r = { ok: false, text: '' }; act((d) => { r = nextPass(d, div); }); if (!g.lathe.sim?.spindleOn || sim.thread.metric) audio.motorOff(); toast(r.text, r.ok ? 'good' : 'warn'); }}>Do the next pass</button>
+        <select aria-label="How much deeper, divisions on the top slide" value={div} onChange={(e) => setDiv(+e.target.value)}>{[1, 2, 3, 4, 6, 8, 10].map((d) => <option key={d} value={d}>in {d} div</option>)}</select>
+      </div>
+      <p className="small muted" style={{ margin: 0 }}>{no ?? `${n} pass${n === 1 ? '' : 'es'} so far. Take less as it gets deeper, and try the nut.`}</p>
     </div>
   );
 }

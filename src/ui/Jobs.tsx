@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { act, getRoot, setUI, toast, useGame } from '../app/store';
+import { act, getRoot, openBench, setUI, toast, useGame } from '../app/store';
 import * as G from '../game/state';
 import { CUSTOMERS, type DeliveryResult, type Job } from '../game/jobs';
 import { askForMore, askOdds, dropJob, oddsWords, relWords } from '../game/money';
@@ -8,8 +8,10 @@ import { Drawing } from './Drawing';
 import { PartReadings, PartsTray } from './PartsTray';
 import { dueText, listed } from './words';
 import { presetSection, Segments, useSection } from './Segments';
+import { cardFor } from './Bench';
+import { KINDS, suggest } from '../game/design';
 import { clientTraits, customerOf, knownCustomers } from '../game/variant';
-import { jobReach, REACH_WORDS, type FeatureReach, type JobReach, type Reach, type Where } from '../game/reach';
+import { jobReach, REACH_WORDS, type FeatureReach, type JobReach, type Reach, type Upgrade, type Where } from '../game/reach';
 
 const REACH_CLASS: Record<Reach, string> = { ok: 'good', stretch: 'warn', no: 'bad' };
 
@@ -28,12 +30,12 @@ export function Jobs() {
   const put = g.jobs.filter((j) => j.status === 'declined' && j.key);
   const [sec, setSec] = useSection<'bench' | 'offers' | 'tray' | 'done' | 'customers'>('jobs', bench.length ? 'bench' : 'offers');
   const [all, setAll] = useState(false);
-  const groups: [string, string, Job[]][] = [['bench', 'On the bench', bench], ['offers', 'Offers', offers], ['done', 'Delivered', all ? done : done.slice(0, SHOWN)]];
+  const groups: [string, string, Job[]][] = [['bench', 'In hand', bench], ['offers', 'Offers', offers], ['done', 'Delivered', all ? done : done.slice(0, SHOWN)]];
   return (
     <div className="stack">
       <h1>Jobs</h1>
       <Segments label="Jobs" value={sec} onChange={setSec} items={[
-        { id: 'bench', label: 'Bench', count: bench.length },
+        { id: 'bench', label: 'In hand', count: bench.length },
         { id: 'offers', label: 'Offers', count: offers.length, dot: offers.some((j) => j.offeredDay === g.day) },
         { id: 'tray', label: 'Tray', count: g.parts.length },
         { id: 'done', label: 'Done', count: done.length },
@@ -43,7 +45,7 @@ export function Jobs() {
         <div className="panel" key={id} data-testid={`jobs-${id}`}>
           <header><h2>{title}</h2><span className="grow" /><span className="mono small">{id === 'done' ? done.length : list.length}</span></header>
           <div className="body">
-            {list.length === 0 && <p className="muted small">{id === 'bench' ? 'Nothing on the bench. Take one from the offers.' : id === 'offers' ? 'No offers today — new ones come in overnight.' : 'Nothing delivered yet.'}</p>}
+            {list.length === 0 && <p className="muted small">{id === 'bench' ? 'Nothing in hand. Take one from the offers.' : id === 'offers' ? 'No offers today — new ones come in overnight.' : 'Nothing delivered yet.'}</p>}
             <div className="cols">
               {list.map((j) => (
                 <div className="list-item" key={j.id}>
@@ -144,13 +146,14 @@ export function JobModal({ jobId }: { jobId: string }) {
   );
 }
 
-const GO: Record<Where, { label: string; to: () => void }> = {
-  restore: { label: 'Restore', to: () => { presetSection('restore', 'repairs'); setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }); } },
-  tooling: { label: 'Tooling', to: () => { presetSection('restore', 'tooling'); setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }); } },
-  market: { label: 'Market', to: () => setUI({ modal: null, screen: 'market' }) },
+const GO: Record<Where, { label: string; to: (u: Upgrade, job: Job) => void }> = {
+  restore: { label: 'Restore', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
+  tooling: { label: 'Make it', to: (u) => openBench({ sec: 'ready', open: cardFor(u.id) }) },
+  market: { label: 'Market', to: (u) => { presetSection('market', u.id.startsWith('mic') || ['tele-gauge', 'dti', 'dial-ind', 'thread-wires', 'carbide-rh'].includes(u.id) ? 'tools' : 'kit'); setUI({ modal: null, screen: 'market' }); } },
   project: { label: 'Gear', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'gear' }) },
   mill: { label: 'Mill', to: () => setUI({ modal: null, screen: 'mill' }) },
-  design: { label: 'Design it', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
+  // onto the drawing board, already sized for this job
+  design: { label: 'Design it', to: (u, job) => openBench({ sec: 'own', draft: { kind: u.design!, p: suggest(u.design!, job.features), mat: KINDS[u.design!].mats[0], job: job.id } }) },
 };
 
 const mm = (v: number) => (v >= 0.1 ? v.toFixed(2) : v.toFixed(3));
@@ -193,7 +196,6 @@ function ReachPanel({ job }: { job: Job }) {
           <div className="label">Ways up</div>
           {r.ways.slice(0, 5).map((w, k) => {
             const after = w.steps.length === 1 && w.steps[0].after === 'tail-stud' && !g.lathe.tailLocked;
-            const go = GO[w.steps[w.steps.length - 1].where];
             const price = w.steps.reduce((a, u) => a + (u.where === 'market' ? G.itemPrice(g, u.id) : 0), 0);
             return (
               <div className="list-item" key={k}>
@@ -202,7 +204,7 @@ function ReachPanel({ job }: { job: Job }) {
                   {w.steps.map((u) => u.label).join(' + ')}{after ? ' (after R3)' : ''}{price ? <span className="muted"> · {price} ¤</span> : null}
                   <div className={`small ${REACH_CLASS[w.status]}`}>then that’s {REACH_WORDS[w.status]}</div>
                 </div>
-                <button className="btn sm" onClick={go.to}>{go.label}</button>
+                <div className="part-do">{w.steps.map((u) => <button key={u.id} className="btn sm" onClick={() => GO[u.where].to(u, job)}>{GO[u.where].label}{w.steps.length > 1 && <span className="muted"> · {u.label.replace(/^(Buy the|Buy|Make an|Make a|Make the|Make|Design and make an|Design and make a) /, '').replace(/\s*\(.*/, '')}</span>}</button>)}</div>
               </div>
             );
           })}

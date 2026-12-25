@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { act, deleteCareer, envelopeOf, exportCareer, importSave, newCareer, renameCareer, setMuted, setUI, startOver, switchCareer, toast, useCareers, useGame, useUI } from '../app/store';
+import { act, deleteCareer, envelopeOf, exportCareer, importSave, newCareer, renameCareer, setMuted, setUI, startOver, switchCareer, newFreeShop, toast, useCareers, useGame, useUI } from '../app/store';
 import { startThreadGuide } from '../game/tutorial';
 import { startKeywayGuide } from '../game/keywayGuide';
 import { download, fileName, when } from './files';
@@ -35,7 +35,7 @@ export function Settings() {
             </div>
           )}
           <p className="small muted" style={{ margin: 0 }}>
-            Day {g.day} · {g.cash.toFixed(0)} ¤.{g.variant ? ` Worst on this lathe: ${g.variant.worst}; in decent shape: ${g.variant.kindest}.` : ''}
+            {g.free ? `Free shop, day ${g.day}: everything’s yours and nothing costs.` : `Day ${g.day} · ${g.cash.toFixed(0)} ¤${g.owed ? `, ${g.owed.toFixed(0)} ¤ owed` : ''}.`}{g.variant ? ` Worst on this lathe: ${g.variant.worst}; in decent shape: ${g.variant.kindest}.` : ''}
             {' '}Every career has its own lathe, market and customers; give someone the seed and they get the same shop.
           </p>
           {!ui.demo && <>
@@ -70,6 +70,10 @@ export function Settings() {
           <div className="row tight">
             <input className="mono" aria-label="Seed" placeholder="seed (blank: a new one)" value={seed} onChange={(e) => setSeed(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
             <button className="btn" onClick={async () => { await newCareer(seed); setSeed(''); toast('A new career — the others are kept.', 'good'); }}>New career</button>
+          </div>
+          <div className="row tight">
+            <button className="btn" onClick={async () => { await newFreeShop(); toast('A free shop — your careers are kept.', 'good'); }}>Open a free shop</button>
+            <span className="small muted grow">every machine and tool, metal for nothing, nobody waiting</span>
           </div>
           <div className="row tight">
             <button className="btn" onClick={() => fileRef.current?.click()}>Restore a backup…</button>

@@ -4,6 +4,7 @@ import { Segments, useSection } from './Segments';
 import { MILL_COMPONENTS } from '../game/mill';
 import { CUSTOMERS } from '../game/jobs';
 import { TOOLING, type ToolingId, type ToolingState } from '../game/tooling';
+import { madeWords, sizeWords } from '../game/design';
 import { LATHE_COMPONENTS } from '../game/machine';
 
 export function Ledger() {
@@ -13,13 +14,14 @@ export function Ledger() {
   const made = (Object.entries(g.tooling) as [ToolingId, ToolingState][]).filter(([, t]) => t.made);
   const saved = made.reduce((a, [, t]) => a + t.minutesSaved, 0);
   const unread = g.notes.filter((n) => !n.read).length;
+  const own = (g.designs ?? []).filter((d) => d.status === 'made' || d.status === 'away');
   const [sec, setSec] = useSection<'post' | 'jobs' | 'tooling' | 'machines' | 'log'>('ledger', unread ? 'post' : 'jobs');
   return (
     <div className="stack">
       <h1>Paperwork</h1>
       <Segments label="Paperwork" value={sec} onChange={setSec} items={[
         { id: 'post', label: 'Post', count: g.notes.length, dot: unread > 0 },
-        { id: 'jobs', label: 'Job cards', count: delivered.length }, { id: 'tooling', label: 'Tooling', count: made.length }, { id: 'machines', label: 'Machines' }, { id: 'log', label: 'Log' },
+        { id: 'jobs', label: 'Job cards', count: delivered.length }, { id: 'tooling', label: 'Tooling', count: made.length + own.length }, { id: 'machines', label: 'Machines' }, { id: 'log', label: 'Log' },
       ]} />
       {sec === 'post' && <div className="panel">
         <header><h2>Notes and letters</h2><span className="grow" />{unread > 0 && <button className="btn sm" onClick={() => act((d) => { for (const n of d.notes) n.read = true; })}>Mark all read</button>}</header>
@@ -37,7 +39,7 @@ export function Ledger() {
       {sec === 'tooling' && <div className="panel">
         <header><h2>Tooling ledger</h2><span className="grow" /><span className="small muted">what you made, and what it gave back</span></header>
         <div className="body">
-          {made.length === 0 && <p className="muted small">No shop-made tooling yet. Every stop, mandrel and fixture you make is recorded here with what it does and the time it gives back.</p>}
+          {made.length + own.length === 0 && <p className="muted small">No shop-made tooling yet. Every stop, gauge and tool you make at the <button className="linkish" onClick={() => setUI({ screen: 'bench' })}>bench</button> is recorded here, with what it does.</p>}
           {made.length > 0 && (
             <table className="paper">
               <thead><tr><th>Item</th><th>Made</th><th>Uses</th><th>Time saved</th><th>Value returned</th></tr></thead>
@@ -47,6 +49,12 @@ export function Ledger() {
                 ))}
                 <tr><td><b>Total given back</b></td><td /><td className="num">{made.reduce((a, [, t]) => a + t.uses, 0)}</td><td className="num"><b>{saved.toFixed(0)} min</b></td><td className="num"><b>{((saved / 60) * RATE).toFixed(0)} ¤</b></td></tr>
               </tbody>
+            </table>
+          )}
+          {own.length > 0 && (
+            <table className="paper">
+              <thead><tr><th>Your own designs</th><th>Made</th><th>To the drawing</th><th>Uses</th></tr></thead>
+              <tbody>{own.map((d) => <tr key={d.id}><td>{d.name}<div className="small muted">{sizeWords(d)}</div></td><td>day {d.made?.day ?? d.day}{d.status === 'away' ? ', put away' : ''}</td><td>{madeWords(d.made?.k ?? 1)}</td><td className="num">{d.uses}</td></tr>)}</tbody>
             </table>
           )}
         </div>

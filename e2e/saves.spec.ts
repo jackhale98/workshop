@@ -66,7 +66,6 @@ test('two tabs on one career: the second to save stops and says so, and nothing 
   await expect.poll(async () => !!(await stored(page)).env).toBe(true);
   const other = await context.newPage();
   await fresh(other);
-  const end = async (p: Page) => { await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^(End day|Tap again)/.test(b.textContent ?? ''))!.click()); };
   await other.getByRole('button', { name: 'Skip guide' }).first().click();
   await other.waitForTimeout(1200);
   await page.getByRole('button', { name: 'Skip guide' }).first().click();
@@ -74,7 +73,6 @@ test('two tabs on one career: the second to save stops and says so, and nothing 
   await page.getByRole('button', { name: 'Keep both' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect.poll(async () => (await stored(page)).list.length).toBe(2);
-  void end;
 });
 
 test('a screen that crashes leaves the rest of the shop working', async ({ page }, info) => {

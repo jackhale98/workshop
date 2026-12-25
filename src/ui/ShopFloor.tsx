@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { setUI, type Screen } from '../app/store';
 import type { GameState } from '../game/state';
+import type { DesignKind } from '../game/design';
 import { TOOLING, TOOLING_IDS, dividingSigma } from '../game/tooling';
 import { MILL_COMPONENTS } from '../game/mill';
 import { presetSection } from './Segments';
@@ -27,6 +28,16 @@ function Station({ x, y, w, h, label, sub, to, section, tab, children, alert }: 
   );
 }
 
+const own = (g: GameState) => (g.designs ?? []).filter((d) => d.status === 'made');
+const TOOL_SHAPE: Record<DesignKind, (x: number, y: number) => ReactNode> = {
+  bit: (x, y) => <path d={`M${x - 3} ${y + 8} V${y - 5} L${x + 3} ${y - 9} V${y + 8} Z`} />,
+  groover: (x, y) => <path d={`M${x - 3.5} ${y + 8} V${y - 3} H${x - 1} V${y - 9} H${x + 1} V${y - 3} H${x + 3.5} V${y + 8} Z`} />,
+  bar: (x, y) => <path d={`M${x - 3} ${y + 8} V${y} H${x - 1.5} V${y - 9} H${x + 1.5} V${y} H${x + 3} V${y + 8} Z`} />,
+  rest: (x, y) => <path d={`M${x - 5} ${y + 8} V${y + 3} H${x - 1.5} V${y - 9} H${x + 1.5} V${y + 3} H${x + 5} V${y + 8} Z`} />,
+  mandrel: (x, y) => <path d={`M${x - 2.5} ${y + 8} L${x - 2} ${y - 9} H${x + 2} L${x + 2.5} ${y + 8} Z`} />,
+  block: (x, y) => <path d={`M${x - 5} ${y + 6} V${y - 6} H${x + 5} V${y - 1} H${x} V${y + 2} H${x + 5} V${y + 6} Z`} />,
+};
+
 /** The tooling board: each item's outline painted on the board, the item hanging there once it's made. */
 function ShadowBoard({ g, x, y }: { g: GameState; x: number; y: number }) {
   return (
@@ -34,15 +45,18 @@ function ShadowBoard({ g, x, y }: { g: GameState; x: number; y: number }) {
       <rect x={x} y={y} width={170} height={58} fill="#f6f1e4" stroke={INK} />
       {TOOLING_IDS.map((id, k) => {
         const made = g.tooling?.[id]?.made;
-        const cx = x + 14 + (k % 8) * 20.5, cy = y + 24;
+        const cx = x + 10 + k * 13.6, cy = y + 19;
         const shape = id === 'mandrel' || id === 'dh-spindle' ? <rect x={cx - 2.5} y={cy - 14} width="5" height="28" /> :
           id === 'lathe-gib' ? <rect x={cx - 3} y={cy - 15} width="6" height="30" /> :
             id === 'table-nut' || id === 'carriage-stop' ? <rect x={cx - 7} y={cy - 7} width="14" height="14" /> :
               id === 'dh-body' ? <rect x={cx - 8} y={cy - 8} width="16" height="16" /> :
                 id === 'edge-finder' ? <path d={`M${cx} ${cy - 14} V${cy + 10} M${cx - 3} ${cy + 10} H${cx + 3} V${cy + 15} H${cx - 3} Z`} /> :
                   <path d={`M${cx - 2} ${cy - 14} H${cx + 2} V${cy + 14} H${cx - 2} Z M${cx - 6} ${cy - 14} H${cx + 6}`} />;
-        return <g key={id} fill={made ? '#5b5f66' : 'none'} stroke={made ? INK : MUTE} strokeWidth="1.2" strokeDasharray={made ? '' : '2.5 2'}><title>{TOOLING[id].name}{made ? '' : ' (not made yet)'}</title>{shape}</g>;
+        return <g key={id} fill={made ? '#5b5f66' : 'none'} stroke={made ? INK : MUTE} strokeWidth="1.2" strokeDasharray={made ? '' : '2.5 2'}><title>{TOOLING[id].name}{made ? '' : ' (not made yet)'}</title><g transform={`translate(${cx} ${cy}) scale(.8) translate(${-cx} ${-cy})`}>{shape}</g></g>;
       })}
+      {/* below them, the ones of your own */}
+      {own(g).slice(0, 11).map((d, k) => { const cx = x + 13 + k * 14.5, cy = y + 45; return <g key={d.id} fill="#1f4e79" stroke={INK} strokeWidth="1"><title>{d.name}</title>{TOOL_SHAPE[d.kind](cx, cy)}</g>; })}
+      {!own(g).length && <text x={x + 85} y={y + 48} className="st-tiny" textAnchor="middle" fill={MUTE}>room for your own</text>}
     </g>
   );
 }
@@ -66,7 +80,7 @@ export function ShopFloor({ g, unread }: { g: GameState; unread: number }) {
       <path d="M22 554 H92" stroke="#fffdf8" strokeWidth="7" />
       <path d="M22 554 A70 70 0 0 1 92 484" fill="none" stroke={MUTE} strokeDasharray="3 3" />
 
-      <Station x={14} y={14} w={186} h={96} label="TOOLING" sub={`${made}/${TOOLING_IDS.length} made`} to={g.hasMill || g.hasVSlide ? 'mill' : 'lathe'} section={g.hasMill || g.hasVSlide ? ['mill-tab', 'tooling'] : ['restore', 'tooling']} tab="restore">
+      <Station x={14} y={14} w={186} h={96} label="BENCH · TOOLS" sub={`${made + own(g).length} made`} to="bench">
         <ShadowBoard g={g} x={22} y={20} />
       </Station>
 
@@ -105,7 +119,7 @@ export function ShopFloor({ g, unread }: { g: GameState; unread: number }) {
       </Station>
 
       {/* the bench: vise, grinder, and the parts tray */}
-      <Station x={14} y={250} w={262} h={106} label="BENCH · PARTS TRAY" sub={g.parts.length ? `${g.parts.length} part${g.parts.length > 1 ? 's' : ''}` : 'empty'} to="jobs" section={['jobs', 'tray']}>
+      <Station x={14} y={250} w={262} h={106} label="PARTS TRAY" sub={g.parts.length ? `${g.parts.length} part${g.parts.length > 1 ? 's' : ''}` : 'empty'} to="jobs" section={['jobs', 'tray']}>
         <g stroke={INK} strokeWidth="1.4">
           <rect x={22} y={258} width={246} height={60} fill={SOFT} />
           <rect x={30} y={266} width={30} height={20} fill="#fffdf8" /><path d="M34 286 V296 M56 286 V296" />   {/* vise */}

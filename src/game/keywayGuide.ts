@@ -39,7 +39,7 @@ export const KEYWAY_STEPS: CoachStep[] = [
     text: ({ g }) => g.hasMill
       ? `Use the vertical slide on the lathe (On the lathe → bolt it on) or the mill (The mill tab). The ${kj(g).job ? `${kj(g).s1 - kj(g).s0} mm` : ''} keyway fits either; the mill is stiffer.`
       : 'On the lathe → bolt the vertical slide on. The end mill goes in the chuck and the work in the slide’s little vise.',
-    done: ({ g }) => !!(g.mills?.vslide || g.mills?.mill),
+    done: ({ g }) => !!(g.mills?.vslide || g.mills?.mill?.item),
   },
   {
     id: 'clamp', screen: 'mill', target: 'sel:clamp-part', title: 'Clamp the shaft, end out',

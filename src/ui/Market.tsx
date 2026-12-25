@@ -39,7 +39,7 @@ export function Market() {
     const own = owned(it), price = G.itemPrice(g, it.id), no = own ? whyNotSell(g, it.id) : null, short = price - g.cash;
     return (
       <div className={`list-item ${own ? 'owned' : ''}`} key={it.id}>
-        <div className="grow">{it.label}{own && <span className="small good"> · owned</span>}{own && no && <div className="small muted">{no}</div>}{!own && short > 0 && <div className="small muted">{Math.ceil(short)} ¤ short</div>}</div>
+        <div className="grow">{it.label}{own && <span className="small good"> · owned</span>}{it.kind === 'blank' && <span className="small muted"> · {g.blanks ?? 0} in the drawer</span>}{own && no && <div className="small muted">{no}</div>}{!own && short > 0 && <div className="small muted">{Math.ceil(short)} ¤ short</div>}</div>
         {!own && <span className="mono">{price} ¤</span>}
         {own ? (no || g.free ? null : sell(it.id, itemWorth(g, it.id), () => { if (!act((d) => sellItem(d, it.id))) toast('Sold.', 'good'); }))
           : <button className="btn sm" disabled={g.cash < price} onClick={() => { act((d) => G.buyItem(d, it.id)); if (it.kind === 'fourjaw') void ensureGeom(); }}>Buy</button>}
@@ -92,7 +92,7 @@ export function Market() {
           })}</div>
         </div>
       </div>}
-      {sec === 'tools' && <div className="panel"><header><h2>Instruments &amp; tools</h2></header><div className="body"><div className="cols">{items(['instrument', 'tool']).map(itemRow)}</div></div></div>}
+      {sec === 'tools' && <div className="panel"><header><h2>Instruments &amp; tools</h2></header><div className="body"><div className="cols">{items(['blank', 'instrument', 'tool']).map(itemRow)}</div></div></div>}
       {sec === 'kit' && <div className="panel"><header><h2>Machines &amp; kit</h2></header><div className="body"><div className="cols">{items(['fourjaw', 'tap', 'vslide', 'kit', 'mill']).map(itemRow)}</div></div></div>}
       {sec === 'rack' && <div className="panel">
         <header><h2>Your rack</h2></header>

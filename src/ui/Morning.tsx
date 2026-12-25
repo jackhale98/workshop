@@ -36,7 +36,7 @@ export function Morning({ onClose }: { onClose: () => void }) {
         )}
       </div>
       {bench.length > 0 && <div>
-        <div className="label">On the bench</div>
+        <div className="label">In hand</div>
         {bench.map((j) => { const left = j.deadlineDay - g.day; return (
           <div className="list-item" key={j.id}><div className="grow">{j.title}</div>
             {!g.free && <span className={`small ${left < 0 ? 'bad' : left <= 1 ? 'warn' : 'muted'}`}>{left < 0 ? `${-left} day${left < -1 ? 's' : ''} late` : left === 0 ? 'due today' : left === 1 ? 'due tomorrow' : `due in ${left} days`}</span>}</div>); })}

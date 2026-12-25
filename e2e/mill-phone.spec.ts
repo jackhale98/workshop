@@ -68,7 +68,7 @@ test('a keyway on a phone: every step’s controls on screen with the work', asy
     await onScreen(page, target(id), `${label}: the control`);
   };
 
-  // the demo shop has a mill, so the guide's first step ('set a machine up') is already done; use the slide anyway
+  // the guide's first step: set a machine up. The slide, on the lathe
   await onScreen(page, target('btn:mount-vslide'), 'setup: the button');
   await target('btn:mount-vslide').click();
   await step('Clamp the shaft, end out');

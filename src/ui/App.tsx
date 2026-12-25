@@ -14,6 +14,8 @@ import { Settings } from './Settings';
 import { NavIcon } from './Segments';
 import { BrokenSaveScreen, Guard, SavingNotice } from './Recovery';
 import { Dialog } from './Dialog';
+import { Bench } from './Bench';
+import { JobInHand } from './JobInHand';
 import { Morning } from './Morning';
 import { ConfirmBody } from './Confirm';
 
@@ -22,6 +24,7 @@ const NAV: { id: Screen; label: string; short?: string }[] = [
   { id: 'jobs', label: 'Jobs' },
   { id: 'lathe', label: 'Lathe' },
   { id: 'mill', label: 'Mill' },
+  { id: 'bench', label: 'Bench' },
   { id: 'market', label: 'Market' },
   { id: 'binder', label: 'Binder' },
   { id: 'ledger', label: 'Paperwork', short: 'Papers' },
@@ -48,6 +51,7 @@ export function App() {
       case 'jobs': return <Jobs />;
       case 'lathe': return <LatheStation />;
       case 'mill': return <MillScreen />;
+      case 'bench': return <Bench />;
       case 'market': return <Market />;
       case 'binder': return <Binder />;
       case 'ledger': case 'log': return <Ledger />;
@@ -96,6 +100,7 @@ export function App() {
             <NavIcon id={n.id} />
             <span className="nav-label">{n.short ? <><span className="long">{n.label}</span><span className="short">{n.short}</span></> : n.label}</span>
             {n.id === 'jobs' && offered > 0 && <span className="dot" aria-label={`${offered} new offers`} />}
+            {n.id === 'bench' && (g.designs ?? []).some((d) => d.status === 'grinding') && <span className="dot" aria-label="a tool on the grinder" />}
             {n.id === 'ledger' && unread > 0 && <span className="dot" aria-label={`${unread} unread notes`} />}
             {n.id === 'lathe' && !g.lathe.owned && <span className="muted"> —</span>}
           </button>
@@ -160,6 +165,7 @@ function ModalHost() {
   } else if (m.kind === 'job') { title = 'Job'; body = <JobModal jobId={m.jobId} />; }
   else if (m.kind === 'deliver') { title = 'Deliver'; body = <DeliverModal jobId={m.jobId} />; }
   else if (m.kind === 'report') { title = 'Inspection report'; body = <ReportModal jobId={m.jobId} />; }
+  else if (m.kind === 'inhand') { title = 'The drawing'; body = <JobInHand />; }
   else if (m.kind === 'confirm') { title = m.title; body = <ConfirmBody m={m} />; }
   else { title = m.title; body = <p style={{ whiteSpace: 'pre-wrap' }}>{m.body}</p>; }
   return <Dialog id={`${m.kind}:${'jobId' in m ? m.jobId : 'id' in m ? m.id : title}`} title={title} onClose={close}>{body}</Dialog>;

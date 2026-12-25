@@ -162,6 +162,21 @@ const entries: BinderEntry[] = [
     body: 'A machine can make the parts that make another machine better, and that one can return the favour. The lathe turns a bronze nut for the mill’s table and an edge finder; the mill mills a straight, flat gib for the lathe’s cross-slide. Each new part is only as good as the machine that made it, so the improvements climb in turns. Make each one to its drawing and measure it honestly: the closer it comes, the more it gives back.',
     margin: 'Every machine shop started as one machine and a lot of patience.', sources: [],
   },
+  {
+    id: 'own-tools', title: 'Tools of your own',
+    body: 'A shop is held back by its tools long before it’s held back by whoever stands at the machine. When a job is out of reach, ask what’s short. A hole deeper than the bar is long, a bar that springs, a groove no blade fits, a slim shaft that bends away: each is one tool you haven’t made yet. The drawings in the drawer by the grinder are the ones I’d make first. After those, draw your own: start from the job, make the tool as short and as fat as the work allows, and make it to the drawing, because a tool is only as good as it was made.',
+    margin: 'Every tool I made paid for itself on the third job. Except the one I dropped.', sources: [],
+  },
+  {
+    id: 'grinding-bits', title: 'Grinding a bit',
+    body: 'High-speed steel comes as a hard square blank, and the wheel makes it a tool. Rough it on the coarse wheel, and dip it often: watch the colour. Straw is a warning, purple is nearly gone, blue means the edge is soft and has to be ground back past the colour. Leave a tenth or two for the fine wheel, then a few strokes on the oilstone. A keen edge cuts cooler, pushes less and leaves a better finish. A wide nose gives a finer finish too, but it pushes harder, so it wants stiff work behind it.',
+    margin: 'If it’s too hot to hold, it was too hot two strokes ago.', sources: [],
+  },
+  {
+    id: 'working-closer', title: 'Working closer',
+    body: 'A size is only as good as the worst thing behind it: the dial you set it on, the slack in the screw, how far the tool springs, how true the work runs, and the instrument you check it with. Take up the machine first. After that, make what helps you see and hold: a big dial you can split, a gauge that reads a bore directly, a test bar to line the tailstock up to, soft jaws bored in place. Each one takes something off every size you turn afterwards. The next tool is then made closer than the last, and that’s how a worn lathe ends up doing good work.',
+    margin: 'Better tools make better tools. Start anywhere.', sources: [],
+  },
 ];
 
 export const BINDER: Record<string, BinderEntry> = Object.fromEntries(entries.map((e) => [e.id, BinderEntrySchema.parse(e)]));
@@ -174,6 +189,7 @@ export const BINDER_CHAPTERS: { id: string; title: string; pages: string[] }[] =
   { id: 'holding', title: 'Holding the work', pages: ['four-jaw', 'tailstock', 'centres', 'jigs'] },
   { id: 'threads', title: 'Threads', pages: ['threading', 'conversion-gear'] },
   { id: 'machine', title: 'Putting the lathe right', pages: ['backlash', 'gibs', 'bearings'] },
+  { id: 'own', title: 'Tools of your own', pages: ['own-tools', 'grinding-bits', 'working-closer'] },
   { id: 'milling', title: 'Milling', pages: ['mill', 'milling', 'indexing', 'cross-tooling'] },
   { id: 'bench', title: 'Bench & materials', pages: ['layout', 'clearance-holes', 'mat-mild-steel', 'mat-aluminium', 'mat-brass-bronze', 'work-hardening'] },
 ];

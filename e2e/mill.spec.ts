@@ -49,8 +49,8 @@ test('the milling demo opens by link, isn’t saved, and leaves the career alone
   await expect(page.getByRole('heading', { name: 'Milling', exact: true })).toBeVisible();
   // the first-keyway guide is running, and moves on as you go
   const guide = page.getByRole('region', { name: 'First keyway' });
-  await expect(guide).toContainText('Clamp the shaft');
   await page.getByRole('button', { name: /Bolt the vertical slide on/ }).click();
+  await expect(guide).toContainText('Clamp the shaft');
   await page.getByLabel('Part to clamp').selectOption({ label: 'Shaft Ø20 × 60 (for the keyway) · 60 long' });
   await page.getByRole('button', { name: /Clamp it in the vise/ }).click();
   await expect(guide).toContainText('Put in the end mill');
@@ -61,8 +61,10 @@ test('the milling demo opens by link, isn’t saved, and leaves the career alone
   // back to the real shop: still the fresh career, with nothing from the demo in it
   await page.getByRole('button', { name: 'Back to my shop' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Demo shop' })).toHaveCount(0);
-  await page.locator('nav button', { hasText: 'Mill' }).click();
-  await expect(page.getByRole('link', { name: 'Try it in the demo shop' })).toBeVisible();
+  // no mill and no slide yet, so no tab for them; the demo's still there to open from Settings
+  await expect(page.locator('nav button', { hasText: 'Mill' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('link', { name: 'Open the milling demo shop' })).toBeVisible();
 });
 
 test('milling demo: a bracket from flat bar on the rack, and a square end turned in quarters', async ({ page, errors }, info) => {
@@ -75,7 +77,7 @@ test('milling demo: a bracket from flat bar on the rack, and a square end turned
   await page.screenshot({ path: info.outputPath('bracket-drawing.png') });
   await page.getByRole('button', { name: 'Close' }).click();
   await page.locator('.list-item', { hasText: 'Square-ended shaft' }).getByRole('button', { name: 'Open' }).click();
-  await expect(page.locator('svg[aria-label^="Drawing"]')).toContainText('□ 13');
+  await expect(page.locator('svg[aria-label^="Drawing"]')).toContainText('SQUARE 13');
   await page.getByRole('button', { name: 'Close' }).click();
   await page.locator('nav button', { hasText: 'Mill' }).click();
   await page.getByRole('tab', { name: 'The mill' }).click();

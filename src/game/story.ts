@@ -7,6 +7,8 @@
  */
 import type { Job } from './jobs';
 import { itemPrice, type GameState } from './state';
+import { jobReach, type JobReach } from './reach';
+import { designs } from './design';
 
 interface Ctx { note: (g: GameState, from: string, text: string, binder?: string) => void; keyJob: (key: string, day: number) => Job }
 
@@ -54,7 +56,7 @@ export const BEATS: Beat[] = [
     id: 'metric', when: (g) => done(g, 'shaft') && !g.flags.metricStory, flag: 'metricStory', jobs: ['mbolt'],
     notes: [
       ['H. Lindqvist Restorations', 'I’ve gone and bought an Italian bike — a Benelli. Every thread on it is metric. Can the old Southfield cut metric? There’s no hurry on the stud.'],
-      ['Margin note, binder p.41', 'Metric on this lathe needs a 127 in the train, and there isn’t one. Make it: a dividing plate, a blank, a fly cutter. It’s a week of evenings and the best thing you’ll make on her. (Lathe → Restore → Project.)', 'conversion-gear'],
+      ['Margin note, binder p.41', 'Metric on this lathe needs a 127 in the train, and there isn’t one. Make it: a dividing plate, a blank, a fly cutter. It’s a week of evenings and the best thing you’ll make on her. (Lathe → Restore.)', 'conversion-gear'],
     ],
   },
   {
@@ -74,7 +76,16 @@ export const BEATS: Beat[] = [
   },
   {
     id: 'arc2', when: (g) => !!(g.hasMill || g.mills?.vslide) && !g.flags.arc2, flag: 'arc2',
-    notes: [['Margin note, binder p.51', 'Two machines now, and each can make the other better. The lathe can turn the mill a new table nut and an edge finder; the mill can make the lathe a new cross-slide gib, straight and flat. A part is only as good as the machine that made it — so take turns. (Mill → Tooling.)', 'mill']],
+    notes: [['Margin note, binder p.51', 'Two machines now, and each can make the other better. The lathe can turn the mill a new table nut and an edge finder; the mill can make the lathe a new cross-slide gib, straight and flat. A part is only as good as the machine that made it — so take turns. (Bench → Drawings.)', 'mill']],
+  },
+  {
+    // the way up: once the first jobs are out of the door, the shop starts making its own tools
+    id: 'bench', when: (g) => !g.lathe.seized && !g.flags.benchNote && g.jobs.filter((j) => j.status === 'delivered').length >= 2, flag: 'benchNote',
+    notes: [['Margin note, binder p.44', 'The drawer by the grinder: drawings for tools I always meant to make, and two high-speed steel blanks. Each one lets you hold a size you can’t hold now, or do a job you can’t do at all. Start with those, then draw your own. (Bench.)', 'own-tools']],
+  },
+  {
+    id: 'closer', when: (g) => !!g.flags.benchNote && !!g.lathe.nutInstalled && !g.flags.closerNote, flag: 'closerNote',
+    notes: [['Margin note, binder p.46', 'With the new nut in, what’s left is what you can see. Make a bigger dial for the cross-slide and you can split a division. Then a proper gauge for bores. (Bench → Drawings.)', 'working-closer']],
   },
   {
     id: 'octagon', when: (g) => !!g.flags.arc2 && (['edge-finder', 'table-nut', 'lathe-gib'] as const).some((k) => g.tooling?.[k]?.made && g.tooling[k].how === 'drawing') && !has(g, 'octagon'), jobs: ['octagon'],
@@ -101,6 +112,20 @@ export function runStory(g: GameState, ctx: Ctx) {
 
 export interface Goal { id: string; when: (g: GameState) => boolean; text: (g: GameState) => string }
 
+const low = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+
+/** The nearest job on hand that one thing made at the bench would bring within reach. */
+export function wayUp(g: GameState): { job: Job; reach: JobReach; step: JobReach['ways'][number]['steps'][number] } | null {
+  if (g.lathe.seized || !g.flags.benchNote) return null;
+  const open = g.jobs.filter((j) => j.status === 'active' || j.status === 'offered').sort((a, b) => (a.status === b.status ? 0 : a.status === 'active' ? -1 : 1));
+  for (const j of open) {
+    const r = jobReach(g, j); if (r.status === 'ok') continue;
+    const w = r.ways.find((x) => x.status === 'ok' && x.steps.length === 1 && (x.steps[0].where === 'tooling' || x.steps[0].where === 'design'));
+    if (w) return { job: j, reach: r, step: w.steps[0] };
+  }
+  return null;
+}
+
 /** The first goal whose `when` holds is the one shown. Order matters: earlier = more pressing. */
 export const GOALS: Goal[] = [
   { id: 'free', when: (g) => !!g.free && !g.jobs.some((j) => j.status === 'active'), text: () => 'Free play: every tool and machine is yours, metal costs nothing and nobody’s waiting. Take any job, or just make chips.' },
@@ -114,7 +139,7 @@ export const GOALS: Goal[] = [
     text: (g) => !g.stock.some((s) => s.materialId === 'al-6061') && !(g.lathe.sim?.wp?.materialId === 'al-6061')
       ? 'Four aluminium spacers: buy a 1 in aluminium bar (Market).'
       : !g.tooling['carriage-stop'].made || !g.tooling['bar-stop'].made
-        ? 'Four identical spacers: make a carriage stop and a bar stop first (Lathe → Restore). Then you measure once, not four times.'
+        ? 'Four identical spacers: make a carriage stop and a bar stop first (Bench → Drawings). Then you measure once, not four times.'
         : 'Spacer routine: pull the bar to the bar stop, turn Ø19, drill 13/32, part off with the carriage against the stop. Repeat.',
   },
   {
@@ -144,10 +169,10 @@ export const GOALS: Goal[] = [
     id: 'gear', when: (g) => !!g.flags.metricStory && !g.lathe.sim?.cond.metricTrain,
     text: (g) => {
       const p = g.gear;
-      if (!p) return 'Lindqvist’s Benelli is all metric. To cut metric you need a conversion gear: Lathe → Restore → Project.';
+      if (!p) return 'Lindqvist’s Benelli is all metric. To cut metric you need a conversion gear: Lathe → Restore.';
       if (!p.plate || p.plate.rings.some((r) => r.angles.length < r.n)) return 'The dividing plate first (Lathe → Gear): an aluminium disc, the threading gears on 40 TPI, five holes by hand off the leadscrew dial, then carry on round.';
       if (!p.cutter?.ready) return 'Grind the fly cutter to the template (Lathe → Gear).';
-      if (!p.gears.length && !p.cutting) return `Turn a blank on the lathe (Ø${(p.route === '127' ? 163.83 : 62.23).toFixed(2)}, ⅝ bore, ½ in wide) — the mandrel (Restore → Tooling) gets the outside true to the bore — buy the vertical slide, then set up to cut the teeth (Lathe → Gear).`;
+      if (!p.gears.length && !p.cutting) return `Turn a blank on the lathe (Ø${(p.route === '127' ? 163.83 : 62.23).toFixed(2)}, ⅝ bore, ½ in wide) — the mandrel (Bench → Drawings) gets the outside true to the bore — buy the vertical slide, then set up to cut the teeth (Lathe → Gear).`;
       if (p.cutting) return 'Cut the first three teeth by hand: touch on, zero, in the whole depth, a pass on the vertical slide, next hole. Then carry on round.';
       return 'Mesh the new gear by hand and put it on the banjo (Lathe → Gear).';
     },
@@ -157,12 +182,24 @@ export const GOALS: Goal[] = [
   {
     id: 'octagon', when: (g) => active(g, 'octagon') || (!!job(g, 'octagon') && job(g, 'octagon')!.status === 'offered'),
     text: (g) => !g.kit?.includes('dividinghead')
-      ? 'The octagon wants a dividing head: turn its spindle between centres on the lathe and square its body on the mill (Mill → Tooling).'
+      ? 'The octagon wants a dividing head: turn its spindle between centres on the lathe and square its body on the mill (Bench → Drawings).'
       : 'Octagon: the shaft in the dividing head on the mill, a face, ⅛ turn, the next — eight of them, 18 across.',
   },
   { id: 'shaft', when: (g) => active(g, 'shaft'), text: () => 'The magneto shaft: cut a 120 mm blank, face and centre drill both ends in the chuck, then put it between centres (Setup → Centres). Journal and body with the dog on one end; turn it round for the other journal.' },
+  {
+    id: 'making', when: (g) => designs(g).some((d) => d.status === 'grinding' || d.status === 'drawn'),
+    text: (g) => {
+      const d = designs(g).find((x) => x.status === 'grinding') ?? designs(g).find((x) => x.status === 'drawn')!;
+      return d.status === 'grinding' ? `The ${low(d.name)} is on the grinder: finish it at the Bench.` : `The ${low(d.name)} is drawn up. Make it to the drawing, then fit it (Bench → Your tools).`;
+    },
+  },
+  {
+    // a job the shop can't do yet, and the one tool that would let it
+    id: 'way-up', when: (g) => !!wayUp(g),
+    text: (g) => { const w = wayUp(g)!; return `“${w.job.title}” is ${w.reach.status === 'no' ? 'out of reach' : 'a stretch'} as the shop stands. ${w.step.label} and it’s within reach (Bench).`; },
+  },
   { id: 'idle', when: (g) => !g.jobs.some((j) => j.status === 'active'), text: () => 'Nothing on the bench. Take a job from the board, or end the day for new offers.' },
-  { id: 'default', when: () => true, text: () => 'Take on work, improve the machine, and fill the tooling ledger.' },
+  { id: 'default', when: () => true, text: () => 'Take on work, and make the shop better at it: a repair, a gauge, or a tool of your own (Bench).' },
 ];
 
 export const objective = (g: GameState) => GOALS.find((x) => x.when(g))!.text(g);

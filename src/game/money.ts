@@ -120,7 +120,7 @@ export function emptyScrapBin(g: GameState) {
 }
 
 type ShopItem = (typeof SHOP_ITEMS)[number];
-export const ownsItem = (g: GameState, it: ShopItem) => it.kind === 'instrument' ? g.instruments.includes(it.id) : it.kind === 'tool' ? g.tools.includes(it.id)
+export const ownsItem = (g: GameState, it: ShopItem) => it.kind === 'blank' ? false : it.kind === 'instrument' ? g.instruments.includes(it.id) : it.kind === 'tool' ? g.tools.includes(it.id)
   : it.kind === 'fourjaw' ? !!g.hasFourJaw : it.kind === 'vslide' ? !!g.hasVSlide : it.kind === 'kit' ? !!g.kit?.includes(it.id) : it.kind === 'mill' ? !!g.hasMill : g.hasTap;
 export const itemWorth = (g: GameState, id: string) => Math.max(1, Math.round(itemPrice(g, id) * 0.5));
 /** Why something can't be sold just now, or null if it can. */
@@ -202,7 +202,7 @@ export const oddsWords = (p: number) => (p >= 0.75 ? 'likely' : p >= 0.5 ? 'bett
 /** Hand a job back unfinished. A key job comes round again. */
 export function dropJob(g: GameState, id: string): string | null {
   const j = g.jobs.find((x) => x.id === id);
-  if (!j || j.status !== 'active') return 'That job isn’t on the bench.';
+  if (!j || j.status !== 'active') return 'That job isn’t in hand.';
   if (j.key === 'hingepin') return 'It’s only a hinge pin, and it’s the neighbour. See it through.';
   const by = j.key ? -2 : -6;
   j.status = 'declined'; j.declinedDay = g.day; j.dropped = true;

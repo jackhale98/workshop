@@ -43,6 +43,26 @@ export async function crank(page: Page, label: string, deg: number, ms = 600) {
   await page.waitForTimeout(250);
 }
 
+export const nav = (page: Page, name: string) => page.locator('nav button', { hasText: name }).first().click();
+export const tab = (page: Page, name: string | RegExp) => page.getByRole('tab', { name }).first().click();
+
+/** Open a card that folds (the lathe's repairs, the bench's drawings and tools), by its title. */
+export async function openCard(page: Page, title: string | RegExp) {
+  const card = page.locator('.fold', { hasText: title }).first(), head = card.locator('.fold-head');
+  await expect(head).toBeVisible();
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  return card;
+}
+
+/** Load a saved shop from a file. */
+export async function load(page: Page, file: string) {
+  await fresh(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.locator('input[type=file]').setInputFiles(file);
+  await expect(page.getByText('Save loaded.')).toBeVisible();
+}
+
 /** Free the seized lathe and chuck the 150 mm steel bar, guide off. */
 export async function latheReady(page: Page, stickout = 62) {
   await fresh(page);

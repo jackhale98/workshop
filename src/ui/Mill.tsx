@@ -4,11 +4,14 @@ import * as M from '../game/mill';
 import { MILL_DEFS, depthGrid, radiusAt, sectionAt, topHeight, toolPos, type Axis, type MillEvent, type MillKind, type MillMeasure, type MillState } from '../sim/mill';
 import { INSTRUMENTS } from '../content/equipment';
 import { TOOLING, dividingSigma, type ToolingId } from '../game/tooling';
-import { SheetHandle, ToolingCard } from './Lathe';
+import { SheetHandle } from './Lathe';
+import { ToolingCard } from './Tooling';
 import { useNarrow, useSection } from './Segments';
 import { Coach } from './Coach';
 import { activeGuide } from '../game/tutorial';
 import { Wheel } from './Wheel';
+import { JobInHand } from './JobInHand';
+import { handPaper, type Paper } from './words';
 
 const say = (e: MillEvent | MillEvent[] | string | null | undefined) => {
   if (!e) return;
@@ -21,12 +24,14 @@ export function MillScreen() {
   const g = useGame();
   const [kind, setKind] = useState<MillKind>(g.hasMill && !g.flags.demo ? 'mill' : 'vslide');
   const [tab, setTab] = useSection<'machine' | 'restore' | 'tooling'>('mill-tab', 'machine');
+  const narrow = useNarrow(979);
   const station = kind === 'vslide' ? !!(g.hasVSlide && g.mills?.vslide) : !!g.hasMill;
   return (
     <div className="stack mill-screen">
       <div className="row tight mill-head">
         <h1>Milling</h1>
         <span className="grow" />
+        {narrow && <button className="btn sm" onClick={() => setUI({ modal: { kind: 'inhand' } })}>Drawing</button>}
         <div className="seg" role="tablist" aria-label="Which machine">
           <button role="tab" aria-selected={kind === 'vslide'} className={kind === 'vslide' ? 'on' : ''} onClick={() => setKind('vslide')}>On the lathe</button>
           <button role="tab" aria-selected={kind === 'mill'} className={kind === 'mill' ? 'on' : ''} onClick={() => setKind('mill')}>The mill</button>
@@ -58,13 +63,14 @@ function CrossTooling() {
   const g = useGame();
   const ids = (Object.keys(TOOLING) as ToolingId[]).filter((id) => TOOLING[id].madeOn === 'mill' || TOOLING[id].improves === 'mill');
   const dh = dividingSigma(g.tooling);
+  const [open, setOpen] = useState('');
   return (
     <div className="stack">
       <p className="small">Each machine can make the other better. A part is only as good as the machine that made it, so improvements climb in turns: the lathe turns the mill a new table nut, the mill mills the lathe a new gib… and both together make a dividing head.</p>
       <div className="card"><div className="title">Dividing head {dh != null ? <span className="tag good">together</span> : <span className="tag warn">two parts to make</span>}</div>
         <p className="small">{dh != null ? `On the mill, a part in it turns by any division — eighths, twelfths — to about ±${(2 * dh).toFixed(2)}°.` : 'A spindle turned on the lathe and a body milled on the mill. Together they index any number of faces, holes or teeth on the mill.'}</p>
       </div>
-      {ids.map((id) => <ToolingCard key={id} id={id} />)}
+      {ids.map((id) => <ToolingCard key={id} id={id} open={open === id} onToggle={() => setOpen(open === id ? '' : id)} />)}
     </div>
   );
 }
@@ -105,6 +111,7 @@ type Deck = 'setup' | 'wheels' | 'measure';
 function Station({ kind, tab, setTab }: { kind: MillKind; tab: 'machine' | 'restore' | 'tooling'; setTab: (t: 'machine' | 'restore' | 'tooling') => void }) {
   const g = useGame();
   const ui = useUI();
+  const narrow = useNarrow(979);
   const s = g.mills?.[kind];
   const [deck, setDeck] = useSection<Deck>(`mill-deck-${kind}`, s?.item && s.st.tool ? 'wheels' : 'setup');
   // the deck follows the guide: the tab its step happens on
@@ -148,9 +155,10 @@ function Station({ kind, tab, setTab }: { kind: MillKind; tab: 'machine' | 'rest
     <div className="station mill-station" data-sheet={ui.sheet} ref={stationRef}>
       <div className="stack">
         <div className="viewport">
-          {work ? <Views st={s.st} /> : <p className="small muted" style={{ margin: 0, padding: 12 }}>Nothing in the vise — clamp a part (Setup).</p>}
+          {work ? <Views st={s.st} job={handPaper(g, ui.jobInHand)} flip={!!s.flip} /> : <EmptyVise />}
           <MillReadout kind={kind} />
         </div>
+        {!narrow && <div className="panel"><header><h2>In hand</h2></header><div className="body"><JobInHand /></div></div>}
       </div>
       <div className="controls panel">
         <SheetHandle />
@@ -284,8 +292,29 @@ function Controls({ kind }: { kind: MillKind }) {
   );
 }
 
+function EmptyVise() {
+  return (
+    <svg viewBox="0 0 480 145" style={{ width: '100%', background: '#fffdf8', display: 'block' }} role="img" aria-label="An empty vise">
+      <g fill="#efe9dc" stroke="#1b1d21"><rect x="60" y="24" width="250" height="26" /><rect x="60" y="96" width="250" height="26" /><rect x="170" y="122" width="30" height="16" /></g>
+      <text x="185" y="78" fontSize="13" textAnchor="middle" fill="#4a4d52">Nothing in the vise: clamp a part (Setup)</text>
+    </svg>
+  );
+}
+
+/** What the drawing asks for, laid over the work: dashed, where it has to go. */
+function Wanted({ job, len, x, y, sc }: { job: Paper; len: number; x: (u: number) => number; y: number; sc: number }) {
+  const dash = { fill: 'none', stroke: '#a85c00', strokeWidth: 1.2, strokeDasharray: '5 3' };
+  return <g pointerEvents="none">{job.features.map((f, i) => {
+    if (f.kind === 'keyway') return <rect key={i} {...dash} x={x(f.s0)} y={y - (f.nominal / 2) * sc} width={(Math.min(f.s1, len) - f.s0) * sc} height={f.nominal * sc} rx={(f.nominal / 2) * sc} />;
+    if (f.kind === 'xhole') return <circle key={i} {...dash} cx={x(f.s)} cy={y} r={(f.dia / 2) * sc} />;
+    if (f.kind === 'holes') return f.pts.map(([s, v], k) => <circle key={`${i}.${k}`} {...dash} cx={x(s)} cy={y + v * sc} r={(f.dia / 2) * sc} />);
+    if (f.kind === 'flat' || f.kind === 'flats') return <g key={i}>{[f.s0, f.s1].map((s, k) => (s > 0.2 && s < len - 0.2) && <line key={k} {...dash} x1={x(s)} x2={x(s)} y1={8} y2={132} />)}</g>;
+    return null;
+  })}</g>;
+}
+
 /** Top view (along × across) with the cut shaded by depth, and an end view through the cutter. */
-function Views({ st }: { st: MillState }) {
+function Views({ st, job, flip }: { st: MillState; job?: Paper; flip: boolean }) {
   const wk = st.work!;
   const p = toolPos(st);
   const r = st.tool ? st.tool.dia / 2 : 0;
@@ -317,7 +346,12 @@ function Views({ st }: { st: MillState }) {
           return <rect key={k} x={ox + (grid.u0 + i * grid.cell) * sc} y={oy + (grid.v0 + j * grid.cell) * sc} width={grid.cell * sc + 0.3} height={grid.cell * sc + 0.3} fill="#3d4a5c" opacity={Math.min(0.85, 0.2 + dd / 4)} />;
         })}
         <circle cx={ox + p.u * sc} cy={oy + p.v * sc} r={Math.max(1.5, r * sc)} fill="none" stroke={below ? '#b23a2a' : '#1b1d21'} strokeDasharray={below ? '' : '3 2'} strokeWidth="1.4" />
-        <text x={ox} y={143} fontSize="9" fontFamily="var(--mono)">← the end</text>
+        {job && !flip && <Wanted job={job} len={wk.len} x={(u) => ox + u * sc} y={oy} sc={sc} />}
+        {/* a rule along it, from the end */}
+        {Array.from({ length: Math.floor(wk.len / 10) + 1 }, (_, k) => <g key={k}><line x1={ox + k * 10 * sc} x2={ox + k * 10 * sc} y1={134} y2={k % 5 ? 136 : 138} stroke="#1b1d21" strokeWidth=".7" />{(k % (wk.len > 60 ? 2 : 1) === 0) && <text x={ox + k * 10 * sc} y={144} fontSize="7.5" textAnchor="middle" fontFamily="var(--mono)">{k * 10}</text>}</g>)}
+        {/* where the cutter is, and how far down */}
+        <text x={2} y={9} fontSize="8.5" fontFamily="var(--mono)" fill="#4a4d52">from above · mm from the end</text>
+        {st.tool && <text x={W - 2} y={9} fontSize="8.5" textAnchor="end" fontFamily="var(--mono)" fill={below ? '#b23a2a' : '#4a4d52'}>{below ? `${(topHeight(wk, 0) - p.w).toFixed(2)} below the top` : 'clear of the work'}</text>}
         {/* end view */}
         <g transform={`translate(${W + 8},0)`}>
           <rect x="0" y="0" width="124" height="134" fill="none" stroke="#1b1d2122" />
@@ -326,7 +360,7 @@ function Views({ st }: { st: MillState }) {
             : <circle cx={ex} cy={ey} r={R * es} fill="#e7e4dc" stroke="#1b1d21" strokeDasharray="2 2" />}
           <polyline points={sec.map(([v, w]) => `${ex + v * es},${ey - w * es}`).join(' ')} fill="none" stroke="#1b1d21" strokeWidth="1.4" />
           {st.tool && <rect x={ex + (p.v - r) * es} y={ey - (p.w + 6) * es} width={2 * r * es} height={6 * es} fill={below ? '#b23a2a55' : '#1b1d2133'} stroke="#1b1d21" strokeWidth=".8" />}
-          <text x={60} y={143} fontSize="9" textAnchor="middle" fontFamily="var(--mono)">end on, at {p.u.toFixed(1)}</text>
+          <text x={60} y={143} fontSize="9" textAnchor="middle" fontFamily="var(--mono)">{p.u < 0 ? 'end view (cutter off the end)' : p.u > wk.len ? 'the far end' : `cut across at ${p.u.toFixed(1)}`}</text>
         </g>
       </svg>
     </div>

@@ -34,6 +34,7 @@ export function NavIcon({ id }: { id: string }) {
       case 'mill': return <><path d="M6 19 V4 H13 V8" {...p} /><rect x="11" y="8" width="5" height="4" {...p} /><path d="M13.5 12 V14.5" {...p} /><path d="M9 15 H19 M4 19 H19" {...p} /></>;
       case 'market': return <><path d="M4 8 L6 4 H16 L18 8" {...p} /><path d="M4 8 H18 V18 H4 Z" {...p} /><path d="M8 12 H14" {...p} /></>;
       case 'binder': return <><rect x="5" y="3" width="12" height="16" {...p} /><path d="M8 3 V19" {...p} /><path d="M11 8 H15 M11 11 H15" {...p} /></>;
+      case 'bench': return <><path d="M3 8 H19 V11 H3 Z" {...p} /><path d="M5 11 V18 M17 11 V18 M5 15 H17" {...p} /><path d="M7 8 V5 H11 V8 M14 8 L16 4" {...p} /></>;
       case 'ledger': return <><path d="M6 3 H14 L17 6 V19 H6 Z" {...p} /><path d="M14 3 V6 H17" {...p} /><path d="M9 10 H14 M9 13 H14 M9 16 H12" {...p} /></>;
       default: return null;
     }
