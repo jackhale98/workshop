@@ -107,7 +107,7 @@ export function Drawing({ job }: { job: Drawable }) {
       {ts && [-1, 1].map((q) => <line key={q} x1={X(ts.threadLen)} x2={x1} y1={cy + q * (H2(ts.major[1]) - 0.7 * scale)} y2={cy + q * (H2(ts.major[1]) - 0.7 * scale)} stroke={INK} strokeDasharray="4 3" />)}
 
       {/* one plain diameter, dimensioned at the left */}
-      {!stepped && <>
+      {!stepped && (beside || !od) && <>
         {[-1, 1].map((q) => <line key={q} x1={26} x2={x0 - 3} y1={cy + q * half} y2={cy + q * half} stroke={INK} strokeWidth=".6" />)}
         <line x1={32} x2={32} y1={cy - half} y2={cy + half} stroke={INK} markerStart="url(#ar)" markerEnd="url(#ar)" />
       </>}

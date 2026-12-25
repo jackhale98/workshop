@@ -111,6 +111,22 @@ Each machine component has a condition and contributes error terms. Below is the
 | Centre-punch guide / transfer punches | Lathe | Better layout accuracy | Uses |
 | Knurled handles for own tools | Lathe | Cosmetic pride; small usability gains | — |
 
+**As built (`game/tooling.ts`, `game/design.ts`).** How well a thing is made sets what it does: *k* runs from 0 (dead on the drawing) to 1 (just inside it).
+
+| Ready drawing | Made on | What it changes | What it opens |
+|---|---|---|---|
+| Big cross-slide dial | Lathe | A diameter can be set to 0.0015–0.004 mm | Bearing seats, close rollers |
+| Bore gauge (with a test indicator) | Lathe | Reads a bore directly, bias 0.001–0.005 mm | Running and press fits |
+| Test bar | Lathe, between centres | Headstock and tailstock lined up to it | Long parallel rollers and spindles |
+| Soft jaws | Mill or vertical slide | Three-jaw runs true to 0.006–0.02 TIR | Parts turned from both ends |
+| Finishing tool | Grinder | Finer than Ra 1 without filing; pushes harder | Work judged on finish |
+| Circlip blade | Grinder | Grooves 0.9 mm wide and up | Pins with circlip grooves |
+| Small / deep boring bar | Lathe | Bores from Ø7.5; bores to 48 deep | Valve guides; sleeves and barrels |
+| Travelling steady | Lathe | Holds slim work just behind the tool | Slim spindles, end to end |
+| Solid tool block | Mill or vertical slide | Stiffer tool, less reach | Heavier cuts, the last hundredth |
+
+Each of the last six is also a *kind* of tool the player can draw to their own sizes, as is a mandrel. A design has a mark number, can be renamed, put away, or drawn again better, and keeps a count of its uses in the ledger.
+
 ## 7. Instruments ladder
 
 | Stage | Instruments | Enables (by the rule of ten) |

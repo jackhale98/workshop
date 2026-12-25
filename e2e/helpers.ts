@@ -63,6 +63,14 @@ export async function load(page: Page, file: string) {
   await expect(page.getByText('Save loaded.')).toBeVisible();
 }
 
+/** Take on Mrs. Okafor's pin, the first job on the board. */
+export async function takePin(page: Page) {
+  await nav(page, 'Jobs');
+  await page.locator('.list-item', { hasText: 'hinge pin' }).getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Accept' }).click();
+  await nav(page, 'Lathe'); await tab(page, 'machine');
+}
+
 /** Free the seized lathe and chuck the 150 mm steel bar, guide off. */
 export async function latheReady(page: Page, stickout = 62) {
   await fresh(page);

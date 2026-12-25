@@ -85,6 +85,10 @@ After the first 20 minutes the player has about 375 ¤ before material costs, en
 | Consumables | Per use (cutting oil, abrasives) | On use |
 Overheads exist to make scrap and idle time felt, not to threaten (D6). Rent is about the value of two small jobs [BAL].
 
+**When there isn't the money (`game/money.ts`).** Bills never take cash below nought: what the till can't cover goes on a **slate**. Rent stops adding to it at 200 ¤ and the slate as a whole stops at 300 ¤ [BAL]. Half of what a job pays, at most, goes to the slate until it's clear; the player can pay it down sooner in the Market. A shop with nothing left to turn can always have one bar of mild steel on the slate, so there is always a way back. Bar sells for 40% of its price (20% once cut about), instruments and tools for less than they cost, scrap by weight; anything in use can't be sold.
+
+The end of a day shows what came in, what went out, what's due and what's new.
+
 ## 5. Job economics
 
 ### 5.1 Offered pay (customer jobs)
@@ -99,12 +103,15 @@ pay = (est_hours × shop_rate + material_cost × markup) × difficulty_factor ×
 Because pay is fixed against a *reference* plan, a cleverer plan (fewer setups, a fixture, less scrap) earns more per hour. **This is where cleverness pays** (D7).
 
 ### 5.2 Delivery outcomes
+**A size is judged from the middle of its band.** A pin of Ø15 +0/−0.15 is best at Ø14.925, and 0.001 over the top is as far out as 0.001 under the bottom. The ratio is |size − mid-band| ÷ half the band: up to 1 is in spec, up to 1.15 is a hair out, up to 2 is out but usable [BAL].
+
 | Outcome | Pay | Relationship |
 |---|---|---|
 | In spec, on time | 100% | + |
-| In spec, priorities exceeded (e.g. finish for the restorer) | 100% + bonus 10–25% | ++ |
+| In spec, priorities exceeded | 115% for precision (every feature within half its band), 110% for finish (every turned surface Ra 1.6 or better; unturned bar doesn't count) | ++ |
+| A hair out of spec | 85%, "accepted with remarks" | + |
 | Late (by days) | −10% per day, minimum 50% | − |
-| Out of spec, usable (customer accepts) | 50–80% | − |
+| Out of spec, usable (customer accepts) | 60% | − |
 | Out of spec, rejected | 0% (rework allowed before deadline) | −− |
 
 ### 5.3 Always-available work (safety net)
@@ -115,6 +122,9 @@ Because pay is fixed against a *reference* plan, a cleverer plan (fewer setups, 
 ## 6. Reputation
 
 - **Per customer:** relationship value from −100 to +100. It affects offer frequency, pay, patience with lateness, and key-job availability.
+  - As built [BAL]: pay ×(1 ± 0.15); good terms add a day or two to a deadline, bad ones take one off; good customers call up to 1.8× as often, and one who won't forget calls a tenth as often. Bad feeling fades with time.
+- **Asking for more:** on an offered job, once, by 10% or 25%. The odds depend on terms, how hard the job is, and whether the customer counts pennies. A no costs a little goodwill, and at 25% they may go elsewhere. Key jobs are at a set price.
+- **Turning down and giving back:** any job can be declined, or handed back once taken (at a cost in goodwill). People with a job the story needs ask again in a few days, and a deadline runs from the day it's taken on.
 - **Capability record** (see PROGRESSION.md section 9): what you've shown you can do. Not a currency.
 
 ## 7. Time economics (D23)
@@ -134,6 +144,12 @@ Because pay is fixed against a *reference* plan, a cleverer plan (fewer setups, 
 | Cash never below one week's rent for an engaged player | Always true if they take available jobs |
 
 Balancing is done by adjusting **pacing_factor**, **shop_rate**, and the pay formula's factors, not individual prices.
+
+### 8.1 Making more of the same
+
+Doing it by hand comes first; doing it again needn't be (`game/repeat.ts`) [BAL]:
+- **The next pass on a thread**, after four by hand (one, once you've cut a thread that worked): same groove, the depth you choose, through the same physics as the wheels.
+- **Another like it**, once the first of a batch is in the tray and to the drawing: uses bar, time and tool wear, and its sizes scatter as the machine and its stops allow. It's inspected like any other.
 
 ## 9. Post-MVP
 

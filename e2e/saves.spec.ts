@@ -7,7 +7,7 @@ const stored = (page: Page) => page.evaluate(() => new Promise<{ id: string; env
   r.onerror = () => no(r.error);
   r.onsuccess = () => {
     const os = r.result.transaction('saves').objectStore('saves'), ix = os.get('careers');
-    ix.onsuccess = () => { const id = ix.result.current, e = os.get(`career:${id}`); e.onsuccess = () => { r.result.close(); ok({ id, env: e.result, list: ix.result.list }); }; };
+    ix.onsuccess = () => { if (!ix.result) { r.result.close(); ok({ id: '', env: undefined, list: [] }); return; } /* nothing saved yet */ const id = ix.result.current, e = os.get(`career:${id}`); e.onsuccess = () => { r.result.close(); ok({ id, env: e.result, list: ix.result.list }); }; };
   };
 }));
 const tamper = (page: Page, change: string) => page.evaluate((src) => new Promise<void>((ok) => {

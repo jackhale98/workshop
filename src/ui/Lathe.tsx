@@ -31,7 +31,7 @@ export function LatheStation() {
   const g = useGame();
   const ui = useUI();
   const [zoom, setZoom] = useState<'fit' | 'tool'>('fit');
-  const wide = !useNarrow(979);
+  const wide = !useNarrow(979), tiny = useNarrow(350);
   useEffect(() => {
     startLive();
     // typing in a field, or turning a control that takes its own arrow keys (the measuring dial)
@@ -84,7 +84,7 @@ export function LatheStation() {
             {ui.view === '2d' && <div className="seg"><button className={zoom === 'fit' ? 'on' : ''} onClick={() => setZoom('fit')}>Fit</button><button className={zoom === 'tool' ? 'on' : ''} onClick={() => setZoom('tool')}>Tool</button></div>}
             <span style={{ flex: 1 }} />
             {!wide && <button className="btn sm" onClick={() => setUI({ modal: { kind: 'inhand' } })}>Drawing</button>}
-            <button className="btn sm" onClick={() => setMuted(!ui.muted)} aria-label={ui.muted ? 'Sound is off: turn it on' : 'Sound is on: turn it off'} title={ui.muted ? 'Turn the sound on' : 'Turn the sound off'}>Sound: {ui.muted ? 'off' : 'on'}</button>
+            <button className="btn sm" onClick={() => setMuted(!ui.muted)} aria-label={ui.muted ? 'Sound is off: turn it on' : 'Sound is on: turn it off'} title={ui.muted ? 'Turn the sound on' : 'Turn the sound off'}>{tiny ? '♪' : 'Sound:'} {ui.muted ? 'off' : 'on'}</button>
           </div>
           {ui.view === '2d' ? <ProfileView zoom={zoom} /> : <Scene3D />}
           <div className="compact-readout mono">

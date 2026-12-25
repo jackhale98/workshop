@@ -360,7 +360,7 @@ function Views({ st, job, flip }: { st: MillState; job?: Paper; flip: boolean })
             : <circle cx={ex} cy={ey} r={R * es} fill="#e7e4dc" stroke="#1b1d21" strokeDasharray="2 2" />}
           <polyline points={sec.map(([v, w]) => `${ex + v * es},${ey - w * es}`).join(' ')} fill="none" stroke="#1b1d21" strokeWidth="1.4" />
           {st.tool && <rect x={ex + (p.v - r) * es} y={ey - (p.w + 6) * es} width={2 * r * es} height={6 * es} fill={below ? '#b23a2a55' : '#1b1d2133'} stroke="#1b1d21" strokeWidth=".8" />}
-          <text x={60} y={143} fontSize="9" textAnchor="middle" fontFamily="var(--mono)">{p.u < 0 ? 'end view (cutter off the end)' : p.u > wk.len ? 'the far end' : `cut across at ${p.u.toFixed(1)}`}</text>
+          <text x={60} y={143} fontSize="9" textAnchor="middle" fontFamily="var(--mono)">{p.u < 0 ? 'end on' : p.u > wk.len ? 'the far end' : `across, at ${p.u.toFixed(1)}`}</text>
         </g>
       </svg>
     </div>

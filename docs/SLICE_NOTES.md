@@ -34,6 +34,20 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0ad. The audit, and the shop making its own tools
+
+An audit of bugs, interface and gameplay, and the fixes for all of it.
+
+- **Saves:** a save that won't open is left as it is and says why, a newer version is refused, a crash leaves the rest of the shop working, saving carries on during a long feed and when the page goes, and two tabs on one career can't overwrite each other.
+- **No dead ends:** a declined key job comes round again, jobs can be handed back, bills the till can't cover go on a slate, there's always a bar to be had, a poor nut or stud can be swapped. (ECONOMY.md §4–6)
+- **Inspection:** sizes judged from the middle of their band; a hair out is "accepted with remarks"; finish bonuses are for turned surfaces. (SIMULATION.md §10.3)
+- **The Bench** (new screen): *Drawings* (ready ones, by what they do for you), *Design* (your own, with what it would do and which jobs it opens), *Your tools*, *Grinder*. "Can the shop do it?" on a job sends you there with the tool already sized. The rules are in `game/design.ts`; PROGRESSION.md §6 lists what each opens.
+- **New work on the board:** bearing seats, rollers, sleeves, valve guides, slim spindles, circlip grooves, couplings. An offer is always possible with something the shop can buy, mend or make.
+- **Doing it again:** the next thread pass, and copies of a first-off that passed. (ECONOMY.md §8.1)
+- **Lathe page:** repairs are cards that open one at a time, and the gib is a three-screw puzzle; the job's drawing is under the machine or a tap away; readings stay with the piece. The 3D lathe is redrawn.
+- **Screens:** sideways phones, wide screens in columns, dialogs that hold the keyboard focus, contrast, drawings with lettered callouts, a parts tray with readings, names and an undo for scrap, a morning summary, a free shop.
+- Saves go to **v13** (designs, HSS blanks, the slate, the gib's screws).
+
 ## 0ab. UI pass: everything findable, one section at a time, the shop as a floor plan
 
 - **Audit** (`scripts/ui-audit.mjs`, with `vite preview` running): every screen at 390 px and 1280 px, career and demo — page height, anything wider than the screen, tap targets under 32 px, text under 10.5 px (SVG text by its rendered size), screenshots in /tmp/ui-audit. Before → after on a phone: Market 2532 → 959 px, Paperwork 1377 → 844, Shop 1123 → 908 (now with everything you own on it); no small targets or tiny text left.
@@ -62,7 +76,7 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
   - **Cross-slide gib** (mill → lathe, from flat bar, four faces to 22 × 5.5): the lathe's cross-slide 0.82 + 0.13(1 − k) stiff (adjusted old gib 0.78).
   - **Dividing head** (both): a spindle with two journals true to 0.02 (between centres, lathe) and a body squared on the mill. Assembled when both are fitted: on the mill a part turns by any division (¼, ⅙, ⅛, 1/12, ½) to σ 0.005 + 0.02 × mean k degrees.
 - **Story** (`story.ts`): `arc2` — buying the mill or bolting on the slide brings the margin note on making each other better; `octagon` — after the first cross-machine item made to a drawing, the makerspace asks for an octagon (key job, 160 ¤) that needs the dividing head; the Next line says how. Generated octagon bosses join the board (makerspace, model engineers); Ways up name "make the dividing head".
-- **UI:** Mill → Tooling lists what each machine can make for the other, and the dividing head's state; Lathe → Restore → Tooling lists what concerns the lathe. Save v11 fills in the new tooling.
+- **UI:** Mill → Tooling lists what each machine can make for the other, and the dividing head's state; the Bench lists everything (§0ad). Save v11 fills in the new tooling.
 - Checked (tests/arc2): a rough nut 0.258 → 0.052, a good one → 0.037; a gib from flat bar took the lathe 0.45 → 0.865; the dividing head at σ 0.016° cut an octagon 0.06° true. A ridge left along a wide face reads as full thickness to the calipers — the lanes have to reach both edges.
 
 ## 0z. Turning the part in the vise; blocks and flat bar straight onto the mill

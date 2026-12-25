@@ -49,6 +49,11 @@ Choose work (customer job, template job or personal project) → read the drawin
 Earn money and reputation → browse the classifieds and auctions → acquire a worn machine or tool → diagnose it → restore it with parts you make → new capabilities attract new jobs and enable capstone projects.
 *Satisfaction:* the shop diorama visibly filling up; a machine you rebuilt making better parts than before.
 
+**The tool loop, inside the shop loop.** A job is out of reach → the shop says which feature is short and what would fix it → draw a tool for it (or take a ready drawing) → make it, on the machines you have → fit it → it works as well as you made it → closer work and new kinds of part come in reach → the next tool is made better than the last.
+- **Ready drawings** start it off: fittings that take error out of everything (a big cross-slide dial, a bore gauge, a test bar, soft jaws, a tool block) and tools that open a kind of work (a circlip blade, small and deep boring bars, a travelling steady).
+- **The drawing board** is for the player's own: a turning tool, a grooving tool, a boring bar, a steady, a tool block or a mandrel, with its sizes and material chosen. The board shows what each choice does in numbers, and which jobs on hand it would bring in reach, before any metal's cut.
+- **No levels.** A tool is its measured sizes run through the same physics as the inherited ones. A longer bar really springs more.
+
 ### 4.4 Sources of work (D4)
 1. **Authored key jobs** from recurring local customers. Each introduces a technique or tempts the player towards a new capability.
 2. **Template jobs** generated from parametric templates (bushings, spacers, pins, brackets, shafts, flanges), providing steady income that gets easier as tooling improves.
@@ -169,7 +174,7 @@ Each job has: customer, description, the part (drawing, sketch or broken sample)
 - **Broken-sample jobs:** the customer brings a broken part. The player measures it, recreates it in the editor, and chooses tolerances (D9).
 
 ### 14.3 Quoting
-No complex bidding in the MVP. Jobs arrive with an offered price. The player accepts or declines. Post-MVP: optional quoting on larger jobs, priced from the player's own job-card history (actual hours on similar parts), teaching estimation without forcing it.
+No complex bidding in the MVP. Jobs arrive with an offered price. The player accepts, declines, or asks once for more (ECONOMY.md §6). Post-MVP: optional quoting on larger jobs, priced from the player's own job-card history (actual hours on similar parts), teaching estimation without forcing it.
 
 ### 14.4 Judging and delivery
 - **Drawing-based jobs:** the customer's inspection report checks each toleranced feature against the true geometry.
@@ -208,6 +213,7 @@ Planned as an additional source of parts (D9). Imported models are converted int
 
 - All owned machines (or all MVP machines, if unlocked), unlimited stock, no clock.
 - Freeform cutting, saving setups, comparing approaches, exporting parts and drawings.
+- As built: Settings → Open a free shop. A career of its own with every machine, tool and ready design, metal for nothing, no rent and no deadlines.
 - Free play may allow **rewinding** cuts (to be decided; see OPEN_QUESTIONS.md). Career does not.
 
 ## 20. Educational content (D16)
@@ -238,6 +244,8 @@ Local-first: import and export of parts, setups, jobs, save files and result fil
 | Measurement | Click instrument onto feature | Tap and place | Tap feature, instrument snaps to it |
 | Editor | Full feature list and drawing | Same, touch-sized | Feature-by-feature, drawing preview |
 
+A phone held sideways gets the machine on the left and the controls on the right; a wide screen gets the drawing under the machine.
+
 Every action that needs simultaneous controls on desktop must have a sequential alternative on phones.
 
 ## 24. Accessibility
@@ -245,7 +253,7 @@ Every action that needs simultaneous controls on desktop must have a sequential 
 - **Redundant cues:** every diagnostic sound (chatter, squeal, rubbing) has a visual equivalent (indicator, caption). Every colour cue (chip colour, heat) has a text or shape equivalent.
 - Scalable text, reduced motion option, colour-blind-safe palette.
 - No time-pressured input; the action-driven clock means no reflex demands (D23).
-- Full keyboard operation on desktop.
+- Full keyboard operation on desktop. Dialogs take the focus, keep it, close on Escape or Back, and give it back; while one is open the machine ignores the keys.
 
 ## 25. Audio and visual direction (D22)
 

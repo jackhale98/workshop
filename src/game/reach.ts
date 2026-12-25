@@ -466,6 +466,12 @@ export function jobReach(g: GameState, job: Pick<Job, 'features' | 'qty'>): JobR
   return { status: statusOf(now.ratio), ratio: now.ratio, features: now.features, ways, ever: statusOf(ratioFor(all, job).ratio) };
 }
 
+/** How the whole job would stand with these done, not just the feature they help. */
+export function reachAfter(g: GameState, job: Pick<Job, 'features' | 'qty'>, steps: Upgrade[]): Reach {
+  const v = shopView(g); for (const u of steps) u.apply(v);
+  return statusOf(ratioFor(v, job).ratio);
+}
+
 /** The best the shop could hold on a feature now, and with everything there is to do done. For pitching a tolerance. */
 export function holdNowAndBest(g: GameState, job: Pick<Job, 'features' | 'qty'>, f: Feature) {
   const v = shopView(g);

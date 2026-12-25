@@ -7,7 +7,7 @@
  */
 import type { Job } from './jobs';
 import { itemPrice, type GameState } from './state';
-import { jobReach, type JobReach } from './reach';
+import { jobReach, reachAfter, REACH_WORDS, type Reach, type Upgrade } from './reach';
 import { designs } from './design';
 
 interface Ctx { note: (g: GameState, from: string, text: string, binder?: string) => void; keyJob: (key: string, day: number) => Job }
@@ -114,16 +114,22 @@ export interface Goal { id: string; when: (g: GameState) => boolean; text: (g: G
 
 const low = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 
-/** The nearest job on hand that one thing made at the bench would bring within reach. */
-export function wayUp(g: GameState): { job: Job; reach: JobReach; step: JobReach['ways'][number]['steps'][number] } | null {
+/** The nearest job on hand that one thing made at the bench would bring closer: within reach if there is one, else a stretch. */
+export function wayUp(g: GameState): { job: Job; now: Reach; then: Reach; step: Upgrade } | null {
   if (g.lathe.seized || !g.flags.benchNote) return null;
+  let best: ReturnType<typeof wayUp> = null;
   const open = g.jobs.filter((j) => j.status === 'active' || j.status === 'offered').sort((a, b) => (a.status === b.status ? 0 : a.status === 'active' ? -1 : 1));
-  for (const j of open) {
-    const r = jobReach(g, j); if (r.status === 'ok') continue;
-    const w = r.ways.find((x) => x.status === 'ok' && x.steps.length === 1 && (x.steps[0].where === 'tooling' || x.steps[0].where === 'design'));
-    if (w) return { job: j, reach: r, step: w.steps[0] };
+  for (const job of open) {
+    const r = jobReach(g, job); if (r.status === 'ok') continue;
+    for (const w of r.ways) {
+      const step = w.steps[0];
+      if (w.steps.length > 1 || (step.where !== 'tooling' && step.where !== 'design')) continue;
+      const then = reachAfter(g, job, w.steps);
+      if (then === 'ok') return { job, now: r.status, then, step };
+      if (then !== r.status) best ??= { job, now: r.status, then, step };
+    }
   }
-  return null;
+  return best;
 }
 
 /** The first goal whose `when` holds is the one shown. Order matters: earlier = more pressing. */
@@ -196,7 +202,7 @@ export const GOALS: Goal[] = [
   {
     // a job the shop can't do yet, and the one tool that would let it
     id: 'way-up', when: (g) => !!wayUp(g),
-    text: (g) => { const w = wayUp(g)!; return `“${w.job.title}” is ${w.reach.status === 'no' ? 'out of reach' : 'a stretch'} as the shop stands. ${w.step.label} and it’s within reach (Bench).`; },
+    text: (g) => { const w = wayUp(g)!; return `“${w.job.title}” is ${REACH_WORDS[w.now]} as the shop stands. ${w.step.label}, and it’s ${REACH_WORDS[w.then]}. (Bench.)`; },
   },
   { id: 'idle', when: (g) => !g.jobs.some((j) => j.status === 'active'), text: () => 'Nothing on the bench. Take a job from the board, or end the day for new offers.' },
   { id: 'default', when: () => true, text: () => 'Take on work, and make the shop better at it: a repair, a gauge, or a tool of your own (Bench).' },

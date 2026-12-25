@@ -269,6 +269,18 @@ All values [BAL][VERIFY against manufacturer specifications].
 ### 10.3 Customer inspection
 The customer measures with a CMM-quality reference (true value ± a tiny uncertainty) and reports each toleranced feature and Ra.
 
+A toleranced size is judged from the middle of its band: ratio = |size − mid| ÷ half-band, in spec at ≤ 1. A one-sided tolerance is therefore as forgiving at one end as the other.
+
+### 10.4 Tools of the player's own [APPROX][BAL magnitudes]
+Nothing here is a bonus. A design's **measured** sizes go into the same equations as the inherited tools (`game/design.ts` → `sim/lathe.ts`):
+- **Boring bar:** cantilever, δ = F·L³ ÷ 3EI for its neck Ø, overhang (reach + 8 mm) and material; smallest bore = neck + 1.5 mm. A bar made only just to the drawing sits less solidly.
+- **Turning tool:** nose radius sets theoretical Ra (f² ÷ 32r) and how hard it pushes; rake and keenness set the cutting force; the edge's own finish is the floor.
+- **Grooving tool:** cuts its width and no deeper than its blade. A thin, long blade snaps when it chatters.
+- **Travelling steady:** a finger's bending stiffness, in parallel with the work's, on work between its smallest and largest Ø. It leaves its own mark on the surface, by material.
+- **Tool block:** multiplies the tool side's stiffness by width² ÷ overhang^1.5, and reaches less far over the bed.
+- **Mandrel:** its Ø and the bore's decide whether it goes in; its measured runout becomes the work's.
+- **Grinding:** each stroke takes metal (coarse 0.4 mm, fine 0.1, oilstone 0.02, with scatter) and adds heat; a dip cools it. Past 560 °C the edge is burnt soft, and 0.15 mm must come off before it's good.
+
 ## 11. Fit model (D10)
 
 - Each **slot** defines a mating geometry and a target fit class (e.g. a running clearance, a sliding fit, a light press fit), expressed as a clearance/interference band. ISO 286 fit tables are the reference [VERIFY: use permitted tables; ISO standard is paid, so use licensed handbook values or national equivalents].
