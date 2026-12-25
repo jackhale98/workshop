@@ -333,7 +333,7 @@ function AssistsPanel() {
       {!sim.wp && <p className="warn small">Chuck something first (Setup).</p>}
       <p className="small muted">Assists issue the same machine commands as your hands (D2). Use them to step through a setup quickly; the game is played on the wheels.</p>
       <h3 className="label">Cross-slide in exact divisions</h3>
-      <div className="inc">
+      <div className="inc" role="group" aria-label="Cross-slide, exact divisions">
         {[-10, -5, -1, 1, 5, 10].map((v) => <button key={v} className="btn sm" onClick={() => dial(v)}>{v > 0 ? `in ${v}` : `out ${-v}`}</button>)}
       </div>
       <div className="row tight">
@@ -347,12 +347,12 @@ function AssistsPanel() {
       </div>
 
       <h3 className="label">Carriage (Z) — handwheel</h3>
-      <div className="inc">
+      <div className="inc" role="group" aria-label="Carriage, mm">
         {[-10, -1, -0.1, 0.1, 1, 10].map((v) => <button key={v} className="btn sm" onClick={() => lathe({ kind: 'jogZ', delta: v })}>{v > 0 ? `+${v}` : v}</button>)}
       </div>
       <p className="small muted">−Z moves towards the chuck. Moving the carriage with the tool in the work is a hand-fed cut (rougher finish).</p>
       <h3 className="label">Top slide — facing depth, 1 div ≈ 0.025 mm</h3>
-      <div className="inc">
+      <div className="inc" role="group" aria-label="Top slide, exact divisions">
         {[-10, -5, -1, 1, 5, 10].map((v) => <button key={v} className="btn sm" onClick={() => lathe({ kind: 'dial', axis: 'top', grads: v })}>{v > 0 ? `in ${v}` : `out ${-v}`}</button>)}
       </div>
       <div className="row tight">

@@ -85,7 +85,7 @@ After the first 20 minutes the player has about 375 ¤ before material costs, en
 | Consumables | Per use (cutting oil, abrasives) | On use |
 Overheads exist to make scrap and idle time felt, not to threaten (D6). Rent is about the value of two small jobs [BAL].
 
-**When there isn't the money (`game/money.ts`).** Bills never take cash below nought: what the till can't cover goes on a **slate**. Rent stops adding to it at 200 ¤ and the slate as a whole stops at 300 ¤ [BAL]. Half of what a job pays, at most, goes to the slate until it's clear; the player can pay it down sooner in the Market. A shop with nothing left to turn can always have one bar of mild steel on the slate, so there is always a way back. Bar sells for 40% of its price (20% once cut about), instruments and tools for less than they cost, scrap by weight; anything in use can't be sold.
+**When there isn't the money (`game/money.ts`).** Bills never take cash below nought: what the till can't cover goes on a **slate**. Rent stops adding to it once it stands at 200 ¤, and the metal merchant stops at 300 ¤ [BAL]; small bills (power, a snapped tap or cutter) still go on. Half of what a job pays, at most, goes to the slate until it's clear; the player can pay it down sooner in the Market. A shop with nothing left to turn can always have a bar of mild steel on the slate, over the limit or not, so there is always a way back. Bar sells for 40% of its price (20% once cut about), instruments and tools for half, scrap by weight; anything in use can't be sold.
 
 The end of a day shows what came in, what went out, what's due and what's new.
 
@@ -117,7 +117,7 @@ Because pay is fixed against a *reference* plan, a cleverer plan (fewer setups, 
 ### 5.3 Always-available work (safety net)
 - A rotating pool of **small template jobs** (simple spacers, pins, drilled plates) is always on offer, at low pay but never zero.
 - The neighbour always has a small repair available.
-- Items can be sold back at 40–70% of their value [BAL].
+- Instruments and tools sell back at half their price, clean bar at 40% [BAL].
 
 ## 6. Reputation
 

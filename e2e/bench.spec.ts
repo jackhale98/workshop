@@ -1,4 +1,4 @@
-import { test, expect, load, nav, tab, openCard } from './helpers';
+import { test, expect, load, nav, tab, openCard, num } from './helpers';
 import { fileURLToPath } from 'node:url';
 
 // day 23: the lathe mostly put right, a circlip blade half ground, a steady made, a board of work
@@ -71,4 +71,44 @@ test('the gib: three screws, felt for by rocking and winding, until it’s right
   expect(first).toMatch(/\w{3,}/);
   await card.locator('.gib-screw').first().getByRole('button').last().click();
   await expect(feel).not.toHaveText(first);
+});
+
+test('the whole loop: the bar you turned goes from the tray to the toolpost, and cuts', async ({ page, errors }) => {
+  void errors;
+  // a boring bar drawn up, turned on the lathe and parted off; a blank with a Ø15 hole in the chuck
+  await load(page, fileURLToPath(new URL('./fixtures/own-bar.workshop', import.meta.url)));
+  await nav(page, 'Bench'); await tab(page, 'Your tools');
+  const card = await openCard(page, 'Boring bar Mk 1');
+  await expect(card).toContainText('That one would do');
+  await card.getByRole('button', { name: 'Finish and fit it (20 min)' }).click();
+  await expect(card.locator('.fold-head')).toContainText('made');
+  // it's gone from the tray, and it's in the rack
+  await expect(card.getByLabel('Part to fit')).toHaveCount(0);
+  await nav(page, 'Lathe'); await tab(page, 'setup');
+  const inRack = page.locator('.controls').getByRole('button', { name: 'Boring bar Mk 1' });
+  await inRack.click();
+  await expect(inRack).toHaveClass(/on/);
+  // the hole as it is, then a cut with the bar, then the hole again
+  const bore = async () => {
+    await tab(page, 'measure');
+    await page.locator('.controls').getByRole('button', { name: /calipers/i }).first().click();
+    await page.locator('.controls .seg').getByRole('button', { name: 'Bore Ø' }).first().click();
+    await page.getByRole('button', { name: /^Take reading/ }).click();
+    return num(await page.locator('.controls table.paper').first().locator('tbody tr').first().locator('td').nth(1).innerText());
+  };
+  const before = await bore();
+  expect(before).toBeGreaterThan(14.8); expect(before).toBeLessThan(15.2);
+  await tab(page, 'machine');
+  await page.getByRole('button', { name: '▶ Start spindle' }).click();
+  await page.getByText('Assists (touch-off', { exact: false }).click();
+  const hand = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  for (let i = 0; i < 4; i++) await hand('-1');
+  await hand('Touch off X (assist)');
+  for (let i = 0; i < 5; i++) await hand('+1');
+  await page.getByRole('group', { name: 'Cross-slide, exact divisions' }).getByRole('button', { name: 'out 10' }).click();   // away from the middle: a quarter of a millimetre a side
+  await hand('Feed');
+  await hand('Wind in 1 turn');
+  await page.getByRole('button', { name: '■ Stop spindle' }).click();
+  const after = await bore();
+  expect(after - before).toBeGreaterThan(0.3); expect(after - before).toBeLessThan(0.7);
 });

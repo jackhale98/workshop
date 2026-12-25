@@ -125,7 +125,7 @@ Each machine component has a condition and contributes error terms. Below is the
 | Travelling steady | Lathe | Holds slim work just behind the tool | Slim spindles, end to end |
 | Solid tool block | Mill or vertical slide | Stiffer tool, less reach | Heavier cuts, the last hundredth |
 
-Each of the last six is also a *kind* of tool the player can draw to their own sizes, as is a mandrel. A design has a mark number, can be renamed, put away, or drawn again better, and keeps a count of its uses in the ledger.
+Each of the last five rows is also a *kind* of tool the player can draw to their own sizes, as is a mandrel. A design has a mark number, can be renamed, put away, or drawn again better, and keeps a count of its uses in the ledger.
 
 ## 7. Instruments ladder
 
