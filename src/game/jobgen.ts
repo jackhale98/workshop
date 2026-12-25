@@ -17,7 +17,7 @@ import { relEffect } from './money';
 import { BASE_PER_KG, type GameState } from './state';
 
 type Tier = 'easy' | 'past' | 'far';
-type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis' | 'squareend' | 'hexend' | 'bracket' | 'squared' | 'octend' | 'headed' | 'flanged' | 'collar';
+type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis' | 'squareend' | 'hexend' | 'bracket' | 'squared' | 'octend' | 'headed' | 'flanged' | 'collar' | 'grooved' | 'sleeve' | 'guide' | 'spindle' | 'roller' | 'seat' | 'coupling';
 
 /** Bar the market sells, by material: diameter × length (mirrors the stock catalogue). */
 const BARS: Record<string, [number, number][]> = {
@@ -31,13 +31,13 @@ const BARS: Record<string, [number, number][]> = {
 
 /** Who wants what, and how tight they ever ask a key diameter (total band, mm). */
 const WANTS: Record<CustomerId, { arch: Arch[]; band: [number, number]; pay: number; /** what they want it made of, for pins, bushes, spacers and studs */ mats?: string[] }> = {
-  neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing', 'flatted', 'clevis', 'squareend', 'bracket', 'headed', 'collar'], band: [0.08, 0.4], pay: 0.85 },
-  bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle', 'flatted', 'clevis', 'hexend', 'bracket', 'flanged', 'headed', 'collar'], band: [0.03, 0.2], pay: 1 },
-  restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric', 'keyed', 'hexend', 'flanged'], band: [0.016, 0.08], pay: 1.15 },
-  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted', 'bracket', 'squared', 'squareend', 'octend', 'collar', 'headed', 'flanged'], band: [0.03, 0.2], pay: 1 },
-  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers', 'clevis', 'keyed', 'bracket', 'headed', 'flanged'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
-  clockmaker: { arch: ['bushing', 'pin', 'spacers', 'flatted', 'headed', 'flanged'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
-  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis', 'hexend', 'squared', 'octend', 'flanged', 'headed'], band: [0.02, 0.1], pay: 0.95 },
+  neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing', 'flatted', 'clevis', 'squareend', 'bracket', 'headed', 'collar', 'grooved'], band: [0.08, 0.4], pay: 0.85 },
+  bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle', 'flatted', 'clevis', 'hexend', 'bracket', 'flanged', 'headed', 'collar', 'grooved', 'sleeve', 'guide', 'seat', 'coupling'], band: [0.03, 0.2], pay: 1 },
+  restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric', 'keyed', 'hexend', 'flanged', 'guide', 'grooved', 'sleeve', 'spindle', 'seat', 'coupling', 'roller'], band: [0.016, 0.08], pay: 1.15 },
+  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted', 'bracket', 'squared', 'squareend', 'octend', 'collar', 'headed', 'flanged', 'grooved', 'spindle', 'sleeve', 'guide', 'roller', 'coupling'], band: [0.03, 0.2], pay: 1 },
+  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers', 'clevis', 'keyed', 'bracket', 'headed', 'flanged', 'sleeve', 'grooved', 'coupling'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
+  clockmaker: { arch: ['bushing', 'pin', 'spacers', 'flatted', 'headed', 'flanged', 'guide', 'seat'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
+  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis', 'hexend', 'squared', 'octend', 'flanged', 'headed', 'guide', 'spindle', 'grooved', 'seat', 'coupling'], band: [0.02, 0.1], pay: 0.95 },
 };
 
 interface Thread { name: string; major: number; tpi?: number; pitch?: number; who: CustomerId[] }
@@ -56,6 +56,9 @@ const THREADS: Thread[] = [
   { name: 'M10 × 1.5', major: 10, pitch: 1.5, who: ['makerspace', 'restorer', 'boatyard'] },
   { name: 'M12 × 1.75', major: 12, pitch: 1.75, who: ['makerspace'] },
 ];
+
+/** Circlip grooves by shaft: Ø, width of the groove, Ø at its bottom. mm (after DIN 471) [VERIFY] */
+const CIRCLIPS: [number, number, number][] = [[8, 0.9, 7.6], [10, 1.1, 9.6], [12, 1.1, 11.5], [14, 1.1, 13.4], [15, 1.1, 14.3], [16, 1.1, 15.2], [18, 1.3, 17], [20, 1.3, 19]];
 
 /** what a customer calls it */
 const PLAIN: Record<string, string> = { 'steel-1018': 'Steel', 'steel-12l14': 'Steel', 'al-6061': 'Aluminium', 'brass-360': 'Brass', 'bronze-932': 'Bronze', 'ss-304': 'Stainless' };
@@ -252,6 +255,116 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
         brief: `${pick(rng, ['A collar to keep a shaft from walking', 'A stop collar for a sliding rod', 'A thrust collar for a hand crank'])}: Ø${fmtD(D)} outside, ${L} wide, bored Ø${fmtD(bore)}. It has to slide on without rocking; the outside only has to look tidy. We’ll drill it for the grub screw.`,
       };
     }
+    case 'grooved': {
+      // a pin with a circlip groove near each end (or one): narrower than the parting blade, so it wants a tool of your own
+      const mat = matFor(rng, customer, ['steel-1018', 'steel-1018', 'steel-12l14', 'brass-360']);
+      const bar = barFor(rng, mat, 12); if (!bar) return null;
+      const oring = next(rng) < 0.3;
+      const [D, m, d2] = pick(rng, CIRCLIPS.filter((c) => c[0] <= bar[0] - 0.7 && c[0] >= (oring ? 12 : 8)));
+      const w = oring ? 2.4 : m, bottom = oring ? D - 3 : d2, at = oring ? 6 : 3;
+      const L = Math.round(uniform(rng, 24, Math.min(60, bar[1] - 45)));
+      const two = !oring && next(rng) < 0.4;
+      const f: Feature = { kind: 'groove', label: two ? 'Groove A' : 'Groove', s: at, w, wPlus: oring ? 0.2 : 0.14, nominal: bottom, plus: 0, minus: 0.1, pos: 0.2 };
+      const f2: Feature = { ...f, label: 'Groove B', s: Math.round((L - at - w) * 100) / 100 };
+      return {
+        arch, customer, materialId: mat, qty: 1, units: 'metric',
+        features: [{ kind: 'od', label: 'Pin Ø', s0: at + w + 1, s1: (two ? L - at - w : L) - 1.5, nominal: D, plus: 0, minus: 0.05 }, f, ...(two ? [f2] : []), { kind: 'length', label: 'Length', nominal: L, plus: 0.2, minus: 0.2 }],
+        key: [{ f, style: 'shaft' }], same: two ? [[f2, f]] : [], refHours: 1.2 + L / 120 + (two ? 0.4 : 0), extra: oring ? 0.1 : 0.3,
+        title: oring ? `Plug Ø${D}, O-ring groove` : `Pin Ø${D}, ${two ? 'two circlip grooves' : 'circlip groove'}`,
+        brief: oring
+          ? `A plug for ${pick(rng, ['a hydraulic cylinder', 'the pressure washer', 'a fork leg', 'a water manifold'])}: Ø${D} × ${L}, with an O-ring groove ${w} wide, Ø${fmtD(bottom)} at the bottom, ${at} from the end. Too deep and it weeps.`
+          : `A pin for ${pick(rng, ['a gearbox selector', 'a pump’s rocker', 'the tiller’s idler', 'a chain tensioner', 'a door closer'])}: Ø${D} × ${L}, with ${two ? 'a circlip groove at each end' : 'a circlip groove at one end'}, ${w} wide. The clip’s in the envelope: it has to snap in and not rattle.`,
+      };
+    }
+    case 'sleeve': {
+      // bored deep: the bar that came with the lathe springs and sings down there
+      const mat = matFor(rng, customer, ['steel-1018', 'steel-12l14', 'al-6061']);
+      const bar = barFor(rng, mat, 24, 100); if (!bar) return null;
+      const D = r05(uniform(rng, 21.5, bar[0] - 0.7)), bore = r05(uniform(rng, 13, D - 5)), L = Math.round(uniform(rng, 38, 48));
+      const fi: Feature = { kind: 'id', label: 'Bore Ø, end to end', s0: 2, s1: L - 2, nominal: bore, plus: 0.05, minus: 0 };
+      return {
+        arch, customer, materialId: mat, qty: 1, units: 'metric',
+        features: [{ kind: 'od', label: 'Outside Ø', s0: 1.5, s1: L - 1.5, nominal: D, plus: 0, minus: 0.1 }, fi, { kind: 'length', label: 'Length', nominal: L, plus: 0.2, minus: 0.2 }],
+        key: [{ f: fi, style: 'hole' }], refHours: 2.4, extra: 0.3,
+        title: `Long sleeve, Ø${fmtD(bore)} bore × ${L}`,
+        brief: `A sleeve for ${pick(rng, ['a swing-arm pivot', 'the prop shaft', 'a pump barrel', 'a lathe’s spare quill', 'a steering head'])}: Ø${fmtD(D)} outside, ${L} long, bored Ø${fmtD(bore)} right through and the same size all the way. A shaft runs the whole length of it.`,
+      };
+    }
+    case 'guide': {
+      // a bore too small for the old bar, and too close for a drill
+      const mat = customer === 'clockmaker' ? 'brass-360' : matFor(rng, customer, ['bronze-932', 'bronze-932', 'brass-360']);
+      const bar = barFor(rng, mat, 14); if (!bar) return null;
+      const D = r05(uniform(rng, 13, Math.min(18, bar[0] - 1))), bore = pick(rng, [7.5, 8, 8.5, 9]), L = Math.round(uniform(rng, 10, 18));
+      const fi: Feature = { kind: 'id', label: 'Bore Ø', s0: 1.5, s1: L - 1.5, nominal: bore, plus: 0.03, minus: 0 };
+      return {
+        arch, customer, materialId: mat, qty: 1, units: 'metric',
+        features: [{ kind: 'od', label: 'Outside Ø (press fit)', s0: 1.5, s1: L - 1.5, nominal: D, plus: 0.03, minus: 0.03 }, fi, { kind: 'length', label: 'Length', nominal: L, plus: 0.1, minus: 0.1 }],
+        key: [{ f: fi, style: 'hole' }], refHours: 1.8, extra: 0.35,
+        title: `${customer === 'clockmaker' ? 'Barrel arbor bush' : 'Valve guide'}, Ø${fmtD(bore)} bore`,
+        brief: customer === 'clockmaker'
+          ? `A bush for a spring barrel’s arbor: brass, Ø${fmtD(D)} × ${L}, bored Ø${fmtD(bore)}. No drill leaves a hole that size and round enough; it has to be bored.`
+          : `A valve guide for ${pick(rng, ['the ’48 single', 'a Villiers', 'an old side-valve', 'a stationary engine'])}: ${PLAIN[mat].toLowerCase()}, Ø${fmtD(D)} × ${L}, bored Ø${fmtD(bore)}. A drill wanders and leaves it oversize: it wants boring, with a bar thin enough to go in.`,
+      };
+    }
+    case 'spindle': {
+      // long and thin: even between centres it springs away in the middle
+      const D = pick(rng, [6, 7, 8, 8]), L = Math.round(uniform(rng, 105, 150) / 5) * 5;
+      const f: Feature = { kind: 'od', label: 'Spindle Ø, end to end', s0: 4, s1: L - 4, nominal: D, plus: 0, minus: 0.03 };
+      return {
+        arch, customer, materialId: 'steel-1018', qty: 1, units: 'metric',
+        features: [f, { kind: 'length', label: 'Length', nominal: L, plus: 0.5, minus: 0.5 }],
+        key: [{ f, style: 'shaft' }], refHours: 2 + L / 100, extra: 0.4,
+        title: `Slim spindle Ø${D} × ${L}`,
+        brief: `A spindle for ${pick(rng, ['a spinning wheel', 'a micro-drill', 'a valve lifter', 'a little steam plant’s governor'])}: Ø${D} and ${L} long, the same all the way. It bends away from the tool in the middle, so everyone who’s tried has made a barrel.`,
+      };
+    }
+    case 'roller': {
+      // parallel from end to end: it shows which way the headstock and tailstock really point
+      const D = r05(uniform(rng, 18, 24)), L = Math.round(uniform(rng, 80, 110) / 5) * 5;
+      const f: Feature = { kind: 'od', label: 'Roller Ø, end to end', s0: 2, s1: L - 2, nominal: D, plus: 0.02, minus: 0.02 };
+      return {
+        arch, customer, materialId: 'steel-1018', qty: 1, units: 'metric',
+        features: [f, { kind: 'length', label: 'Length', nominal: L, plus: 0.2, minus: 0.2 }],
+        key: [{ f, style: 'sym' }], refHours: 1.8 + L / 120, extra: 0.3,
+        title: `Parallel roller Ø${fmtD(D)} × ${L}`,
+        brief: `A roller for ${pick(rng, ['a printing press', 'the pasta machine at the café', 'a paper folder', 'a belt sander', 'a strip feeder'])}: Ø${fmtD(D)}, ${L} long, parallel from end to end. A hair of taper and the paper walks off sideways.`,
+      };
+    }
+    case 'seat': {
+      // a bearing seat: short, and as close as the dial and the micrometer go
+      const mat = customer === 'clockmaker' ? 'brass-360' : 'steel-1018';
+      const bar = barFor(rng, mat, 15); if (!bar) return null;
+      const d = pick(rng, [8, 10, 12, 15, 17].filter((x) => x <= bar[0] - 3)), D = r05(Math.min(bar[0] - 0.7, d + uniform(rng, 3, 5)));
+      const sl = Math.round(uniform(rng, 7, 12)), L = sl + Math.round(uniform(rng, 15, 30));
+      const f: Feature = { kind: 'od', label: 'Bearing seat Ø', s0: 1, s1: sl - 1, nominal: d, plus: 0.008, minus: 0.008, span: [0, sl] };
+      return {
+        arch, customer, materialId: mat, qty: 1, units: 'metric',
+        features: [f, { kind: 'od', label: 'Body Ø', s0: sl + 1, s1: L - 1.5, nominal: D, plus: 0.1, minus: 0.1, span: [sl, L] }, { kind: 'length', label: 'Length', nominal: L, plus: 0.2, minus: 0.2 }],
+        key: [{ f, style: 'sym' }], refHours: 1.5 + L / 120, extra: 0.35,
+        title: `Bearing seat Ø${d}`,
+        brief: `A stub for ${pick(rng, customer === 'clockmaker' ? ['a ball-raced pendulum', 'a tower clock’s fly'] : ['a jockey wheel', 'a belt tensioner', 'a flywheel', 'the dynamo end'])}: Ø${fmtD(D)}, ${L} long, with a Ø${d} seat ${sl} long. A ball race presses on: loose and it creeps, tight and it cracks.`,
+      };
+    }
+    case 'coupling': {
+      // turned from both ends round a bore: the second end has to go back in true to the first
+      const mat = matFor(rng, customer, ['steel-1018', 'steel-12l14', 'al-6061']);
+      const bar = barFor(rng, mat, 24); if (!bar) return null;
+      const D = r05(uniform(rng, 22, bar[0] - 0.7)), d = r05(uniform(rng, 16, D - 4)), bore = r05(uniform(rng, 10, d - 5));
+      const a = Math.round(uniform(rng, 9, 12)), fl = Math.round(uniform(rng, 5, 8)), L = 2 * a + fl;
+      const t: Feature = { kind: 'tir', label: 'Spigot A on spigot B', s0: 1.5, s1: a - 1, r0: L - a + 1, r1: L - 1.5, max: 0.03 };
+      return {
+        arch, customer, materialId: mat, qty: 1, units: 'metric',
+        features: [
+          { kind: 'od', label: 'Spigot A Ø', s0: 1.5, s1: a - 0.8, nominal: d, plus: 0, minus: 0.05, span: [0, a] },
+          { kind: 'od', label: 'Flange Ø', s0: a + 0.8, s1: L - a - 0.8, nominal: D, plus: 0.2, minus: 0.2, span: [a, L - a] },
+          { kind: 'od', label: 'Spigot B Ø', s0: L - a + 0.8, s1: L - 1.5, nominal: d, plus: 0, minus: 0.05, span: [L - a, L] },
+          { kind: 'id', label: 'Bore Ø', s0: 1.5, s1: L - 1.5, nominal: bore, plus: 0.1, minus: 0 }, t,
+          { kind: 'length', label: 'Length', nominal: L, plus: 0.15, minus: 0.15 }],
+        key: [{ f: t, style: 'sym' }], refHours: 2.4, extra: 0.3,
+        title: `Coupling, two Ø${fmtD(d)} spigots`,
+        brief: `A coupling for ${pick(rng, ['a pump and its motor', 'a wind generator', 'a propeller shaft', 'a dynamo', 'a model’s gearbox'])}: a Ø${fmtD(D)} flange with a Ø${fmtD(d)} spigot ${a} long each side, bored Ø${fmtD(bore)} through. You’ll have to turn it round for the second side, and the two have to run true to each other or it shakes.`,
+      };
+    }
     case 'eccentric': {
       // the Ø10 bore has to stay inside the boss with some wall, and the boss inside the bar
       const throwMm = Math.round(uniform(rng, 1, 2.5) * 4) / 4;
@@ -394,6 +507,7 @@ function setBand(f: Feature, band: number, style: 'sym' | 'shaft' | 'hole') {
   if (f.kind === 'tir') { f.max = nice(band); return; }
   if (f.kind === 'thread') { if (f.lead) f.lead.max = nice(band); return; }
   if (f.kind === 'xhole' || f.kind === 'holes') { f.pos = nice(band / 2); return; }
+  if (f.kind === 'groove') { f.plus = 0; f.minus = Math.max(0.05, nice(band)); return; }
   if (f.kind === 'keyway') { f.plus = nice(band); f.minus = 0; f.sym = nice(Math.max(0.02, band)); return; }
   if (f.kind !== 'od' && f.kind !== 'id' && f.kind !== 'length' && f.kind !== 'ecc' && f.kind !== 'flats' && f.kind !== 'flat') return;
   if (f.kind === 'ecc' && f.ref === 'body') { f.plus = nice(band); f.minus = 0; return; }
@@ -411,7 +525,7 @@ function pitch(rng: RngState, g: GameState, d: Draft, tier: Tier) {
     const base = isFinite(now) ? now : best * uniform(rng, 1.3, 2.2);
     const want = tier === 'easy' ? base * uniform(rng, 1.15, 2.2) : tier === 'past' ? base * uniform(rng, 0.7, 0.95) : base * uniform(rng, 0.4, 0.7);
     // the customer's own sense of tight (lengths and run-out have their own scale)
-    const scale = f.kind === 'length' ? 2 : f.kind === 'tir' ? 0.5 : f.kind === 'ecc' ? 1.2 : f.kind === 'thread' ? 0.3 : f.kind === 'xhole' || f.kind === 'holes' ? 2 : f.kind === 'flats' ? 1.4 : f.kind === 'keyway' ? 0.8 : 1;
+    const scale = d.arch === 'seat' || d.arch === 'roller' ? 0.6 : f.kind === 'length' ? 2 : f.kind === 'tir' ? 0.5 : f.kind === 'ecc' ? 1.2 : f.kind === 'thread' ? 0.3 : f.kind === 'xhole' || f.kind === 'holes' ? 2 : f.kind === 'flats' ? 1.4 : f.kind === 'keyway' ? 0.8 : 1;
     setBand(f, Math.max(best * 1.1, Math.min(hi * scale, Math.max(lo * scale, want))), style);
   }
   for (const [a, b] of d.same ?? []) if ('plus' in a && 'plus' in b) { a.plus = b.plus; a.minus = b.minus; }

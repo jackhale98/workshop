@@ -89,6 +89,12 @@ export interface LatheState {
   four: FourJaw | null;
   /** the motor's direction: 1 forward, −1 reversed (for running back on the leadscrew with the half-nut in) */
   spindleDir?: 1 | -1;
+  /** tools the player designed and made, by id (game/design) */
+  own?: Record<string, Tool>;
+  /** a solid tool block of the player's own in place of the old post: how much stiffer, how far the tool stands out of it and how wide it is, mm */
+  block?: { id: string; k: number; out: number; w: number } | null;
+  /** a travelling steady behind the tool: its stiffness (N/mm), the diameters its fingers reach, how wide they are, and the finish they leave (µm Ra) */
+  rest?: { id: string; k: number; lo: number; hi: number; d: number; ra: number } | null;
 }
 
 /**
@@ -216,7 +222,7 @@ const TOOL_OFFSET: Record<string, { x: number; z: number }> = {
   parting: { x: 1.37, z: 3.4 },
   'hss-thread60': { x: 0.45, z: 1.6 },
 };
-export const toolOffset = (id: string) => TOOL_OFFSET[id] ?? { x: 0, z: 0 };
+export const toolOffset = (id: string, st?: Pick<LatheState, 'own'>) => TOOL_OFFSET[id] ?? st?.own?.[id]?.own?.off ?? { x: 0, z: 0 };
 
 export const ZETA = 0.08;          // [BAL][VERIFY] effective damping incl. process damping at hobby speeds
 export const ETA_WORK = 0.15;      // [VERIFY] share of cutting heat into the workpiece
@@ -273,15 +279,32 @@ export function initLathe(seed: string, cond?: Partial<LatheCond>): LatheState {
 
 /* ---------------- derived positions ---------------- */
 
-export const tool = (st: LatheState): Tool => TOOLS[st.toolId];
+export const toolById = (st: Pick<LatheState, 'own'> | null | undefined, id: string): Tool => st?.own?.[id] ?? TOOLS[id] ?? TOOLS['hss-rh'];
+export const tool = (st: LatheState): Tool => toolById(st, st.toolId);
+/** How much the tool's tip gives under a push, mm/N: the slide and its gib, the post, and a boring bar's own spring. */
+export function toolCompliance(st: LatheState, wp: Workpiece, z: number): number {
+  const t = tool(st);
+  const c = 1 / (toolTipKStiffness(st.cond.gib) * (st.block?.k ?? 1));
+  return t.kind === 'boring' ? c + barCompliance(t, wp.zEnd - z) : c;
+}
+/** A boring bar as a cantilever, the tip `depth` into the bore: the old bar is slid out as far as it needs, your own has a neck of one length. */
+export function barCompliance(t: Tool, depth: number): number {
+  const out = t.own?.out ?? Math.max(depth + 8, 10);
+  return ((out ** 3) / (3 * (t.own?.E ?? E_HSS) * secondMoment(t.diameter ?? 8))) * (t.own?.rock ?? 1);
+}
+/** Is the travelling steady bearing on the work here? It runs on what's just been turned, a finger's width behind the tool. */
+export function restBears(st: LatheState, wp: Workpiece, z: number, x: number): boolean {
+  const r = st.rest; if (!r || tool(st).kind === 'boring') return false;
+  return 2 * x >= r.lo - 1e-6 && 2 * x <= r.hi + 1e-6 && z + 2 + r.d <= wp.zEnd;
+}
 const cosC = (st: LatheState) => Math.cos(((st.compoundDeg ?? 0) * Math.PI) / 180);
 const sinC = (st: LatheState) => Math.sin(((st.compoundDeg ?? 0) * Math.PI) / 180);
 /** the top slide's share of the tool's x position (non-zero only when it's swung over for threading) */
 export const topX = (st: LatheState) => st.top.p * sinC(st);
-export const toolZ = (st: LatheState) => st.carriage + st.top.p * cosC(st) + toolOffset(st.toolId).z;
-export const toolZIdeal = (st: LatheState) => st.carriageIdeal + idealPos(st.top) * cosC(st) + toolOffset(st.toolId).z;
-export const toolX = (st: LatheState) => st.x.p + topX(st) + toolOffset(st.toolId).x;
-export const toolXIdeal = (st: LatheState) => idealPos(st.x) + idealPos(st.top) * sinC(st) + toolOffset(st.toolId).x;
+export const toolZ = (st: LatheState) => st.carriage + st.top.p * cosC(st) + toolOffset(st.toolId, st).z;
+export const toolZIdeal = (st: LatheState) => st.carriageIdeal + idealPos(st.top) * cosC(st) + toolOffset(st.toolId, st).z;
+export const toolX = (st: LatheState) => st.x.p + topX(st) + toolOffset(st.toolId, st).x;
+export const toolXIdeal = (st: LatheState) => idealPos(st.x) + idealPos(st.top) * sinC(st) + toolOffset(st.toolId, st).x;
 /** thread pitch the gears are set for, mm (null when they're on the feeds) */
 export const threadPitch = (st: LatheState) => (st.thread?.tpi ? MM_PER_INCH / st.thread.tpi : null);
 /** thread dial reading in leadscrew turns (D); its value mod the dial's teeth is where the dial points */
@@ -376,6 +399,16 @@ export function workComplianceFor(st: LatheState, wp: Workpiece, m: Material): (
   };
 }
 
+/** The work's give with a steady bearing behind the tool: the two hold it between them. */
+export const steadied = (st: LatheState, c: number, bears: boolean) => (bears && st.rest ? 1 / (1 / Math.max(c, 1e-9) + st.rest.k) : c);
+
+/** The most top rake a ground edge stands in this metal before it starts to crumble, degrees; brass and bronze pull a hooked tool in. [BAL][VERIFY] */
+export const rakeFor = (m: Material) => (m.id.startsWith('al') ? 30 : m.id.startsWith('brass') || m.id.startsWith('bronze') ? 5 : m.id.startsWith('ss') ? 14 : 18);
+/** A keen edge ground too steep for the metal doesn't last. Only your own grinds: the standard tools are ground to suit. */
+export const edgeLife = (t: Tool, m: Material) => (t.own ? t.own.life * Math.max(0.15, 1 - 0.05 * Math.max(0, t.rakeDeg - rakeFor(m))) : 1);
+/** Hooked tools dig into brass and bronze: they grab and chatter sooner. */
+export const grab = (t: Tool, m: Material) => (t.own && rakeFor(m) === 5 ? 1 + 0.04 * Math.max(0, t.rakeDeg - 5) : 1);
+
 /** Workpiece cantilever compliance c_w(z) = ∫0^z (z−s)²/(E·I(s)) ds via prefix sums. mm/N. */
 export function workCompliance(wp: Workpiece, m: Material): (z: number) => number {
   return beamSums(wp, m).c;
@@ -442,7 +475,7 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
   const rEps = t.noseRadius;
   const life = t.toolMaterial === 'hss' ? m.taylor.hss : m.taylor.carbide;
   const cw = workComplianceFor(st, wp, m);
-  const kTool = toolTipKStiffness(st.cond.gib);
+  const own = t.own;
   const mass = massKg(wp, m.density);
   const area = surfaceAreaM2(wp);
   const pAvail = SOUTHFIELD_9.motorW * SOUTHFIELD_9.efficiency;
@@ -471,7 +504,7 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
     const sl = st.x;
     const pLoad = isBore ? sl.p - frac * (sl.p - (sl.s - sl.b)) : sl.p + frac * (sl.s - sl.p);
     const idealSlide = idealPos(sl);
-    const off = toolOffset(st.toolId);
+    const off = toolOffset(st.toolId, st);
     const idealTip = idealSlide + off.x;
     const backlash = pLoad - idealSlide;
     const misalign = st.cond.misalign * (zt - st.touchRefZ);
@@ -496,28 +529,24 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
     const h = chipThickness(o.f);
     const skinDepth = isBore ? 0 : wp.outer.skin[jl];
     const skinF = ap <= skinDepth + 1e-9 ? wp.outer.skinFactor[jl] : 1;
-    const kc = specificCuttingForce(m, h, t.rakeDeg, wear) * skinF;
+    const kc = specificCuttingForce(m, h, t.rakeDeg, wear) * skinF * (own?.kc ?? 1);
 
     // Deflection (2 iterations: deflection reduces the real depth of cut)
-    const cW = cw(zc) + 1 / spindleStiff(st);
-    let cBar = 0;
-    if (isBore) {
-      const over = Math.max(wp.zEnd - zt + 8, 10);
-      cBar = (over ** 3) / (3 * E_HSS * secondMoment(t.diameter ?? 8));
-    }
-    const cT = 1 / kTool + cBar;
-    let apEff = ap, F = forces(kc, apEff, o.f), dW = 0, dT = 0;
+    const steady = restBears(st, wp, zt, xNom);
+    const cW = steadied(st, cw(zc), steady) + 1 / spindleStiff(st);
+    const cT = toolCompliance(st, wp, zt);
+    let apEff = ap, F = forces(kc, apEff, o.f, own?.push), dW = 0, dT = 0;
     for (let it = 0; it < 2; it++) {
-      F = forces(kc, apEff, o.f);
+      F = forces(kc, apEff, o.f, own?.push);
       dW = F.Fp * cW;
       dT = F.Fp * cT;
       apEff = Math.max(ap - dW - dT, 0);
     }
-    F = forces(kc, apEff, o.f);
+    F = forces(kc, apEff, o.f, own?.push);
 
     // Chatter (§4.7)
     const kEff = 1 / (cW + cT);
-    const blim = chatterLimit(kEff, ZETA, kc);
+    const blim = chatterLimit(kEff, ZETA, kc) / ((own?.push ?? 1) * grab(t, m));
     const chatter = apEff > blim;
     const chatterHz = Math.sqrt((kEff * 1000) / Math.max(mass * 0.6 + 1.5, 0.5)) / (2 * Math.PI);
 
@@ -561,8 +590,9 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
     c.thermal = xCool - xWarm;
 
     // Surface finish (§4.5)
-    const floor = t.toolMaterial === 'hss' ? 0.4 : 0.3;
+    const floor = own?.edge ?? (t.toolMaterial === 'hss' ? 0.4 : 0.3);
     let ra = Math.max(floor, raTheoretical(o.f, Math.max(rEps, 0.05))) * (1 + 2 * wear * wear);
+    if (steady) ra = Math.max(ra, st.rest!.ra);
     ra *= bearingRa(st);
     if (bue) ra *= 3;
     if (chatter) ra *= 4;
@@ -581,7 +611,7 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
 
     // Time, wear, heat
     const dt = (DZ / (o.f * st.rpm)) * 60;
-    const T_life = taylorLife(vc / LUBE[st.lube].life, life.n, life.C);
+    const T_life = taylorLife(vc / LUBE[st.lube].life, life.n, life.C) * edgeLife(t, m);
     const dWear = (dt / 60 / T_life) * skinF * skinF * (chatter ? 2 : 1) * (soften ? 10 : 1);
     wear = Math.min(wear + dWear, 1.2);
     heatStep(wp, m, mass, area, pW, dt, st.lube);
@@ -927,7 +957,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         // Back off past the slack, then approach in the working direction so the slack is taken up.
         const isBore = t.kind === 'boring';
         const backOff = Math.max(0.5, st.x.b + 0.2);
-        const pDesired = target + normal(r, 0, 0.004) - toolOffset(st.toolId).x - topX(st);
+        const pDesired = target + normal(r, 0, 0.004) - toolOffset(st.toolId, st).x - topX(st);
         if (isBore) {
           st.x = moveBy(st.x, pDesired - backOff - st.x.s).state;   // retract towards the axis
           st.x = moveBy(st.x, pDesired + st.x.b - st.x.s).state;    // approach outward: p = s − b
@@ -940,7 +970,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
         events.push({ type: 'touch', axis: 'x', penetration: 0 });
       } else {
         const zTarget = wp!.zEnd + normal(r, 0, 0.005);
-        const pDesired = zTarget - st.carriage - toolOffset(st.toolId).z;
+        const pDesired = zTarget - st.carriage - toolOffset(st.toolId, st).z;
         st.top = moveBy(st.top, pDesired + 0.5 - st.top.s).state; // back off towards the tailstock
         st.top = moveBy(st.top, pDesired - st.top.s).state;       // approach towards the chuck: p = s
         st.top = zeroDial(st.top);
@@ -1003,6 +1033,12 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       if (eng && tool(st).kind === 'parting') {
         st.carriageIdeal -= dIdeal; st.carriage = prev.carriage;
         events.push({ type: 'crash', message: 'A parting blade can’t cut sideways — wind it out clear of the work before moving the carriage.' });
+        break;
+      }
+      const clash = eng ? blockCollision(st, Math.max(zFrom, zTo), toolX(st)) : null;
+      if (clash) {
+        st.carriageIdeal -= dIdeal; st.carriage = prev.carriage;
+        events.push({ type: 'crash', message: clash });
         break;
       }
       if (eng === 'solid') {
@@ -1081,15 +1117,16 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
     case 'partOff': {
       if (!needWork() || !needSpindle()) break;
       if (tailSupported(st)) { events.push({ type: 'crash', message: 'Back the centre off before you part off: held at both ends, the work closes on the blade and jams it.' }); break; }
-      if (st.toolId !== 'parting') { events.push({ type: 'warn', message: 'Fit the parting blade first.' }); break; }
+      if (tool(st).kind !== 'parting') { events.push({ type: 'warn', message: 'Fit the parting blade first.' }); break; }
       const zLeft = toolZ(st);
       const pieceGeom = historyForPiece(st, zLeft + (tool(st).width ?? 2));
       const m = material(wp!.materialId);
       const t = tool(st);
       const cw = workComplianceFor(st, wp!, m)(zLeft + 1) + 1 / spindleStiff(st);
-      const kEff = 1 / (cw + 1 / toolTipKStiffness(st.cond.gib));
+      const kEff = 1 / (cw + toolCompliance(st, wp!, zLeft));
       const f = 0.04;
-      const kc = specificCuttingForce(m, f, t.rakeDeg, st.wear.parting ?? 0);
+      if (t.own?.deep != null && maxOD(wp!) / 2 > t.own.deep) { events.push({ type: 'crash', message: `A blade ${t.own.deep} mm deep won’t reach the middle. Part off with the parting blade.` }); break; }
+      const kc = specificCuttingForce(m, f, t.rakeDeg, st.wear[st.toolId] ?? 0);
       const blim = chatterLimit(kEff, ZETA, kc);
       const chatter = (t.width ?? 2) > blim * 1.6; // parting: full blade width engaged [APPROX]
       const piece = partOff(wp!, zLeft, t.width ?? 2, cmd.partId);
@@ -1126,9 +1163,9 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       if (cmd.toolId !== st.toolId) {
         // The Z readout is the carriage's: it keeps your zero, but each tool sits at its own place in the
         // post, so after a change the readout is out by the difference until you touch off and zero again.
-        const before = toolOffset(st.toolId).z;
+        const before = toolOffset(st.toolId, st).z;
         st.toolId = cmd.toolId;
-        st.zZero += toolOffset(st.toolId).z - before;
+        st.zZero += toolOffset(st.toolId, st).z - before;
         st.dialRefDia = null;
         timeCost = 180; // lantern toolpost [BAL][VERIFY]
         if (wp) rapidToStart(st, false);
@@ -1210,6 +1247,14 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
  * checked: the nose itself cuts. Returns why it collides, or null.
  */
 export const BAR_TIP_PROUD = 0.8;
+/** Your own tool block, with a short tool in it: its corner reaches the tailstock before the tool reaches thin work. */
+function blockCollision(st: LatheState, z: number, x: number): string | null {
+  const b = st.block;
+  if (!b || !st.tail.centre || tool(st).kind === 'boring') return null;
+  // the tool sits at the block's left-hand side, so most of the block is on the tailstock's
+  if (z + b.w - 2 <= st.tail.tip + CENTRE_HOUSING_AT || x + b.out >= CENTRE_HOUSING_R + 1) return null;
+  return `Your tool block would hit the tailstock: the tool only stands ${b.out} mm out of it. Put the old post back for this, or make a block with more reach.`;
+}
 export function barCollision(st: LatheState, wp: Workpiece, z: number, x: number): string | null {
   const t = tool(st);
   if (st.chuckKind === 'centres' && st.dog) {
@@ -1220,9 +1265,20 @@ export function barCollision(st: LatheState, wp: Workpiece, z: number, x: number
     const w = t.kind === 'parting' ? (t.width ?? 2) : 2 * t.noseRadius;
     for (const zz of [z, z + w / 2, z + w]) if (x < centreRadiusAt(st, zz) + 0.2) return 'The tool would hit the tailstock centre.';
   }
+  const clash = blockCollision(st, z, x);
+  if (clash) return clash;
+  // a grooving blade only goes as deep as it was ground
+  if (t.kind === 'parting' && t.own?.deep != null) {
+    const w = t.width ?? 2;
+    for (const zz of [z - 0.3, z + w + 0.3]) {
+      const i = idxAt(zz);
+      if (solidAt(wp, i) && wp.outer.r[i] - x > t.own.deep) return `The blade only stands ${t.own.deep} mm proud: its shoulder is on the work.`;
+    }
+  }
   if (t.kind !== 'boring') return null;
   const D = t.diameter ?? 8;
   const top = x - BAR_TIP_PROUD, bottom = top - D;
+  if (t.own?.out != null && wp.zEnd - z > t.own.out - 6 && solidAt(wp, idxAt(z + t.noseRadius))) return `That’s as deep as this bar goes: its neck is ${(t.own.out - 8).toFixed(0)} mm long and the holder is up against the work.`;
   for (let zz = z + t.noseRadius + DZ; zz <= Math.min(wp.zEnd, z + 60); zz += DZ) {
     const i = idxAt(zz);
     if (!solidAt(wp, i)) continue;
@@ -1239,7 +1295,7 @@ export function barCollision(st: LatheState, wp: Workpiece, z: number, x: number
 function rapidToStart(st: LatheState, resetZ = true) {
   const wp = st.wp!;
   const t = tool(st);
-  const o0 = toolOffset(st.toolId);
+  const o0 = toolOffset(st.toolId, st);
   const off = { x: o0.x + topX(st), z: o0.z };
   const dz = wp.zEnd + 3 - toolZ(st);
   st.carriage += dz; st.carriageIdeal += dz;
@@ -1319,8 +1375,8 @@ function facePass(st: LatheState, events: SimEvent[]): CutSummary | null {
   const r0 = maxOD(wp) / 2;
   const vc = cuttingSpeed(st.rpm, 2 * r0);
   const h = chipThickness(f);
-  const kc = specificCuttingForce(m, h, t.rakeDeg, st.wear[st.toolId] ?? 0);
-  const F = forces(kc, depth, f);
+  const kc = specificCuttingForce(m, h, t.rakeDeg, st.wear[st.toolId] ?? 0) * (t.own?.kc ?? 1);
+  const F = forces(kc, depth, f, t.own?.push);
   const pW = cuttingPower(F.Fc, vc);
   const pAvail = SOUTHFIELD_9.motorW * SOUTHFIELD_9.efficiency;
   const T = 20 + LUBE[st.lube].temp * cookTemperatureRise(m, kc, vc, h);
@@ -1329,11 +1385,11 @@ function facePass(st: LatheState, events: SimEvent[]): CutSummary | null {
   const cc = chipColour(T); sum.chip = cc.name; sum.chipHex = cc.hex;
   sum.stall = pW > pAvail;
   sum.bue = st.lube === 'dry' && vc < m.vBue;
-  sum.ra = Math.max(0.4, raTheoretical(f, t.noseRadius)) * (sum.stall ? 1.5 : 1) * (sum.bue ? 3 : 1);
+  sum.ra = Math.max(t.own?.edge ?? 0.4, raTheoretical(f, t.noseRadius)) * (sum.stall ? 1.5 : 1) * (sum.bue ? 3 : 1);
   sum.timeS = (r0 / (f * st.rpm)) * 60;
   faceAt(wp, zt, { ra: sum.ra, pass: ++st.pass, label: 'faced' });
   const life = t.toolMaterial === 'hss' ? m.taylor.hss : m.taylor.carbide;
-  const dWear = sum.timeS / 60 / taylorLife(vc / LUBE[st.lube].life, life.n, life.C);
+  const dWear = sum.timeS / 60 / (taylorLife(vc / LUBE[st.lube].life, life.n, life.C) * edgeLife(t, m));
   st.wear[st.toolId] = Math.min((st.wear[st.toolId] ?? 0) + dWear, 1.2);
   sum.wearDelta = dWear;
   heatStep(wp, m, massKg(wp, m.density), surfaceAreaM2(wp), pW, sum.timeS, st.lube);

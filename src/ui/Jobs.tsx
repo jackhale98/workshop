@@ -1,9 +1,13 @@
-import { useState } from 'react';
-import { act, setUI, toast, useGame } from '../app/store';
+import { Fragment, useState } from 'react';
+import { act, getRoot, setUI, toast, useGame } from '../app/store';
 import * as G from '../game/state';
 import { CUSTOMERS, type DeliveryResult, type Job } from '../game/jobs';
+import { askForMore, askOdds, dropJob, oddsWords, relWords } from '../game/money';
+import { material } from '../content/materials';
 import { Drawing } from './Drawing';
-import { Segments, useSection } from './Segments';
+import { PartReadings, PartsTray } from './PartsTray';
+import { dueText, listed } from './words';
+import { presetSection, Segments, useSection } from './Segments';
 import { clientTraits, customerOf, knownCustomers } from '../game/variant';
 import { jobReach, REACH_WORDS, type FeatureReach, type JobReach, type Reach, type Where } from '../game/reach';
 
@@ -14,48 +18,70 @@ export function ReachTag({ r }: { r: JobReach }) {
   return <span className={`tag ${REACH_CLASS[r.status]}`}>{REACH_WORDS[r.status]}</span>;
 }
 
+const SHOWN = 20;
+
 export function Jobs() {
   const g = useGame();
   const offers = g.jobs.filter((j) => j.status === 'offered');
-  const bench = g.jobs.filter((j) => j.status === 'active');
-  const done = g.jobs.filter((j) => j.status === 'delivered').slice(-8).reverse();
-  const [sec, setSec] = useSection<'bench' | 'offers' | 'done' | 'customers'>('jobs', bench.length ? 'bench' : 'offers');
-  const groups: [string, string, Job[]][] = [['bench', 'On the bench', bench], ['offers', 'Offers', offers], ['done', 'Delivered', done]];
+  const bench = g.jobs.filter((j) => j.status === 'active').sort((a, b) => a.deadlineDay - b.deadlineDay);
+  const done = g.jobs.filter((j) => j.status === 'delivered').sort((a, b) => (b.result?.day ?? 0) - (a.result?.day ?? 0));
+  const put = g.jobs.filter((j) => j.status === 'declined' && j.key);
+  const [sec, setSec] = useSection<'bench' | 'offers' | 'tray' | 'done' | 'customers'>('jobs', bench.length ? 'bench' : 'offers');
+  const [all, setAll] = useState(false);
+  const groups: [string, string, Job[]][] = [['bench', 'On the bench', bench], ['offers', 'Offers', offers], ['done', 'Delivered', all ? done : done.slice(0, SHOWN)]];
   return (
     <div className="stack">
       <h1>Jobs</h1>
       <Segments label="Jobs" value={sec} onChange={setSec} items={[
         { id: 'bench', label: 'Bench', count: bench.length },
         { id: 'offers', label: 'Offers', count: offers.length, dot: offers.some((j) => j.offeredDay === g.day) },
-        { id: 'done', label: 'Done', count: g.jobs.filter((j) => j.status === 'delivered').length },
+        { id: 'tray', label: 'Tray', count: g.parts.length },
+        { id: 'done', label: 'Done', count: done.length },
         { id: 'customers', label: 'Customers' },
       ]} />
       {groups.filter(([id]) => id === sec).map(([id, title, list]) => (
         <div className="panel" key={id} data-testid={`jobs-${id}`}>
-          <header><h2>{title}</h2><span className="grow" /><span className="mono small">{list.length}</span></header>
+          <header><h2>{title}</h2><span className="grow" /><span className="mono small">{id === 'done' ? done.length : list.length}</span></header>
           <div className="body">
             {list.length === 0 && <p className="muted small">{id === 'bench' ? 'Nothing on the bench. Take one from the offers.' : id === 'offers' ? 'No offers today — new ones come in overnight.' : 'Nothing delivered yet.'}</p>}
-            {list.map((j) => (
-              <div className="list-item" key={j.id}>
-                <div className="grow">
-                  <div><b>{j.title}</b> {j.key && <span className="tag" style={{ color: 'var(--blue)' }}>key</span>} {j.status !== 'delivered' && j.status !== 'declined' && <ReachTag r={jobReach(g, j)} />}</div>
-                  <div className="small muted">{CUSTOMERS[j.customer].name} · qty {j.qty} · {j.pay} ¤ · due day {j.deadlineDay}{j.result ? ` · ${j.result.outcome}` : ''}</div>
+            <div className="cols">
+              {list.map((j) => (
+                <div className="list-item" key={j.id}>
+                  <div className="grow">
+                    <div><b>{j.title}</b> {j.key && <span className="tag" style={{ color: 'var(--blue)' }} title="Part of the shop’s story: it’ll come round again if you say no">key</span>} {j.status !== 'delivered' && j.status !== 'declined' && <ReachTag r={jobReach(g, j)} />}</div>
+                    <div className="small muted">{CUSTOMERS[j.customer].name}{j.qty > 1 ? ` · ${j.qty} of them` : ''} · {j.result && j.status === 'delivered' ? `paid ${j.result.paid} ¤, day ${j.result.day} · ${j.result.outcome}` : `${j.pay} ¤ · ${dueText(g, j)}${j.result ? ` · ${j.result.outcome}` : ''}`}</div>
+                  </div>
+                  <button className="btn sm" onClick={() => setUI({ modal: { kind: j.status === 'delivered' ? 'report' : 'job', jobId: j.id } })}>{j.status === 'delivered' ? 'Report' : 'Open'}</button>
                 </div>
-                <button className="btn sm" onClick={() => setUI({ modal: { kind: j.status === 'delivered' ? 'report' : 'job', jobId: j.id } })}>{j.status === 'delivered' ? 'Report' : 'Open'}</button>
-              </div>
-            ))}
+              ))}
+            </div>
+            {id === 'done' && done.length > SHOWN && !all && <button className="btn sm" onClick={() => setAll(true)}>Show all {done.length}</button>}
           </div>
         </div>
       ))}
-      {sec === 'customers' && <div className="panel"><header><h2>Customers</h2></header><div className="body">
+      {sec === 'offers' && put.length > 0 && <div className="panel">
+        <header><h2>Put off</h2></header>
+        <div className="body">
+          {put.map((j) => (
+            <div className="list-item" key={j.id}>
+              <div className="grow"><b>{j.title}</b><div className="small muted">{CUSTOMERS[j.customer].name} · {j.pay} ¤ · they’ll ask again around day {(j.declinedDay ?? j.offeredDay) + G.ASK_AGAIN}</div></div>
+              <button className="btn sm" onClick={() => { act((d) => G.reofferJob(d, j.id)); setUI({ modal: { kind: 'job', jobId: j.id } }); }}>Ask about it</button>
+            </div>
+          ))}
+        </div>
+      </div>}
+      {sec === 'tray' && <PartsTray />}
+      {sec === 'customers' && <div className="panel"><header><h2>Customers</h2></header><div className="body"><div className="cols">
         {knownCustomers(g).map((id) => {
           const c = customerOf(g, id), rel = g.rel[id] ?? 0;
           const traits = g.clients ? clientTraits(c) : [];
           return (
-            <div key={id} className="list-item"><div className="grow">{c.name}<div className="small muted">cares about: {c.priorities.join(', ')}{traits.length ? ` · ${traits.join(', ')}` : ''}</div></div><span className="mono">{rel >= 0 ? '+' : ''}{rel}</span></div>
+            <div key={id} className="list-item"><div className="grow"><b>{c.name}</b><div className="small muted">Cares about {listed(c.priorities)}{traits.length ? ` · ${traits.join(', ')}` : ''}</div>
+              <div className={`small ${rel >= 25 ? 'good' : rel <= -30 ? 'bad' : rel < 0 ? 'warn' : ''}`}>{relWords(g, id)}</div></div>
+              <span className="mono rel" title="How they feel about the shop, −100 to +100">{rel >= 0 ? '+' : '−'}{Math.abs(rel)}</span></div>
           );
         })}
-      </div></div>}
+      </div></div></div>}
     </div>
   );
 }
@@ -65,41 +91,66 @@ export function JobModal({ jobId }: { jobId: string }) {
   const j = g.jobs.find((x) => x.id === jobId);
   if (!j) return null;
   const c = customerOf(g, j.customer);
+  const back = { kind: 'job' as const, jobId };
+  const turnDown = () => {
+    const no = () => { act((d) => G.declineJob(d, j.id)); toast(j.key ? `${c.who} will ask again in a few days.` : 'Turned down.', 'info', { label: 'Undo', run: () => { act((d) => G.undecline(d, j.id)); setUI({ modal: back }); } }); };
+    if (!j.key) { setUI({ modal: null }); no(); return; }
+    setUI({ modal: { kind: 'confirm', title: 'Not now?', body: `${j.title} matters to the shop: what comes after it waits until it’s done. ${c.who} will ask again in about ${G.ASK_AGAIN} days, or you can ask about it yourself under Offers.`, yes: 'Not now', no: 'Go back', jobId, run: no } });
+  };
+  const giveBack = () => setUI({ modal: { kind: 'confirm', title: 'Give it back?', danger: true, jobId, yes: 'Give it back', no: 'Keep it',
+    body: `Tell ${c.who} you won’t be doing ${j.title}. ${j.key ? 'They’ll ask again in a few days, and think a little less of the shop.' : 'They’ll take it somewhere else, and think less of the shop for it.'} Anything you’ve made stays in your tray.`,
+    run: () => { if (!act((d) => dropJob(d, j.id))) toast('Given back.', 'info'); } } });
   return (
     <div className="stack">
-      <div className="label">{c.name} · priorities: {c.priorities.join(', ')}</div>
+      <div className="label">{c.name} · cares about {listed(c.priorities)}</div>
       <h1 style={{ margin: 0 }}>{j.title}</h1>
       <p style={{ fontStyle: 'italic' }}>“{j.brief}”</p>
       <Drawing job={j} />
       <dl className="kv">
         <dt>Quantity</dt><dd>{j.qty}</dd>
-        <dt>Pays</dt><dd>{j.pay} ¤ (reference plan ≈ {j.refHours} h)</dd>
-        <dt>Deadline</dt><dd>day {j.deadlineDay}</dd>
+        <dt>Pays</dt><dd>{j.pay} ¤{j.qty > 1 ? ` (${(j.pay / j.qty).toFixed(0)} each)` : ''} · about {j.refHours} h for an old hand</dd>
+        <dt>Wanted</dt><dd>{dueText(g, j)}</dd>
+        {(g.rel[j.customer] ?? 0) !== 0 && <><dt>{c.who}</dt><dd>{relWords(g, j.customer)}</dd></>}
       </dl>
       {j.status !== 'delivered' && <ReachPanel job={j} />}
+      {j.status === 'offered' && !j.key && <div className="row tight">
+        {j.asked ? <span className="small muted">You’ve asked for more once: {j.pay} ¤ is the price.</span> : <>
+          <span className="small">Ask for more:</span>
+          {[10, 25].map((pct) => <button key={pct} className="btn sm" onClick={() => {
+            let m = ''; act((d) => { m = askForMore(d, j.id, pct); });
+            const now = getRoot().game.jobs.find((x) => x.id === j.id);
+            toast(m, now?.status === 'declined' ? 'bad' : now && now.pay > j.pay ? 'good' : 'warn');
+            if (now?.status === 'declined') setUI({ modal: null });
+          }}>+{pct}% <span className="muted">{oddsWords(askOdds(g, j, pct))}</span></button>)}
+          <span className="small muted">Once only. A big ask can lose it.</span>
+        </>}
+      </div>}
       <div className="row">
         {j.status === 'offered' && <>
           <button className="btn primary" onClick={() => { act((d) => G.acceptJob(d, j.id)); setUI({ modal: null }); toast('Job accepted.', 'good'); }}>Accept</button>
-          {j.key !== 'hingepin' && <button className="btn" onClick={() => { act((d) => G.declineJob(d, j.id)); setUI({ modal: null }); }}>Decline</button>}
+          {j.key !== 'hingepin' && <button className="btn" onClick={turnDown}>{j.key ? 'Not now' : 'Decline'}</button>}
         </>}
+        {j.status === 'declined' && j.key && <button className="btn primary" onClick={() => act((d) => G.reofferJob(d, j.id))}>Ask about it</button>}
         {j.status === 'active' && <>
           <button className="btn primary" onClick={() => setUI({ modal: { kind: 'deliver', jobId: j.id } })}>Deliver…</button>
           {j.stock
             ? <button className="btn" onClick={() => setUI({ modal: null, screen: 'mill' })}>Go to the mill</button>
-            : <button className="btn" onClick={() => setUI({ modal: null, screen: 'lathe' })}>Go to the lathe</button>}
+            : <button className="btn" onClick={() => setUI({ modal: null, screen: 'lathe', jobInHand: j.id })}>Go to the lathe</button>}
         </>}
-        {j.result && <button className="btn" onClick={() => setUI({ modal: { kind: 'report', jobId: j.id } })}>Last inspection report</button>}
+        {j.result && <button className="btn" onClick={() => setUI({ modal: { kind: 'report', jobId: j.id } })}>{j.status === 'delivered' ? 'Inspection report' : 'Last inspection report'}</button>}
+        {j.status === 'active' && j.key !== 'hingepin' && <button className="btn danger" onClick={giveBack}>Give it back</button>}
       </div>
     </div>
   );
 }
 
 const GO: Record<Where, { label: string; to: () => void }> = {
-  restore: { label: 'Restore', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
-  tooling: { label: 'Tooling', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
+  restore: { label: 'Restore', to: () => { presetSection('restore', 'repairs'); setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }); } },
+  tooling: { label: 'Tooling', to: () => { presetSection('restore', 'tooling'); setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }); } },
   market: { label: 'Market', to: () => setUI({ modal: null, screen: 'market' }) },
   project: { label: 'Gear', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'gear' }) },
   mill: { label: 'Mill', to: () => setUI({ modal: null, screen: 'mill' }) },
+  design: { label: 'Design it', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
 };
 
 const mm = (v: number) => (v >= 0.1 ? v.toFixed(2) : v.toFixed(3));
@@ -163,24 +214,29 @@ function ReachPanel({ job }: { job: Job }) {
 
 export function DeliverModal({ jobId }: { jobId: string }) {
   const g = useGame();
-  const j = g.jobs.find((x) => x.id === jobId)!;
+  const j = g.jobs.find((x) => x.id === jobId);
   const [sel, setSel] = useState<string[]>([]);
-  const items = g.parts.filter((p) => p.materialId === j.materialId).map((p) => ({ id: p.id, label: p.label }));
-  const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= j.qty ? s : [...s, id]));
+  if (!j) return null;
+  const mat = material(j.materialId).name;
+  const items = g.parts.filter((p) => p.materialId === j.materialId);
+  const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= j.qty ? (j.qty === 1 ? [id] : s) : [...s, id]));
   return (
     <div className="stack">
-      <p>Choose {j.qty} item{j.qty > 1 ? 's' : ''} to deliver for <b>{j.title}</b>. The customer inspects them against the drawing — or by fit.</p>
-      {items.length === 0 && <p className="warn">You have nothing suitable in {`${j.materialId} in the parts tray`}.</p>}
-      {items.map((it) => (
-        <label key={it.id} className="list-item" style={{ cursor: 'pointer' }}>
-          <input type="checkbox" checked={sel.includes(it.id)} onChange={() => toggle(it.id)} style={{ width: 22, height: 22 }} />
-          <span className="grow">{it.label}</span>
+      <p>Choose {j.qty === 1 ? 'the part' : `${j.qty} parts`} to deliver for <b>{j.title}</b>. {customerOf(g, j.customer).who} will check {j.qty === 1 ? 'it' : 'them'} against the drawing.</p>
+      <details className="small"><summary>The drawing</summary><Drawing job={j} /></details>
+      {items.length === 0 && <p className="warn">Nothing in the parts tray is {mat}, which is what the drawing asks for.</p>}
+      {items.length > 0 && items.length < j.qty && <p className="small warn">{items.length === 1 ? 'Only one part' : `Only ${items.length} parts`} in {mat} so far: it needs {j.qty}.</p>}
+      {items.map((p) => (
+        <label key={p.id} className={`list-item pick ${sel.includes(p.id) ? 'on' : ''}`}>
+          <input type="checkbox" checked={sel.includes(p.id)} onChange={() => toggle(p.id)} />
+          <span className="grow"><span>{p.label}</span><span className="small muted" style={{ display: 'block' }}>{G.partWords(p)}</span><PartReadings id={p.id} /></span>
         </label>
       ))}
+      {items.some((p) => !g.readings.some((r) => r.on === p.id)) && <p className="small muted">Measure a part before it goes: Jobs → Tray → Measure. Once they have it, their instruments decide.</p>}
       <button className="btn primary" disabled={sel.length < j.qty} onClick={() => {
         const err = act((d) => G.deliverJob(d, j.id, sel));
         if (!err) setUI({ modal: { kind: 'report', jobId: j.id } });
-      }}>Deliver {sel.length}/{j.qty}</button>
+      }}>{sel.length < j.qty ? `Deliver (${sel.length} of ${j.qty} chosen)` : j.qty === 1 ? 'Deliver it' : `Deliver all ${j.qty}`}</button>
     </div>
   );
 }
@@ -211,10 +267,10 @@ export function ReportModal({ jobId }: { jobId: string }) {
       <dl className="kv">
         <dt>Outcome</dt><dd>{r.outcome}</dd>
         <dt>Paid</dt><dd>{r.paid} ¤ ({Math.round(r.payPct * 100)}%)</dd>
-        <dt>Relationship</dt><dd>{r.relDelta >= 0 ? '+' : ''}{r.relDelta}</dd>
-        {r.notes.map((n, i) => <><dt key={`n${i}`}>Note</dt><dd key={`d${i}`}>{n}</dd></>)}
+        <dt>{CUSTOMERS[j.customer].who}</dt><dd>{r.relDelta >= 0 ? '+' : '−'}{Math.abs(r.relDelta)} · {relWords(g, j.customer)}</dd>
+        {r.notes.map((n, i) => <Fragment key={i}><dt>Note</dt><dd>{n}</dd></Fragment>)}
       </dl>
-      {r.payPct === 0 && <p className="bad">The parts are back in your tray — rework or remake before day {j.deadlineDay}.</p>}
+      {r.payPct === 0 && <p className="bad">The parts are back in your tray{g.free ? ': rework them, or make them again.' : `: rework them, or make them again, before day ${j.deadlineDay}.`}</p>}
     </div>
   );
 }

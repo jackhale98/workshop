@@ -6,11 +6,11 @@
 import { INSTRUMENTS, SOUTHFIELD_9, TOOLS } from '../content/equipment';
 import { material } from '../content/materials';
 import { makeRng, normal, split, type RngState } from '../core/rng';
-import { apply, centreHole, initLathe, placeFour, settingFor, tool, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
+import { apply, centreHole, initLathe, placeFour, settingFor, tool, toolById, toolX, toolZ, type LatheState, type MachineCommand, type SimEvent } from '../sim/lathe';
 import { instrumentBias, measure, type MeasureTarget, type Reading } from '../sim/measure';
 import { AXLE_STUD, CLAMP_STUD, evaluateNut, M10_STUD, M12_SCREW, tryNut, type NutFit, type StudFit } from '../sim/fit';
 import { maxOD, MAX_OUT_SUPPORTED } from '../sim/lathe';
-import { cloneWp, makeRoundStock, type Workpiece } from '../sim/workpiece';
+import { cloneWp, makeRoundStock, solidAt, type Workpiece } from '../sim/workpiece';
 import { lathePose, squareSection, translation, type PartGeom } from '../geom/history';
 import { buildSolid, contoursAt, ownAxisMap, raysFromSolid } from '../geom/solid';
 import { getWasm } from '../geom/wasm';
@@ -25,11 +25,12 @@ import {
   startPlate, touchUp, turnLeadscrew, type GearProject,
 } from './gear';
 import type { MetricTrain } from '../sim/lathe';
-import { newTooling, TOOLING, type ToolingId, type ToolingState, dividingSigma } from './tooling';
+import { barAlign, barTail, gaugeBias, newTooling, softTir, TOOLING, type ToolingId, type ToolingState, dividingSigma } from './tooling';
+import { mandrelFor, mandrelOf, type Design } from './design';
 import { runStory } from './story';
 import { bill, canSlate, changeRel, earn, emptyScrapBin, newTally, pay, putOnSlate, type DayTally } from './money';
 
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -105,11 +106,15 @@ export interface GameState {
   rel: Record<CustomerId, number>;
   /** shop-made tooling (game/tooling.ts): stops, mandrels… each with what it was made to and how well */
   tooling: Record<ToolingId, ToolingState>;
+  /** tools and fittings of the player's own (game/design), and the HSS blanks in the drawer to grind them from */
+  designs: Design[];
+  blanks: number;
   flags: Record<string, number | boolean | string>;
   binderSeen: string[];
   notes: Note[];
   listings: Listing[];
-  readings: Reading[];
+  /** `on`: the part it was taken on (absent: a bar in the chuck) */
+  readings: (Reading & { on?: string })[];
   log: { day: number; minute: number; text: string }[];
   capability: { bestTol: number; delivered: number; latheParts: number };
   /** this run's market (game/variant): item prices and the cost of bar; absent on older saves → catalogue */
@@ -155,7 +160,7 @@ export function newGame(seed?: string, opts: { varied?: boolean } = {}): GameSta
     hasTap: false, hasOil: true,
     lathe: { owned: true, seized: true, sim: initLathe(seed, v?.cond), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
     jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0, boatyard: 0, clockmaker: 0, modelclub: 0 },
-    tooling: newTooling(),
+    tooling: newTooling(), designs: [], blanks: 2,
     flags: { tutStep: 0 }, binderSeen: [], notes: [], listings: [], readings: [], log: [],
     capability: { bestTol: 0.2, delivered: 0, latheParts: 0 },
     rng: makeRng(seed),
@@ -314,6 +319,7 @@ export const SHOP_ITEMS = [
   { id: 'dial-ind', label: INSTRUMENTS['dial-ind'].name, price: 35, kind: 'instrument' as const },
   { id: 'fourjaw', label: 'Four-jaw independent chuck, 6 in (used, fits the Southfield)', price: 120, kind: 'fourjaw' as const },
   { id: 'carbide-rh', label: TOOLS['carbide-rh'].name, price: 12, kind: 'tool' as const },
+  { id: 'hss-blank', label: 'HSS tool blank, ¼ in square: grind it into whatever you’ve designed', price: 6, kind: 'blank' as const },
   { id: 'tap', label: '1/2-10 Acme LH tap (for the cross-slide nut)', price: 40, kind: 'tap' as const },
   { id: 'vslide', label: 'Vertical milling slide, with a ⅝ in arbor (bolts to the cross-slide)', price: 95, kind: 'vslide' as const },
   { id: 'endmills', label: 'HSS end mills, 3–12 mm (a set of seven)', price: 35, kind: 'kit' as const },
@@ -341,7 +347,7 @@ export function fillBoard(g: GameState) {
 
 /* ---------------- story (D18) ---------------- */
 
-function storyCheck(g: GameState) {
+export function storyCheck(g: GameState) {
   runStory(g, { note, keyJob });
 }
 
@@ -359,6 +365,11 @@ export function acceptJob(g: GameState, id: string) {
   }
   log(g, `Accepted: ${j.title} (${CUSTOMERS[j.customer].name}).`);
   storyCheck(g);
+}
+/** Changed your mind before anyone noticed: the offer's back on the board as it was. */
+export function undecline(g: GameState, id: string) {
+  const j = g.jobs.find((x) => x.id === id);
+  if (j?.status === 'declined' && !j.dropped && j.declinedDay === g.day) { j.status = 'offered'; delete j.declinedDay; }
 }
 export function declineJob(g: GameState, id: string) {
   const j = g.jobs.find((x) => x.id === id); if (!j || j.key === 'hingepin') return;
@@ -439,6 +450,7 @@ export function buyItem(g: GameState, id: string): string | null {
   if (g.cash < price) return 'Not enough cash.';
   if (it.kind === 'instrument') { if (g.instruments.includes(id)) return 'Already owned.'; g.instruments.push(id); }
   if (it.kind === 'tool') { if (g.tools.includes(id)) return 'Already owned.'; g.tools.push(id); if (g.lathe.sim) g.lathe.sim.wear[id] = 0; }
+  if (it.kind === 'blank') g.blanks = (g.blanks ?? 0) + 1;
   if (it.kind === 'tap') { if (g.hasTap) return 'Already owned.'; g.hasTap = true; }
   if (it.kind === 'vslide') { if (g.hasVSlide) return 'Already owned.'; g.hasVSlide = true; }
   if (it.kind === 'kit') { if (g.kit?.includes(id)) return 'Already owned.'; g.kit = [...(g.kit ?? []), id]; }
@@ -567,7 +579,13 @@ export function applyTooling(g: GameState, id: ToolingId) {
   const t = g.tooling[id], sim = g.lathe.sim;
   if (!t?.made) return;
   if (id === 'carriage-stop' && sim) { sim.carriageStop = true; sim.cond.stopRepeat = t.q.repeat ?? 0.01; }
+  if (id === 'bore-gauge' && !g.instruments.includes('bore-gauge')) g.instruments.push('bore-gauge');
+  if (id === 'test-bar' && sim) {
+    sim.cond.misalign = Math.sign(sim.cond.misalign || 1) * Math.min(Math.abs(sim.cond.misalign), barAlign(t.q.k));
+    if (g.lathe.tailAligned) sim.cond.tailOff = Math.sign(sim.cond.tailOff || 1) * Math.min(Math.abs(sim.cond.tailOff), barTail(t.q.k));
+  }
   // machines making each other better
+  if (id === 'soft-jaws' && sim) sim.cond.chuckTir = Math.min(sim.cond.chuckTir, softTir(t.q.k));
   if (id === 'edge-finder' && !g.kit?.includes('edgefinder')) g.kit = [...(g.kit ?? []), 'edgefinder'];
   if (id === 'table-nut' && g.mill) {
     const b = 0.012 + 0.05 * (t.q.k ?? 0.7);
@@ -621,6 +639,8 @@ export function fitTooling(g: GameState, id: ToolingId, partId: string): string 
   const def = TOOLING[id], t = g.tooling[id];
   if (p.materialId !== def.materialId) return `It wants to be ${def.materialId === 'steel-1018' ? 'mild steel' : def.materialId}.`;
   if (id === 'table-nut' && !g.hasMill) return 'There’s no mill to fit it to yet.';
+  if (id === 'bore-gauge' && !g.instruments.includes('dti')) return 'It carries a dial test indicator, and you haven’t one yet (Market).';
+  if (id === 'test-bar' && !g.lathe.tailAligned) return 'Set the tailstock over first (R4): then the bar can show you the last few hundredths.';
   const r = def.judge(p.wp);
   if (!r.ok) return `Won’t do: ${r.notes.join(' ')}`;
   const before = t.made ? def.effect(t.q) : null;
@@ -724,9 +744,11 @@ export function chuckPart(g: GameState, partId: string, flip: boolean, grip: num
   const gr = Math.max(5, Math.min(grip, len - 3));
   const wp = { ...p.wp, origin: { kind: 'part' as const, id: p.id, label: p.label, tapped: p.tapped, madeDay: p.madeDay } };
   // between centres, bored work without centre holes goes on the shop-made mandrel
-  const md = g.tooling.mandrel;
-  const onMandrel = sim.chuckKind === 'centres' && md.made && !(centreHole(p.wp, 'start') && centreHole(p.wp, 'end'));
-  const r = apply(sim, { kind: 'chuck', wp, flip, grip: sim.chuckKind === 'centres' ? undefined : gr, stickout: len - gr, ...(onMandrel ? { mandrel: { dia: md.q.dia ?? 15.86, diaMax: md.q.diaMax, tir: md.q.tir ?? 0.05 } } : {}) });
+  const bored = sim.chuckKind === 'centres' && !(centreHole(p.wp, 'start') && centreHole(p.wp, 'end'));
+  const mine = bored ? mandrelFor(g, boreThrough(p.wp)) : null, md = g.tooling.mandrel;
+  const onMandrel = mine ? mandrelOf(mine) : bored && md.made ? { dia: md.q.dia ?? 15.86, diaMax: md.q.diaMax, tir: md.q.tir ?? 0.05 } : null;
+  if (mine) mine.uses += 1;
+  const r = apply(sim, { kind: 'chuck', wp, flip, grip: sim.chuckKind === 'centres' ? undefined : gr, stickout: len - gr, ...(onMandrel ? { mandrel: onMandrel } : {}) });
   if (!r.state.wp) { const w = r.events.find((e) => e.type === 'warn'); return w && 'message' in w ? w.message : 'It won’t go in.'; }
   g.lathe.sim = r.state;
   g.parts = g.parts.filter((x) => x.id !== partId);
@@ -737,6 +759,31 @@ export function chuckPart(g: GameState, partId: string, flip: boolean, grip: num
   return null;
 }
 
+/** The smallest its bore gets, right through (0: it isn't). */
+export function boreThrough(wp: Workpiece): number {
+  let b = Infinity;
+  for (let i = 0; i < wp.n; i++) if (solidAt(wp, i)) b = Math.min(b, 2 * wp.inner.r[i]);
+  return isFinite(b) ? b : 0;
+}
+
+/** The name a part gets when it's parted off: one you've given it is kept through later operations. */
+const ORDINARY = / part, [\d.]+ mm long/;
+export function renamePart(g: GameState, partId: string, label: string) {
+  const p = g.parts.find((x) => x.id === partId), l = label.trim().slice(0, 60);
+  if (p && l) p.label = l;
+}
+
+/** A part as it looks by eye and rule: near enough to tell it from the others, not to pass it. */
+export function partWords(p: PartItem): string {
+  const { wp } = p, half = (v: number) => (Math.round(v * 2) / 2).toString();
+  const ods = new Set<string>();
+  for (let i = 0; i < wp.n; i += 10) if (solidAt(wp, i)) ods.add(half(2 * wp.outer.r[i]));
+  const size = wp.block ? `${half(wp.block.w)} × ${half(wp.block.t)} block` : ods.size > 1 && maxOD(wp) - Math.min(...[...ods].map(Number)) > 1 ? `stepped, Ø${half(maxOD(wp))} at the biggest` : `Ø${half(maxOD(wp))}`;
+  let bored = 0; for (let i = 0; i < wp.n; i++) if (solidAt(wp, i) && wp.inner.r[i] > 0) bored++;
+  const also = [bored > wp.n * 0.9 ? 'bored through' : bored > 40 ? 'a hole in the end' : '', wp.thread ? 'threaded' : '', p.tapped ? 'tapped' : '', wp.milled?.stamps.length ? 'milled' : ''].filter(Boolean);
+  return `about ${size} × ${half(wp.zEnd)} long${also.length ? `, ${also.join(', ')}` : ''}`;
+}
+
 export function unchuck(g: GameState) {
   const sim = g.lathe.sim; if (!sim?.wp) return;
   const committed = commitSetting(g);
@@ -745,7 +792,7 @@ export function unchuck(g: GameState) {
   if (wp.origin?.kind === 'part') {
     const o = wp.origin;
     const back = { ...wp, jawZ: 0, origin: undefined };
-    g.parts.push({ id: o.id, label: `${material(wp.materialId).name} part, ${wp.zEnd.toFixed(1)} mm long${o.tapped ? ' (tapped)' : ''}`, materialId: wp.materialId, wp: back, madeDay: o.madeDay, tapped: o.tapped });
+    g.parts.push({ id: o.id, label: ORDINARY.test(o.label) ? `${material(wp.materialId).name} part, ${wp.zEnd.toFixed(1)} mm long${o.tapped ? ' (tapped)' : ''}` : o.label, materialId: wp.materialId, wp: back, madeDay: o.madeDay, tapped: o.tapped });
     g.lathe.sim = apply(sim, { kind: 'unchuck' }).state;
     spend(g, 0.5);
     return;
@@ -770,6 +817,7 @@ export function latheCmd(g: GameState, cmd: MachineCommand): CmdOutcome {
   if (g.lathe.seized && cmd.kind !== 'tool') return { events: [{ type: 'warn', message: 'The lathe is seized. Free it first.' }], minutes: 0 };
   const r = apply(sim, cmd);
   g.lathe.sim = r.state;
+  if (cmd.kind === 'tool' && sim.toolId !== cmd.toolId) { const own = g.designs?.find((d) => d.id === cmd.toolId); if (own) own.uses += 1; }
   if (cmd.kind === 'zero' && cmd.axis === 'x' && g.flags.tutTouched) g.flags.tutZeroed = true;
   // the parting blade zeroed with its side at the end of the bar (within a few tenths)
   if (cmd.kind === 'zero' && cmd.axis === 'z' && sim.toolId === 'parting' && sim.wp && Math.abs(toolZ(sim) - sim.wp.zEnd) < 0.4) g.flags.bladeZeroed = true;
@@ -813,11 +861,14 @@ export function measureOnLathe(g: GameState, instrumentId: string, target: Measu
   const wp = part ? part.wp : g.lathe.sim?.wp;
   if (!wp) return 'Nothing to measure.';
   if (!part && g.lathe.sim?.spindleOn) return 'Stop the spindle before you put an instrument on the work.';
-  const inst = INSTRUMENTS[instrumentId];
+  const made = INSTRUMENTS[instrumentId];
+  // your own bore gauge is as good as you made it
+  const inst = instrumentId === 'bore-gauge' ? { ...made, biasRangeMm: gaugeBias(g.tooling['bore-gauge'].q.k) } : made;
   const r = rngFor(g, `measure:${instrumentId}`);
   const reading = measure(wp, inst, target, instrumentBias(g.seed, inst), r, truthFromSolid(g, wp, target, !part));
-  g.readings.unshift(reading);
-  if (g.readings.length > 30) g.readings.length = 30;
+  const on = part?.id ?? wp.origin?.id;
+  g.readings.unshift(on ? { ...reading, on } : reading);
+  if (g.readings.length > 60) g.readings.length = 60;
   spend(g, reading.timeMin);
   if (g.lathe.sim?.wp && !part) g.lathe.sim = apply(g.lathe.sim, { kind: 'wait', seconds: reading.timeMin * 60 }).state;
   if (!part) { g.flags.measured = true; storyCheck(g); }
@@ -835,7 +886,7 @@ export function regrind(g: GameState, toolId: string) {
   if (!g.lathe.sim) return;
   g.lathe.sim = apply(g.lathe.sim, { kind: 'regrind', toolId }).state;
   spend(g, 3);
-  log(g, `Touched up ${TOOLS[toolId].name} on the bench grinder.`);
+  log(g, `Touched up ${toolById(g.lathe.sim, toolId).name} on the bench grinder.`);
 }
 
 export function tapNut(g: GameState, partId: string): string | null {

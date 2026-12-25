@@ -122,6 +122,9 @@ const migrations: Record<number, (g: any) => any> = {
     g.today ??= newTally();
     return g;
   },
+  // v12 → v13: the design bench — the player's own tools, and two HSS blanks in the drawer to grind them from;
+  // and four more ready drawings (big dial, bore gauge, test bar, soft jaws)
+  12: (g) => { g.designs ??= []; g.blanks ??= 2; g.tooling = { ...newTooling(), ...(g.tooling ?? {}) }; return g; },
 };
 
 /** Every saved surface (in the sim, the parts tray, stock offcuts, four-jaw bases) gets a zero array for a new error source. */
@@ -161,7 +164,7 @@ export function whatsWrong(g: any): string | null {
   if (!obj(g)) return 'the game itself';
   for (const k of ['day', 'minute', 'cash']) if (typeof g[k] !== 'number' || !Number.isFinite(g[k])) return k;
   if (typeof g.seed !== 'string') return 'the seed';
-  for (const k of ['stock', 'parts', 'tools', 'instruments', 'jobs', 'notes', 'listings', 'readings', 'log', 'binderSeen']) if (!Array.isArray(g[k])) return k;
+  for (const k of ['stock', 'parts', 'tools', 'instruments', 'jobs', 'notes', 'listings', 'readings', 'log', 'binderSeen', 'designs']) if (!Array.isArray(g[k])) return k;
   for (const k of ['lathe', 'rel', 'tooling', 'flags', 'capability', 'stats', 'rng']) if (!obj(g[k])) return k;
   for (const j of g.jobs) if (!obj(j) || typeof j.id !== 'string' || typeof j.customer !== 'string' || !Array.isArray(j.features)) return 'a job card';
   for (const s of g.stock) if (!obj(s) || typeof s.id !== 'string' || typeof s.materialId !== 'string' || !Number.isFinite(s.length)) return 'a bar in the rack';

@@ -8,7 +8,7 @@ import { LATHE_COMPONENTS } from '../game/machine';
 
 export function Ledger() {
   const g = useGame();
-  const delivered = g.jobs.filter((j) => j.result);
+  const delivered = g.jobs.filter((j) => j.result).sort((a, b) => b.result!.day - a.result!.day);
   const RATE = 20;
   const made = (Object.entries(g.tooling) as [ToolingId, ToolingState][]).filter(([, t]) => t.made);
   const saved = made.reduce((a, [, t]) => a + t.minutesSaved, 0);
@@ -27,7 +27,7 @@ export function Ledger() {
           {g.notes.length === 0 && <p className="muted small">Nothing yet.</p>}
           {g.notes.map((n) => (
             <div key={n.id} className="list-item">
-              <div className="grow"><div className={n.read ? '' : 'unread'}>{n.from}</div><div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.text}</div></div>
+              <div className="grow"><div className={n.read ? '' : 'unread'}>{n.from}</div><div className="small muted one-line">{n.text}</div></div>
               <button className="btn sm" onClick={() => { act((d) => { const x = d.notes.find((y) => y.id === n.id); if (x) x.read = true; }); setUI({ modal: { kind: 'note', id: n.id } }); }}>Read</button>
             </div>
           ))}
@@ -67,7 +67,7 @@ export function Ledger() {
               </tbody>
             </table>
           )}
-          <p className="small muted">Totals — earned {g.stats.earned} ¤ · jobs {g.stats.jobsDone} · scrapped items {g.stats.scrap}</p>
+          <p className="small muted">Totals: earned {g.stats.earned} ¤ · {g.stats.jobsDone} jobs done · {g.stats.scrap} parts scrapped{g.owed > 0 ? ` · ${g.owed.toFixed(2)} ¤ on the slate` : ''}</p>
         </div>
       </div>}
 

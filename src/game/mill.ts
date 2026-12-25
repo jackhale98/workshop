@@ -332,8 +332,8 @@ export function millMeasure(g: GameState, kind: MillKind, instrumentId: string, 
     reading.note = `The floor ${signed >= 0 ? 'rises' : 'falls'} that much from ${u.toFixed(1)} to ${(u2 ?? u).toFixed(1)}.`;
   }
   if (what === 'hole-pin' && reading.ok) reading.note = `A ${pin} mm drill shank in the hole: add half of it (${(pin / 2).toFixed(2)}) for the hole’s centre.`;
-  g.readings.unshift(reading);
-  if (g.readings.length > 30) g.readings.length = 30;
+  g.readings.unshift({ ...reading, on: s.item.id });
+  if (g.readings.length > 60) g.readings.length = 60;
   spend(g, reading.timeMin);
   if (reading.ok && (what === 'under-slot' || what === 'slot-width' || what === 'wall-near' || what === 'wall-far')) g.flags.kwMeasured = true;
   const at = what === 'floor-sweep' ? `${u.toFixed(1)} → ${(u2 ?? u).toFixed(1)}` : what === 'hole-pin' ? '' : `at ${u.toFixed(1)}`;

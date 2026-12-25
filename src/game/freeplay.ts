@@ -3,6 +3,7 @@
  * nothing, no rent, nobody waiting. For learning a machine, or just making things.
  */
 import { TOOLING_IDS, type ToolingQuality } from './tooling';
+import { haveMade, PLANS, takePlan } from './design';
 import { newTally } from './money';
 import { adjustGib, applyTooling, buyItem, fillBoard, freeLathe, log, newGame, note, SHOP_ITEMS, type GameState } from './state';
 
@@ -25,6 +26,9 @@ export function freeShop(seed?: string): GameState {
   Object.assign(g.mill!, { nutsDone: true, gibDone: true, tramDone: true, viseDone: true });
   const good: Partial<Record<string, ToolingQuality>> = { 'carriage-stop': { repeat: 0.005 }, 'bar-stop': { repeat: 0.005 }, mandrel: { dia: 15.86, diaMax: 15.865, tir: 0.005 } };
   for (const id of TOOLING_IDS) { Object.assign(g.tooling[id], { made: true, how: 'drawing', q: good[id] ?? { k: 0.2 } }); applyTooling(g, id); }
+  // the shop's own drawings, all made; anything else is yours to design
+  for (const pl of PLANS) { const d = takePlan(g, pl.id); if (typeof d !== 'string') haveMade(g, d); }
+  g.blanks = 20;
   g.day = 1; g.minute = 0; g.log = []; g.notes = []; g.listings = []; g.today = newTally(); g.lastDay = undefined;
   g.lathe.spindleSeconds = 0;
   fillBoard(g);

@@ -34,6 +34,8 @@ const instruments: Instrument[] = [
   { schemaVersion: 1, id: 'mic-0-1', name: 'Micrometer 0–1 in (0.0001 in vernier)', units: 'imperial', resolution: 0.0001, sigmaMm: 0.002, biasRangeMm: 0.002, range: [0, 25.4], measures: ['od'], timeMin: 0.6, price: 60, status: 'VERIFY' },
   { schemaVersion: 1, id: 'mic-25-50', name: 'Micrometer 25–50 mm (0.002 mm)', units: 'metric', resolution: 0.002, sigmaMm: 0.002, biasRangeMm: 0.002, range: [25, 50], measures: ['od'], timeMin: 0.6, price: 70, status: 'VERIFY' },
   { schemaVersion: 1, id: 'tele-gauge', name: 'Telescoping gauges + mic', units: 'imperial', resolution: 0.0001, sigmaMm: 0.006, biasRangeMm: 0.005, range: [8, 25.4], measures: ['id'], timeMin: 1.0, price: 30, status: 'VERIFY' },
+  // made in the shop (game/tooling 'bore-gauge'): the test indicator in a turned body, set from the micrometer
+  { schemaVersion: 1, id: 'bore-gauge', name: 'Bore gauge (your own, 0.002 mm)', units: 'metric', resolution: 0.002, sigmaMm: 0.0025, biasRangeMm: 0.004, range: [7, 25.4], measures: ['id'], timeMin: 1.0, price: 0, status: 'VERIFY' },
   // three wires of 0.0444 in (best size for 13 TPI) under the 0–1 in micrometer; reads the measurement over wires M [VERIFY]
   { schemaVersion: 1, id: 'thread-wires', name: 'Thread wires 0.0444 in + micrometer', units: 'imperial', resolution: 0.0001, sigmaMm: 0.004, biasRangeMm: 0.003, range: [0, 25.4], measures: ['pd'], timeMin: 1.5, price: 25, status: 'VERIFY' },
   // a plunger dial indicator: coarser than the test indicator but 10 mm of travel — for setting work off-centre

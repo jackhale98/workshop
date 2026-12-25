@@ -9,6 +9,7 @@ import type { GameState } from '../game/state';
 import { toolZ, type MachineCommand, type SimEvent } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
 import { millDemo } from '../game/demo';
+import { freeShop } from '../game/freeplay';
 import {
   careerKey, clearLast, envelope, exportBlob, getIndex, idbDelete, idbGet, idbPut, idbPutIf, importFile, leaveLast, metaOf, migrate, newCareerId, readCareer,
   requestPersistence, SaveError, updateIndex, type CareerMeta, type SaveEnvelope,
@@ -22,12 +23,19 @@ export interface CutAnim { before: Workpiece; after: Workpiece; zFrom: number; z
 export interface UIState {
   screen: Screen;
   binderPage: string | null;
-  toast: { text: string; kind: 'info' | 'warn' | 'bad' | 'good'; id: number } | null;
+  toast: { text: string; kind: 'info' | 'warn' | 'bad' | 'good'; id: number; action?: { label: string; run: () => void } } | null;
   captions: { text: string; id: number; kind: string }[];
-  modal: { kind: 'report'; jobId: string } | { kind: 'note'; id: string } | { kind: 'deliver'; jobId: string } | { kind: 'job'; jobId: string } | { kind: 'text'; title: string; body: string } | null;
+  modal: { kind: 'report'; jobId: string } | { kind: 'note'; id: string } | { kind: 'deliver'; jobId: string } | { kind: 'job'; jobId: string } | { kind: 'text'; title: string; body: string }
+    | { kind: 'confirm'; title: string; body: string; yes: string; no: string; danger?: boolean; run: () => void; /** the job card to go back to on 'no' */ jobId?: string } | null;
+  /** the day's summary is waiting (it opens once nothing else is) */
+  morning: boolean;
   latheTab: 'setup' | 'machine' | 'measure' | 'restore' | 'gear';
   view: '2d' | '3d';
   measureS: number;
+  /** Measure: the part from the tray being measured (blank: the work in the chuck) */
+  measurePart: string;
+  /** the job in hand at the lathe, when there are several (blank: whichever suits the bar) */
+  jobInHand: string;
   anim: CutAnim | null;
   live: import('../sim/manual').FrameReport | null;
   showAssists: boolean;
@@ -51,7 +59,7 @@ interface Root { game: GameState; ui: UIState }
 let root: Root = {
   game: G.newGame(),
   ui: {
-    screen: 'shop', binderPage: null, toast: null, captions: [], modal: null, latheTab: 'setup', view: '2d', measureS: 8,
+    screen: 'shop', binderPage: null, toast: null, captions: [], modal: null, morning: false, latheTab: 'setup', view: '2d', measureS: 8, measurePart: '', jobInHand: '',
     anim: null, live: null, showAssists: false, sheet: 'half', muted: (() => { try { return localStorage.getItem('workshop:muted') === '1'; } catch { return false; } })(), units: 'metric', lastSaved: null, persisted: null, demo: null, broken: null, saving: 'ok',
   },
 };
@@ -72,8 +80,8 @@ export function setUI(patch: Partial<UIState>) {
   emit();
 }
 
-export function toast(text: string, kind: 'info' | 'warn' | 'bad' | 'good' = 'info') {
-  setUI({ toast: { text, kind, id: seq++ } });
+export function toast(text: string, kind: 'info' | 'warn' | 'bad' | 'good' = 'info', action?: { label: string; run: () => void }) {
+  setUI({ toast: { text, kind, id: seq++, action } });
 }
 export function caption(text: string, kind = 'info') {
   if (root.ui.captions[0]?.text === text) return; // same sound still going: don't stack it
@@ -88,8 +96,21 @@ export function act<T>(fn: (g: GameState) => T): T {
   root = { ...root, game: draft };
   emit();
   scheduleSave();
+  clockMoved();
   if (typeof out === 'string' && out) toast(out, 'warn');
   return out;
+}
+
+/** The clock as last seen, whatever moved it: closing time and the morning after are noticed here. */
+let seen = { day: 1, minute: 0 };
+const LATE = G.MAX_MINUTES - 30;
+const sawClock = () => { seen = { day: root.game.day, minute: root.game.minute }; };
+function clockMoved() {
+  const { day, minute } = root.game, was = seen;
+  if (day === was.day && minute === was.minute) return;
+  sawClock();
+  if (day !== was.day) { audio.silence(); if (root.game.lastDay) setUI({ morning: true, live: null }); }
+  else if (was.minute < LATE && minute >= LATE) toast('Half past seven. The shop locks up at eight; anything unfinished waits till morning.', 'warn');
 }
 
 /**
@@ -101,6 +122,7 @@ export function nudge(fn: (g: GameState) => void) {
   root = { ...root, game: { ...root.game } };
   emit();
   scheduleSave();
+  clockMoved();
 }
 
 /* ---------------- lathe commands with animation, audio and captions ---------------- */
@@ -282,6 +304,7 @@ export async function boot() {
     const d = demoParam();
     if (d && DEMOS[d]) {
       root = { ...root, game: DEMOS[d](), ui: { ...root.ui, demo: d, screen: d === 'mill' ? 'mill' : 'shop' } };
+      sawClock();
       emit(); careersChanged();
       return;
     }
@@ -303,6 +326,7 @@ export async function boot() {
     }
   } catch { root = { ...root, ui: { ...root.ui, saving: 'off' } }; /* no storage here (private mode, a sandbox): play without saving, and say so */ }
   if (broken) root = { ...root, ui: { ...root.ui, broken } };
+  sawClock();
   emit(); careersChanged();
   if (broken) return;
   const p = await requestPersistence();
@@ -317,7 +341,8 @@ export async function takeLatest(): Promise<string | null> {
     const r = await openCareer(current);
     if ('broken' in r) return r.broken.message;
     rev = r.env.rev; dirtySince = null;
-    root = { ...root, game: r.env.game, ui: { ...root.ui, saving: 'ok', anim: null, modal: null, live: null } };
+    root = { ...root, game: r.env.game, ui: { ...root.ui, saving: 'ok', anim: null, modal: null, morning: false, live: null } };
+    sawClock();
     emit();
     return null;
   } catch (e) { return (e as Error).message; }
@@ -345,8 +370,9 @@ function play(g: GameState, meta: CareerMeta, from?: string) {
   if (root.ui.demo) { try { const u = new URL(location.href); u.searchParams.delete('demo'); history.replaceState(null, '', u.toString()); } catch { /* no history */ } }
   current = meta; rev = from;
   careers = [meta, ...careers.filter((c) => c.id !== meta.id)];
-  root = { ...root, game: g, ui: { ...root.ui, screen: 'shop', anim: null, live: null, modal: null, demo: null, broken: null, saving: root.ui.saving === 'off' ? 'off' : 'ok' } };
+  root = { ...root, game: g, ui: { ...root.ui, screen: 'shop', anim: null, live: null, modal: null, morning: false, measurePart: '', demo: null, broken: null, saving: root.ui.saving === 'off' ? 'off' : 'ok' } };
   dirtySince = performance.now();
+  sawClock();
   emit(); careersChanged();
   // which career is current is written at once: a reload straight after a switch keeps it
   void flushSave();
@@ -358,6 +384,14 @@ export async function newCareer(seed?: string, name?: string) {
   await flushSave();
   const g = G.newGame(seed?.trim() || undefined, { varied: true });
   play(g, metaOf(newCareerId(), name?.trim() || nextName(), g));
+}
+
+/** A shop with everything in it, no rent and nobody waiting: kept alongside the careers like any other. */
+export async function newFreeShop() {
+  await flushSave();
+  const g = freeShop();
+  const n = careers.filter((c) => /^Free shop/.test(c.name)).length;
+  play(g, metaOf(newCareerId(), n ? `Free shop ${n + 1}` : 'Free shop', g));
 }
 
 /** Start this career over: a new shop, under the same name. */
@@ -423,5 +457,6 @@ export function liveCommit(patch?: Partial<UIState>) {
     ui: patch ? { ...root.ui, ...patch } : root.ui,
   };
   emit();
+  clockMoved();
 }
 export const liveSave = () => scheduleSave();

@@ -16,9 +16,9 @@ import { SOUTHFIELD_9 } from '../content/equipment';
 import { clamp } from '../core/units';
 import { zeroContrib } from './errors';
 import {
-  barCollision, cool, feedMm, heatStep, historyForPiece, maxOD, placeFour, threadDial, threadPitch, tool, toolTipKStiffness, toolX, toolXIdeal, toolZ, workComplianceFor,
+  barCollision, cool, feedMm, heatStep, historyForPiece, maxOD, placeFour, threadDial, threadPitch, tool, toolCompliance, restBears, steadied, edgeLife, grab, toolX, toolXIdeal, toolZ, workComplianceFor,
   tailHole, tailAxisOffset, tailSupported, spindleStiff, bearingRa,
-  BUE_RADIAL, E_HSS, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
+  BUE_RADIAL, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
 import {
@@ -174,6 +174,9 @@ function engageThread(st: LatheState, wp: Workpiece, phase: number, rep: FrameRe
   }
 }
 
+/** A blade longer than this many times its width snaps if it chatters. [BAL] */
+export const SNAP = 6;
+
 /** Width of the flat on a threading tool's point, mm. */
 export const threadFlat = (t: Tool) => 2 * t.noseRadius;
 
@@ -328,7 +331,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   const f = revPerSec > 0 ? pathLen / (revPerSec * Math.max(dt, 1e-6)) : 0; // mm/rev actually produced
   const isBore = t.kind === 'boring';
   const sgn = isBore ? -1 : 1;
-  const kTool = toolTipKStiffness(st.cond.gib);
+  const own = t.own, push = own?.push ?? 1;
   const frac = takeUpFraction(st.cond.gib);
   const sl = st.x;
   const pLoad = isBore ? sl.p - frac * (sl.p - (sl.s - sl.b)) : sl.p + frac * (sl.s - sl.p);
@@ -337,22 +340,22 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   const vc = cuttingSpeed(rpm, D);
   let h = chipThickness(Math.max(f, 1e-4));
   const wear0 = st.wear[st.toolId] ?? 0;
-  let kc = specificCuttingForce(m, h, t.rakeDeg, wear0);
+  let kc = specificCuttingForce(m, h, t.rakeDeg, wear0) * (own?.kc ?? 1);
   const cwFn = workComplianceFor(st, wp, m);
   const zc = z1 + t.noseRadius;
-  const cW = cwFn(clamp(zc, 0, wp.zEnd)) + 1 / spindleStiff(st);
-  let cBar = 0;
-  if (isBore) cBar = (Math.max(wp.zEnd - z1 + 8, 10) ** 3) / (3 * E_HSS * secondMoment(t.diameter ?? 8));
-  const cT = 1 / kTool + cBar;
+  const steady = restBears(st, wp, z1, x1);
+  const cW = steadied(st, cwFn(clamp(zc, 0, wp.zEnd)), steady) + 1 / spindleStiff(st);
+  const cT = toolCompliance(st, wp, z1);
   // forces from the lagged depth (frames are short; this converges as the cut settles)
   const apLag = st.live.lastAp;
   const Fc = kc * apLag * Math.max(f, 0);
-  const Fp = 0.4 * Fc;
+  const Fp = 0.4 * push * Fc;
   const dW = Fp * cW, dTl = Fp * cT;
   const bue = st.lube === 'dry' && vc > 0 && vc < m.vBue;
   const rub = st.live.engaged && (h < H_MIN || apLag < 0.01 || wear0 > 0.8);
-  const floor = t.toolMaterial === 'hss' ? 0.4 : 0.3;
+  const floor = own?.edge ?? (t.toolMaterial === 'hss' ? 0.4 : 0.3);
   let ra = Math.max(floor, raTheoretical(Math.max(f, 0.005), Math.max(t.noseRadius, 0.05))) * (1 + 2 * wear0 * wear0);
+  if (steady) ra = Math.max(ra, st.rest!.ra);
   ra *= bearingRa(st);
   if (bue) ra *= 3;
   if (st.live.chatter) ra *= 4;
@@ -479,7 +482,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     const A = removed / helixStamps;
     contactLen = Math.max((vStats.touched / helixStamps) * DZ * 2, 0.1); // 60° flank: contact ≈ 2 × its axial span
     h = clamp(A / contactLen, 0.01, 0.4);
-    kc = specificCuttingForce(m, h, t.rakeDeg, wear0);
+    kc = specificCuttingForce(m, h, t.rakeDeg, wear0) * (own?.kc ?? 1);
   }
 
   // ---- 5. Frame physics from what was actually removed ----
@@ -526,13 +529,21 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     const pW = (FcNow * vc) / 60 + drillP;
     const kEff = 1 / (cW + cT);
     const width = t.kind === 'parting' ? (t.width ?? 2) : contactLen > 0 ? contactLen : apEff;
-    const blim = chatterLimit(kEff, ZETA, kc) * (t.kind === 'parting' ? 1.6 : 1);
+    const blim = (chatterLimit(kEff, ZETA, kc) * (t.kind === 'parting' ? 1.6 : 1)) / (push * grab(t, m));
     const chatter = f > 0.003 && width > blim && apEff > 0.02;
+    // a thin blade ground too long for its width: the first chatter snaps it
+    if (chatter && t.kind === 'parting' && own?.deep && own.deep > SNAP * (t.width ?? 2) && wear0 < 1.2) {
+      st.wear[st.toolId] = 1.2;
+      st.live.chatter = true;
+      rep.events.push({ type: 'crash', message: `Snap. The blade’s ${own.deep} mm long and only ${(t.width ?? 2).toFixed(2)} wide: it let go when it chattered. Grind it back, or design a shorter one.` });
+      Object.assign(st, { spindleOn: false }); rep.stall = true;
+      return rep;
+    }
     const mass = massKg(wp, m.density);
     const T = 20 + LUBE[st.lube].temp * cookTemperatureRise(m, kc, Math.max(vc, 1), Math.max(h, 0.005));
     const soften = T > SOFTEN_C[t.toolMaterial];
     const life = t.toolMaterial === 'hss' ? m.taylor.hss : m.taylor.carbide;
-    const TL = taylorLife(Math.max(vc, 1) / LUBE[st.lube].life, life.n, life.C);
+    const TL = taylorLife(Math.max(vc, 1) / LUBE[st.lube].life, life.n, life.C) * edgeLife(t, m);
     // rubbing: dwelling against the work, or skimming so little that the edge can't form a chip.
     // Sliding back over an already-finished surface (nothing coming off) is not rubbing.
     const isRub = pathLen < 1e-6 ? true : removedByTool > 1e-6 && (f < 0.004 || h < H_MIN || ap < 0.01);

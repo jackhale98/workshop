@@ -26,9 +26,9 @@ export function specificCuttingForce(m: Material, h: number, rakeDeg: number, we
 export const chipThickness = (f: number, kappaDeg = 75) => f * Math.sin((kappaDeg * Math.PI) / 180);
 
 /** §4.2 forces, N. Passive/feed ratios [BAL][VERIFY]. */
-export function forces(kc: number, ap: number, f: number) {
+export function forces(kc: number, ap: number, f: number, push = 1) {
   const Fc = kc * Math.max(ap, 0) * f;
-  return { Fc, Fp: 0.4 * Fc, Ff: 0.5 * Fc };
+  return { Fc, Fp: 0.4 * push * Fc, Ff: 0.5 * Fc };
 }
 
 /** §4.3 cutting power, W. Fc N, vc m/min. */

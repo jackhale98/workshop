@@ -8,10 +8,10 @@ import { presetSection } from './Segments';
 const INK = '#1b1d21', SOFT = '#efe9dc', MUTE = '#6b6f76', RED = '#b23a2a', GOOD = '#2f6b3a';
 
 /** A station: everything inside is one big tap target, with its label under it. */
-function Station({ x, y, w, h, label, sub, to, section, children, alert }: {
-  x: number; y: number; w: number; h: number; label: string; sub?: string; to: Screen; section?: [string, string]; children: ReactNode; alert?: number;
+function Station({ x, y, w, h, label, sub, to, section, tab, children, alert }: {
+  x: number; y: number; w: number; h: number; label: string; sub?: string; to: Screen; section?: [string, string]; /** the lathe's tab */ tab?: 'restore'; children: ReactNode; alert?: number;
 }) {
-  const go = () => { if (section) presetSection(section[0], section[1]); setUI({ screen: to }); };
+  const go = () => { if (section) presetSection(section[0], section[1]); setUI({ screen: to, ...(tab && to === 'lathe' ? { latheTab: tab } : {}) }); };
   return (
     <g className="station" role="button" tabIndex={0} aria-label={`${label}${sub ? ` — ${sub}` : ''}`} data-coach={`floor:${to}`}
       onClick={go} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }}>
@@ -66,7 +66,7 @@ export function ShopFloor({ g, unread }: { g: GameState; unread: number }) {
       <path d="M22 554 H92" stroke="#fffdf8" strokeWidth="7" />
       <path d="M22 554 A70 70 0 0 1 92 484" fill="none" stroke={MUTE} strokeDasharray="3 3" />
 
-      <Station x={14} y={14} w={186} h={96} label="TOOLING" sub={`${made}/${TOOLING_IDS.length} made`} to="mill" section={['mill-tab', 'tooling']}>
+      <Station x={14} y={14} w={186} h={96} label="TOOLING" sub={`${made}/${TOOLING_IDS.length} made`} to={g.hasMill || g.hasVSlide ? 'mill' : 'lathe'} section={g.hasMill || g.hasVSlide ? ['mill-tab', 'tooling'] : ['restore', 'tooling']} tab="restore">
         <ShadowBoard g={g} x={22} y={20} />
       </Station>
 
@@ -105,7 +105,7 @@ export function ShopFloor({ g, unread }: { g: GameState; unread: number }) {
       </Station>
 
       {/* the bench: vise, grinder, and the parts tray */}
-      <Station x={14} y={250} w={262} h={106} label="BENCH · PARTS TRAY" sub={g.parts.length ? `${g.parts.length} part${g.parts.length > 1 ? 's' : ''}` : 'empty'} to="jobs" section={['jobs', 'bench']}>
+      <Station x={14} y={250} w={262} h={106} label="BENCH · PARTS TRAY" sub={g.parts.length ? `${g.parts.length} part${g.parts.length > 1 ? 's' : ''}` : 'empty'} to="jobs" section={['jobs', 'tray']}>
         <g stroke={INK} strokeWidth="1.4">
           <rect x={22} y={258} width={246} height={60} fill={SOFT} />
           <rect x={30} y={266} width={30} height={20} fill="#fffdf8" /><path d="M34 286 V296 M56 286 V296" />   {/* vise */}

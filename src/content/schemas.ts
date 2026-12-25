@@ -41,6 +41,19 @@ export const ToolSchema = z.object({
   minBore: z.number().optional(),           // boring bar: smallest bore it enters, mm
   includedDeg: z.number().optional(),       // threading tool: included angle of the form, degrees
   priceIndex: z.number(),
+  /** one the player designed and made (game/design): what its own shape and making do to the cut */
+  own: z.object({
+    /** boring bar: it stands this far out of the holder whatever the bore's depth, mm; stiffness of what it's made of, N/mm²; how well its shank sits (≥ 1) */
+    out: z.number().optional(), E: z.number().optional(), rock: z.number().optional(),
+    /** grooving blade: how deep it goes before its shoulder meets the work, mm */
+    deep: z.number().optional(),
+    /** cutting force, and how hard it pushes back from the work, against the standard tool */
+    kc: z.number(), push: z.number(),
+    /** the finest finish the edge leaves, µm Ra; its life against a standard HSS edge */
+    edge: z.number(), life: z.number(),
+    /** where the tip sits in the post */
+    off: z.object({ x: z.number(), z: z.number() }),
+  }).optional(),
 });
 export type Tool = z.infer<typeof ToolSchema>;
 

@@ -51,6 +51,8 @@ export type Feature =
   | { kind: 'holes'; label: string; pts: [number, number][]; dia: number; pos: number }
   /** drilled across, through, at s from the end: its diameter (a drill's), and ± on where it is */
   | { kind: 'xhole'; label: string; s: number; dia: number; pos: number }
+  /** turned: a groove round the outside (circlip, O-ring) from s to s + w, by the diameter at its bottom, its width (+wPlus) and where it starts (± pos) */
+  | { kind: 'groove'; label: string; s: number; w: number; wPlus: number; nominal: number; plus: number; minus: number; pos: number }
   | { kind: 'thread'; label: string; spec: ThreadKey | 'custom'; /** a generated job's thread and nut, and its name */ stud?: StudSpec; name?: string; /** lead: how far N pitches may be off over this length, mm */ lead?: { over: number; max: number } };
 
 export type ThreadKey = 'axle-stud' | 'm10' | 'm12-screw';
@@ -192,6 +194,12 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       worst = Math.max(worst, res.worst);
       continue;
     }
+    if (f.kind === 'groove') {
+      const res = grooveCheck(part, f);
+      for (const c of res.checks) checks.push(c);
+      worst = Math.max(worst, res.worst);
+      continue;
+    }
     if (f.kind === 'tir') {
       const t = tirOf(part, f.s0, f.s1, f.r0, f.r1);
       const ok = t <= f.max + 1e-9;
@@ -228,6 +236,37 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
   }
   if (finish === 0) finish = null;   // nothing turned on the drawing
   return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst, finish, length: part.zEnd, pulledBy: part.pulledBy };
+}
+
+/** The groove nearest where the drawing has one, by a groove micrometer and a rule along the shaft (all from the end). */
+export function grooveAt(part: Workpiece, s: number, w: number) {
+  const DZ = 0.05, r = (at: number) => { const i = idxFromEnd(part, at); return i >= 0 && i < part.n && solidAt(part, i) ? part.outer.r[i] : null; };
+  const from = Math.max(0.3, s - 1.2), to = Math.min(part.zEnd - 0.3, s + w + 1.2);
+  let floor = Infinity, top = 0;
+  for (let x = from; x <= to; x += DZ) { const v = r(x); if (v != null) { floor = Math.min(floor, v); top = Math.max(top, v); } }
+  if (!isFinite(floor) || top - floor < 0.05) return null;
+  const half = (floor + top) / 2;
+  let a = -1, b = -1;
+  for (let x = from; x <= to; x += DZ) { const v = r(x); if (v != null && v < half) { if (a < 0) a = x; b = x + DZ; } }
+  // the bottom, clear of the corners
+  let hi = 0; for (let x = a + 0.15; x < b - 0.15; x += DZ) hi = Math.max(hi, r(x) ?? 0);
+  return { from: a, width: b - a, dia: 2 * (hi || floor), low: 2 * floor };
+}
+
+function grooveCheck(part: Workpiece, f: Extract<Feature, { kind: 'groove' }>): { checks: FeatureCheck[]; worst: number } {
+  const g = grooveAt(part, f.s, f.w);
+  if (!g) return { checks: [{ label: f.label, spec: `${fmt(f.w, 2)} wide, Ø${fmt(f.nominal, 2)} at the bottom`, actual: 'not there', ok: false }], worst: 99 };
+  const hi = g.dia - f.nominal, lo = g.low - f.nominal;
+  const dOk = hi <= f.plus + 1e-9 && -lo <= f.minus + 1e-9, dr = Math.max(bandRatio(hi, f.plus, f.minus), bandRatio(lo, f.plus, f.minus));
+  const wd = g.width - f.w, wOk = wd <= f.wPlus + 0.026 && wd >= -0.026, off = Math.abs(g.from - f.s), pOk = off <= f.pos + 0.026;
+  return {
+    checks: [
+      { label: `${f.label} width`, spec: `${fmt(f.w, 2)} +${f.wPlus}/−0`, actual: fmt(g.width, 2), ok: wOk },
+      { label: `${f.label} bottom Ø`, spec: `Ø${fmt(f.nominal, 2)} +${f.plus}/−${f.minus}`, actual: `Ø${fmt(g.dia)}`, ok: dOk, marginal: !dOk && dr <= MARGINAL },
+      { label: `${f.label} from the end`, spec: `${fmt(f.s, 1)} ±${f.pos}`, actual: fmt(g.from, 2), ok: pOk },
+    ],
+    worst: Math.max(dr, wOk ? 0.5 : 2, pOk ? off / f.pos * 0.8 : 2),
+  };
 }
 
 /** The part's radius over [s0, s1] (the crown a keyway is cut from), from what was turned. */

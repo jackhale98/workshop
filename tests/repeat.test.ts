@@ -175,7 +175,8 @@ describe('free play', () => {
     expect(G.buyStock(g, 0)).toBeNull(); expect(g.cash).toBeGreaterThanOrEqual(cash);
     const offers = g.jobs.filter((j) => j.gen);
     expect(offers.length).toBeGreaterThan(5);
-    expect(offers.filter((j) => jobReach(g, j).status === 'no').map((j) => j.title)).toEqual([]);
+    // everything's there, but a hole or a groove of its own size may still want a tool drawn for it
+    expect(offers.filter((j) => { const r = jobReach(g, j); return r.status === 'no' && !r.ways.some((w) => w.steps.every((u) => u.where === 'design')); }).map((j) => j.title)).toEqual([]);
     expect(g.jobs.some((j) => j.key)).toBe(false);
   });
 });

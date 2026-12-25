@@ -1,4 +1,4 @@
-import { useEffect, useState, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { act, getRoot, setUI, useGame, useUI, type Screen, leaveDemo } from '../app/store';
 import * as G from '../game/state';
 import { Shop } from './Shop';
@@ -13,6 +13,9 @@ import { MillScreen } from './Mill';
 import { Settings } from './Settings';
 import { NavIcon } from './Segments';
 import { BrokenSaveScreen, Guard, SavingNotice } from './Recovery';
+import { Dialog } from './Dialog';
+import { Morning } from './Morning';
+import { ConfirmBody } from './Confirm';
 
 const NAV: { id: Screen; label: string; short?: string }[] = [
   { id: 'shop', label: 'Shop' },
@@ -35,7 +38,7 @@ export function App() {
   useEffect(() => {
     if (!ui.toast) return;
     const id = ui.toast.id;
-    const t = setTimeout(() => { if (getRoot().ui.toast?.id === id) setUI({ toast: null }); }, 4200);
+    const t = setTimeout(() => { if (getRoot().ui.toast?.id === id) setUI({ toast: null }); }, ui.toast.action ? 9000 : Math.max(4200, ui.toast.text.length * 60));
     return () => clearTimeout(t);
   }, [ui.toast]);
 
@@ -57,34 +60,39 @@ export function App() {
     if (!top || !nav) return;
     const set = () => {
       document.documentElement.style.setProperty('--hdr-top', `${top.offsetHeight}px`);
-      document.documentElement.style.setProperty('--hdr', `${top.offsetHeight + nav.offsetHeight}px`);
+      // on a phone held sideways the two share a row
+      const row = Math.abs(nav.offsetTop - top.offsetTop) < 4;
+      document.documentElement.style.setProperty('--hdr', `${row ? Math.max(top.offsetHeight, nav.offsetHeight) : top.offsetHeight + nav.offsetHeight}px`);
     };
     set();
     const ro = new ResizeObserver(set); ro.observe(top); ro.observe(nav);
-    return () => ro.disconnect();
+    window.addEventListener('resize', set);
+    return () => { ro.disconnect(); window.removeEventListener('resize', set); };
   }, [!!ui.broken]);
   if (ui.broken) return <>
     <BrokenSaveScreen />
-    {ui.toast && <div className={`toast ${ui.toast.kind}`} role="status" onClick={() => setUI({ toast: null })}>{ui.toast.text}</div>}
+    <Toast />
   </>;
-  return (
+  // the mill has its place in the row once there's something to mill on
+  const stations = NAV.filter((n) => n.id !== 'mill' || g.hasMill || g.hasVSlide || ui.screen === 'mill');
+  return <>
     <div className="app">
       <div className="topbar">
         <div className="brand">WORKSHOP</div>
         <div className="stat"><span className="label">Day</span><b>{g.day}</b></div>
         <div className="stat"><span className="label">Clock</span><b className={g.minute > G.DAY_MINUTES ? 'warn' : ''}>{G.clock(g)}</b></div>
-        <div className="stat"><span className="label">Cash</span><b>{g.cash.toFixed(0)} ¤</b></div>
+        <div className="stat"><span className="label">Cash{g.owed > 0 && <span className="owed"> · owe {Math.ceil(g.owed)}</span>}</span><b className={g.cash < 0 ? 'bad' : ''}>{Math.floor(g.cash)} ¤</b></div>
         <div className="spacer" />
         <button className={`btn sm settings-btn ${ui.screen === 'settings' ? 'on' : ''}`} aria-label="Settings" title="Settings: careers, backups, sound" onClick={() => setUI({ screen: 'settings' })}>⚙</button>
-        <button className={`btn sm ${armed ? 'danger' : ''}`} style={{ margin: 8 }} onClick={() => {
+        <button className={`btn sm end-day ${armed ? 'danger' : ''}`} onClick={() => {
           if (g.minute < 120 && !armed) { setArmed(true); return; }
           setArmed(false);
           act((d) => G.endDay(d));
         }}>{armed ? 'Tap again to end' : 'End day'}</button>
       </div>
       <nav className="nav" aria-label="Stations">
-        {NAV.map((n) => (
-          <button key={n.id} data-coach={`nav:${n.id}`} className={ui.screen === n.id || (n.id === 'ledger' && ui.screen === 'log') ? 'on' : ''} onClick={() => setUI({ screen: n.id })}>
+        {stations.map((n) => (
+          <button key={n.id} data-coach={`nav:${n.id}`} className={ui.screen === n.id || (n.id === 'ledger' && ui.screen === 'log') ? 'on' : ''} aria-current={ui.screen === n.id ? 'page' : undefined} onClick={() => setUI({ screen: n.id })}>
             <NavIcon id={n.id} />
             <span className="nav-label">{n.short ? <><span className="long">{n.label}</span><span className="short">{n.short}</span></> : n.label}</span>
             {n.id === 'jobs' && offered > 0 && <span className="dot" aria-label={`${offered} new offers`} />}
@@ -111,8 +119,21 @@ export function App() {
       <div className="footer-note">
         {ui.demo ? 'Demo shop: nothing here is saved.' : ui.saving !== 'ok' ? 'Not saving at the moment.' : 'Your shop saves itself as you go.'}
       </div>
-      {ui.toast && <div className={`toast ${ui.toast.kind}`} role="status" onClick={() => setUI({ toast: null })}>{ui.toast.text}</div>}
-      <Guard key={ui.modal ? JSON.stringify(ui.modal).slice(0, 80) : 'none'} name="this card"><ModalHost /></Guard>
+    </div>
+    <Guard key={ui.modal ? JSON.stringify(ui.modal).slice(0, 80) : ui.morning ? `morning-${g.day}` : 'none'} name="this card"><ModalHost /></Guard>
+    <Toast />
+  </>;
+}
+
+function Toast() {
+  const { toast: t } = useUI();
+  if (!t) return <div role="status" className="toast-slot" />;
+  return (
+    <div role="status" className="toast-slot">
+      <div className={`toast ${t.kind}`} onClick={() => setUI({ toast: null })}>
+        <span>{t.text}</span>
+        {t.action && <button className="btn sm" onClick={(e) => { e.stopPropagation(); setUI({ toast: null }); t.action!.run(); }}>{t.action.label}</button>}
+      </div>
     </div>
   );
 }
@@ -120,10 +141,11 @@ export function App() {
 function ModalHost() {
   const ui = useUI();
   const g = useGame();
-  if (!ui.modal) return null;
-  const close = () => setUI({ modal: null });
-  let title = '', body: JSX.Element | null = null;
   const m = ui.modal;
+  if (!m) return ui.morning && g.lastDay && !ui.broken
+    ? <Dialog id="morning" title={`Day ${g.day}`} onClose={() => setUI({ morning: false })}><Morning onClose={() => setUI({ morning: false })} /></Dialog> : null;
+  const close = () => setUI({ modal: null });
+  let title = '', body: ReactNode = null;
   if (m.kind === 'note') {
     const n = g.notes.find((x) => x.id === m.id);
     if (!n) return null;
@@ -138,13 +160,7 @@ function ModalHost() {
   } else if (m.kind === 'job') { title = 'Job'; body = <JobModal jobId={m.jobId} />; }
   else if (m.kind === 'deliver') { title = 'Deliver'; body = <DeliverModal jobId={m.jobId} />; }
   else if (m.kind === 'report') { title = 'Inspection report'; body = <ReportModal jobId={m.jobId} />; }
-  else if (m.kind === 'text') { title = m.title; body = <p style={{ whiteSpace: 'pre-wrap' }}>{m.body}</p>; }
-  return (
-    <div className="modal-bg" onClick={close}>
-      <div className="modal" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <header><h2>{title}</h2><button className="btn sm" onClick={close}>Close</button></header>
-        <div className="body">{body}</div>
-      </div>
-    </div>
-  );
+  else if (m.kind === 'confirm') { title = m.title; body = <ConfirmBody m={m} />; }
+  else { title = m.title; body = <p style={{ whiteSpace: 'pre-wrap' }}>{m.body}</p>; }
+  return <Dialog id={`${m.kind}:${'jobId' in m ? m.jobId : 'id' in m ? m.id : title}`} title={title} onClose={close}>{body}</Dialog>;
 }

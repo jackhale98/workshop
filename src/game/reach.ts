@@ -7,11 +7,13 @@
  * "a stretch" at the point the story offers them [BAL]. The upgrades are tried one at a time on a copy of the
  * shop's view, so "what blocks it" is always a thing you can go and do.
  */
-import { INSTRUMENTS } from '../content/equipment';
-import { BEARING_GOOD, type MetricTrain } from '../sim/lathe';
+import { DRILLS, INSTRUMENTS } from '../content/equipment';
+import { barCompliance, BEARING_GOOD, toolById, type MetricTrain } from '../sim/lathe';
+import { secondMoment } from '../sim/physics';
 import { leadError, studOf, type Feature, type Job } from './jobs';
 import type { MillCond } from '../sim/mill';
-import { dividingSigma } from './tooling';
+import { blockOf, inService, mandrelOf, restOf, toolOf, type Design, type DesignKind } from './design';
+import { barAlign, dialSet, dividingSigma, softTir } from './tooling';
 import type { GameState } from './state';
 
 /** What the estimate needs to know about the shop. */
@@ -36,7 +38,21 @@ export interface ShopView {
   /** the dividing head's 1σ on a division, degrees (null: none) */
   dividing: number | null;
   millOwned: boolean; mill: MillCond;
+  /** boring bars: how fat, how deep they go (null: as deep as you slide them out), and how much they spring at a depth, mm/N */
+  bars: { d: number; deep: number | null; give: (depth: number) => number }[];
+  /** grooving blades narrower than the parting blade */
+  blades: { w: number; deep: number }[];
+  /** a travelling steady, a solid tool block */
+  rest: { k: number; lo: number; hi: number } | null; block: number;
+  mandrels: { dia: number; diaMax: number; tir: number }[];
+  /** the ready drawings: how closely the cross-slide sets (mm on Ø), whether the lathe's been lined up to a test bar */
+  dial: number; testBar: boolean;
+  /** your own design still to make: whatever would suit the job */
+  design: Set<DesignKind>;
 }
+
+/** A sensible bar for a hole, before it's designed: as fat as goes in, as long as it's deep. */
+const barFor = (bore: number, depth: number) => { const d = Math.min(15, Math.floor((bore - 1.6) * 2) / 2); return { d, deep: depth + 2, give: () => (1.15 * (depth + 11) ** 3) / (3 * 200000 * secondMoment(d)) }; };
 
 /** A small used mill as it comes, for planning before there is one. [BAL] */
 const TYPICAL_MILL: MillCond = { bx: 0.35, by: 0.22, bz: 0.08, stiff: 4000, runout: 0.004, tram: 0.0035, skew: 0.004 };
@@ -44,7 +60,7 @@ const TYPICAL_MILL: MillCond = { bx: 0.35, by: 0.22, bz: 0.08, stiff: 4000, runo
 export function shopView(g: GameState): ShopView {
   const c = g.lathe.sim?.cond;
   const cs = g.tooling?.['carriage-stop'];
-  return {
+  const v: ShopView = {
     backlash: c?.backlashX ?? 0.38,
     gibOk: !!g.lathe.gibAdjusted,
     bearing: c?.bearing ?? BEARING_GOOD,
@@ -60,48 +76,79 @@ export function shopView(g: GameState): ShopView {
     stopRepeat: cs?.made ? cs.q.repeat ?? 0.01 : null,
     vslide: !!g.hasVSlide, endmills: !!g.kit?.includes('endmills'), collet: !!g.kit?.includes('collet'), edge: !!g.kit?.includes('edgefinder'), colletBlock: !!g.kit?.includes('colletblock'), dividing: dividingSigma(g.tooling ?? ({} as never)),
     millOwned: !!g.hasMill, mill: { ...(g.mill?.cond ?? TYPICAL_MILL) },
+    bars: [{ d: 8, deep: null, give: (z) => barCompliance(OLD_BAR, z) }], blades: [{ w: 2, deep: 99 }], rest: null, block: 1, design: new Set(),
+    mandrels: g.tooling?.mandrel?.made ? [{ dia: g.tooling.mandrel.q.dia ?? 15.86, diaMax: g.tooling.mandrel.q.diaMax ?? 15.88, tir: g.tooling.mandrel.q.tir ?? 0.05 }] : [],
+    dial: g.tooling?.['big-dial']?.made ? dialSet(g.tooling['big-dial'].q.k) : 0.006, testBar: !!g.tooling?.['test-bar']?.made,
   };
+  for (const d of inService(g)) addDesign(v, d);
+  return v;
+}
+const OLD_BAR = toolById(null, 'hss-boring');
+
+/** Put one of the player's own tools into the estimate (made, or as drawn: "what if"). */
+export function addDesign(v: ShopView, d: Pick<Design, 'id' | 'kind' | 'p' | 'mat' | 'name' | 'mark' | 'made'>) {
+  if (d.kind === 'bar') { const t = toolOf(d)!; v.bars = [...v.bars, { d: t.diameter!, deep: t.own!.out! - 6, give: (z) => barCompliance(t, z) }]; }
+  if (d.kind === 'groover') { const t = toolOf(d)!; v.blades = [...v.blades, { w: t.width!, deep: t.own!.deep! }]; }
+  if (d.kind === 'rest') { const r = restOf(d); if (!v.rest || r.lo < v.rest.lo) v.rest = r; }
+  if (d.kind === 'block') v.block = Math.max(v.block, blockOf(d).k);
+  if (d.kind === 'mandrel') v.mandrels = [...v.mandrels, mandrelOf(d)];
 }
 
 /* ---------------- upgrades: one thing you can go and do ---------------- */
 
-export type Where = 'restore' | 'market' | 'tooling' | 'project' | 'mill';
-export interface Upgrade { id: string; label: string; where: Where; price?: number; /** done first, if it isn't */ after?: string; open: (g: GameState, v: ShopView) => boolean; apply: (v: ShopView) => void }
+export type Where = 'restore' | 'market' | 'tooling' | 'project' | 'mill' | 'design';
+export interface Upgrade { id: string; label: string; where: Where; /** a tool of the player's own, to be drawn to suit */ design?: DesignKind; price?: number; /** the kinds of feature it makes any difference to */ helps: Feature['kind'][]; /** done first, if it isn't */ after?: string; open: (g: GameState, v: ShopView) => boolean; apply: (v: ShopView) => void }
 
+const TURNED: Feature['kind'][] = ['od', 'id', 'groove'];
+const MILLED: Feature['kind'][] = ['keyway', 'flat', 'xhole', 'flats', 'holes'];
+const AXES: Feature['kind'][] = ['tir', 'ecc'];
 const instrumentUpgrade = (id: string, price: number): Upgrade => ({
-  id, label: `Buy the ${INSTRUMENTS[id].name.replace(/ \(.*\)$/, '').replace(/^\w/, (x) => x.toLowerCase())}`, where: 'market', price,
+  id, helps: id === 'tele-gauge' ? ['id'] : id === 'dti' || id === 'dial-ind' ? AXES : ['od', 'groove', ...MILLED], label: `Buy the ${INSTRUMENTS[id].name.replace(/ \(.*\)$/, '').replace(/^\w/, (x) => x.toLowerCase())}`, where: 'market', price,
   open: (_g, v) => !v.instruments.has(id), apply: (v) => { v.instruments.add(id); },
 });
 
+const ownTool = (kind: DesignKind, helps: Feature['kind'][], label: string): Upgrade => ({
+  id: `own-${kind}`, helps, label, where: 'design', design: kind,
+  open: (g, v) => !g.lathe.seized && !v.design.has(kind), apply: (v) => { v.design.add(kind); },
+});
+
 export const UPGRADES: Upgrade[] = [
-  { id: 'cross-nut', label: 'R1: make a new cross-slide nut', where: 'restore', open: (g) => !g.lathe.nutInstalled, apply: (v) => { v.backlash = 0.05; } },
-  { id: 'gib', label: 'R2: adjust the cross-slide gib', where: 'restore', open: (_g, v) => !v.gibOk, apply: (v) => { v.gibOk = true; } },
-  { id: 'tail-stud', label: 'R3: a new tailstock clamp stud (your first thread)', where: 'restore', open: (_g, v) => !v.tailLocked, apply: (v) => { v.tailLocked = true; v.threads = true; } },
-  { id: 'tailstock', label: 'R4: line the tailstock up with the spindle', where: 'restore', after: 'tail-stud', open: (_g, v) => !v.tailAligned, apply: (v) => { v.tailLocked = true; v.threads = true; v.tailAligned = true; } },
-  { id: 'bearings', label: 'R5: take up the headstock bearings', where: 'restore', open: (_g, v) => v.bearing > 0.02, apply: (v) => { v.bearing = BEARING_GOOD; } },
+  { id: 'cross-nut', helps: [...TURNED, ...MILLED], label: 'R1: make a new cross-slide nut', where: 'restore', open: (g) => !g.lathe.nutInstalled, apply: (v) => { v.backlash = 0.05; } },
+  { id: 'gib', helps: [...TURNED, ...MILLED], label: 'R2: adjust the cross-slide gib', where: 'restore', open: (_g, v) => !v.gibOk, apply: (v) => { v.gibOk = true; } },
+  { id: 'tail-stud', helps: ['od', 'tir', 'thread'], label: 'R3: a new tailstock clamp stud (your first thread)', where: 'restore', open: (_g, v) => !v.tailLocked, apply: (v) => { v.tailLocked = true; v.threads = true; } },
+  { id: 'tailstock', helps: ['od'], label: 'R4: line the tailstock up with the spindle', where: 'restore', after: 'tail-stud', open: (_g, v) => !v.tailAligned, apply: (v) => { v.tailLocked = true; v.threads = true; v.tailAligned = true; } },
+  { id: 'bearings', helps: [...TURNED, ...AXES], label: 'R5: take up the headstock bearings', where: 'restore', open: (_g, v) => v.bearing > 0.02, apply: (v) => { v.bearing = BEARING_GOOD; } },
   instrumentUpgrade('mic-0-1', 60),
   instrumentUpgrade('mic-25-50', 70),
   instrumentUpgrade('tele-gauge', 30),
   instrumentUpgrade('dti', 70),
   instrumentUpgrade('dial-ind', 35),
-  { id: 'fourjaw', label: 'Buy the four-jaw chuck', where: 'market', price: 120, open: (_g, v) => !v.fourJaw, apply: (v) => { v.fourJaw = true; } },
-  { id: 'carriage-stop', label: 'Make a carriage stop', where: 'tooling', open: (_g, v) => v.stopRepeat == null, apply: (v) => { v.stopRepeat = 0.006; } },
-  { id: 'vslide', label: 'Buy the vertical slide', where: 'market', price: 95, open: (_g, v) => !v.vslide, apply: (v) => { v.vslide = true; } },
-  { id: 'endmills', label: 'Buy a set of end mills', where: 'market', price: 35, open: (_g, v) => !v.endmills, apply: (v) => { v.endmills = true; } },
-  { id: 'collet', label: 'Buy a collet chuck for the lathe', where: 'market', price: 60, open: (_g, v) => !v.collet, apply: (v) => { v.collet = true; } },
-  { id: 'edgefinder', label: 'Buy an edge finder', where: 'market', price: 25, open: (_g, v) => !v.edge, apply: (v) => { v.edge = true; } },
-  { id: 'colletblock', label: 'Buy square and hex collet blocks', where: 'market', price: 45, open: (_g, v) => !v.colletBlock, apply: (v) => { v.colletBlock = true; } },
+  { id: 'fourjaw', helps: AXES, label: 'Buy the four-jaw chuck', where: 'market', price: 120, open: (_g, v) => !v.fourJaw, apply: (v) => { v.fourJaw = true; } },
+  { id: 'carriage-stop', helps: ['length'], label: 'Make a carriage stop', where: 'tooling', open: (_g, v) => v.stopRepeat == null, apply: (v) => { v.stopRepeat = 0.006; } },
+  { id: 'vslide', helps: MILLED, label: 'Buy the vertical slide', where: 'market', price: 95, open: (_g, v) => !v.vslide, apply: (v) => { v.vslide = true; } },
+  { id: 'endmills', helps: MILLED, label: 'Buy a set of end mills', where: 'market', price: 35, open: (_g, v) => !v.endmills, apply: (v) => { v.endmills = true; } },
+  { id: 'collet', helps: MILLED, label: 'Buy a collet chuck for the lathe', where: 'market', price: 60, open: (_g, v) => !v.collet, apply: (v) => { v.collet = true; } },
+  { id: 'edgefinder', helps: MILLED, label: 'Buy an edge finder', where: 'market', price: 25, open: (_g, v) => !v.edge, apply: (v) => { v.edge = true; } },
+  { id: 'colletblock', helps: ['flats'], label: 'Buy square and hex collet blocks', where: 'market', price: 45, open: (_g, v) => !v.colletBlock, apply: (v) => { v.colletBlock = true; } },
   {
-    id: 'dividinghead', label: 'Make the dividing head (a spindle on the lathe, a body on the mill)', where: 'tooling',
+    id: 'dividinghead', helps: ['flats'], label: 'Make the dividing head (a spindle on the lathe, a body on the mill)', where: 'tooling',
     open: (_g, v) => v.dividing == null, apply: (v) => { v.dividing = 0.02; v.millOwned = true; },
   },
-  { id: 'mill', label: 'Buy the vertical mill', where: 'market', price: 420, open: (_g, v) => !v.millOwned, apply: (v) => { v.millOwned = true; } },
-  { id: 'm1', label: 'M1: take up the mill’s table nuts', where: 'mill', open: (g) => !g.mill?.nutsDone, apply: (v) => { v.mill.bx = 0.04; v.mill.by = 0.03; } },
-  { id: 'm2', label: 'M2: adjust the mill’s gibs', where: 'mill', open: (g) => !g.mill?.gibDone, apply: (v) => { v.mill.stiff = 9000; } },
-  { id: 'm3', label: 'M3: tram the mill’s head', where: 'mill', open: (g) => !g.mill?.tramDone, apply: (v) => { v.mill.tram = 0.0001; } },
-  { id: 'm4', label: 'M4: square the mill’s vise', where: 'mill', open: (g) => !g.mill?.viseDone, apply: (v) => { v.mill.skew = 0.0001; } },
+  { id: 'mill', helps: MILLED, label: 'Buy the vertical mill', where: 'market', price: 420, open: (_g, v) => !v.millOwned, apply: (v) => { v.millOwned = true; } },
+  { id: 'm1', helps: MILLED, label: 'M1: take up the mill’s table nuts', where: 'mill', open: (g) => !g.mill?.nutsDone, apply: (v) => { v.mill.bx = 0.04; v.mill.by = 0.03; } },
+  { id: 'm2', helps: MILLED, label: 'M2: adjust the mill’s gibs', where: 'mill', open: (g) => !g.mill?.gibDone, apply: (v) => { v.mill.stiff = 9000; } },
+  { id: 'm3', helps: MILLED, label: 'M3: tram the mill’s head', where: 'mill', open: (g) => !g.mill?.tramDone, apply: (v) => { v.mill.tram = 0.0001; } },
+  { id: 'm4', helps: MILLED, label: 'M4: square the mill’s vise', where: 'mill', open: (g) => !g.mill?.viseDone, apply: (v) => { v.mill.skew = 0.0001; } },
+  ownTool('bar', ['id'], 'Design and make a boring bar to suit the hole'),
+  ownTool('groover', ['groove'], 'Design and grind a grooving tool to suit'),
+  ownTool('rest', ['od'], 'Design and make a travelling steady'),
+  ownTool('mandrel', ['tir'], 'Design and make a mandrel to suit its bore'),
+  { id: 'big-dial', helps: TURNED, label: 'Make the big cross-slide dial', where: 'tooling', open: (g, v) => !g.lathe.seized && v.dial > 0.005, apply: (v) => { v.dial = dialSet(0.5); } },
+  { id: 'bore-gauge', helps: ['id'], label: 'Make a bore gauge (for your test indicator)', where: 'tooling', after: 'dti', open: (_g, v) => !v.instruments.has('bore-gauge'), apply: (v) => { v.instruments.add('dti'); v.instruments.add('bore-gauge'); } },
+  { id: 'test-bar', helps: ['od', 'id'], label: 'Make a test bar and line the lathe up to it', where: 'tooling', after: 'tailstock', open: (_g, v) => !v.testBar, apply: (v) => { v.testBar = true; v.misalign = Math.min(v.misalign, barAlign(0.5)); v.tailLocked = v.threads = v.tailAligned = true; } },
+  { id: 'soft-jaws', helps: AXES, label: 'Make soft jaws for the three-jaw (on the mill)', where: 'tooling', open: (_g, v) => (v.millOwned || v.vslide) && v.chuckTir > softTir(1), apply: (v) => { v.chuckTir = Math.min(v.chuckTir, softTir(0.5)); } },
   {
-    id: 'gear127', label: 'Make the 127-tooth conversion gear', where: 'project',
+    id: 'gear127', helps: ['thread'], label: 'Make the 127-tooth conversion gear', where: 'project',
     open: (g, v) => !!g.flags.metricStory && v.metricTrain !== '127', apply: (v) => { v.metricTrain = '127'; },
   },
 ];
@@ -150,7 +197,8 @@ const SPINDLE_GUARD = 12; // the sim stops the spindle on unsupported work past 
 /** Turning a diameter: the terms a setup puts into it. */
 function turnTerms(v: ShopView, Lf: number, slender: number, out: number, supported: boolean): Term[] {
   const t: Term[] = [
-    { label: 'setting the dial (you)', mm: 0.008 },
+    { label: 'setting the dial (you)', mm: v.dial },
+    { label: 'the tool post giving', mm: 0.002 / v.block },
     { label: 'cross-slide backlash', mm: 0.1 * v.backlash },
     { label: 'the slack gib', mm: v.gibOk ? 0 : 0.006 },
     { label: 'loose headstock bearings', mm: 0.15 * Math.max(0, v.bearing - BEARING_GOOD) },
@@ -160,11 +208,28 @@ function turnTerms(v: ShopView, Lf: number, slender: number, out: number, suppor
     t.push({ label: 'the work springing away (no tailstock)', mm: 0.0002 * slender ** 3 });
   } else {
     // once R4's test cut is done, the tailstock is set to whatever the headstock does too: what's left is the residual
-    t.push(v.tailAligned ? { label: 'tailstock set-over (what R4 left)', mm: 0.004 } : { label: 'the tailstock off centre', mm: 2 * v.misalign * Lf + (2 * v.tailOff * Lf) / out });
-    t.push({ label: 'the work springing between centres', mm: 0.000006 * slender ** 3 });
+    t.push(v.tailAligned ? { label: 'tailstock set-over (what R4 left)', mm: v.testBar ? 0.0015 : 0.004 } : { label: 'the tailstock off centre', mm: 2 * v.misalign * Lf + (2 * v.tailOff * Lf) / out });
+    t.push({ label: 'the work springing between centres', mm: 0.000006 * slender ** 3 * steadyFactor(v, out / slender, out) });
   }
   return t;
 }
+
+/** How much of the spring is left with a steady behind the tool, for work this thick and long. */
+function steadyFactor(v: ShopView, dia: number, out: number): number {
+  const r = v.rest && dia >= v.rest.lo && dia <= v.rest.hi ? v.rest.k : v.design.has('rest') ? 6000 : 0;
+  return 1 / (1 + (r * out ** 3) / (48 * 200000 * secondMoment(dia)));
+}
+
+/** What the boring bar adds to a bore of this size and depth, and which one does it (null: none goes in). */
+function boreTerm(v: ShopView, bore: number, depth: number): Term | null {
+  const all = [...v.bars, ...(v.design.has('bar') && bore >= 5.6 ? [barFor(bore, depth)] : [])].filter((b) => bore >= b.d + 1.5 && (b.deep == null || b.deep >= depth));
+  if (!all.length) return null;
+  // the old bar's spring in an ordinary shallow bore is in the machine's own numbers already
+  const give = Math.min(...all.map((b) => b.give(depth)));
+  return { label: 'the boring bar springing', mm: 40 * Math.max(0, give - 3.4e-4) };
+}
+/** A drill that leaves this hole as it comes: size, near enough. */
+const drillFor = (f: { nominal: number; plus: number; minus: number }) => DRILLS.find((d) => !d.centre && d.dia + 0.06 >= f.nominal - f.minus && d.dia + 0.1 <= f.nominal + f.plus);
 
 /** The band the shop can hold on one feature, mm (a total band for sizes; TIR for runout; the error for a lead). */
 export function featureHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: Feature): Hold {
@@ -175,8 +240,14 @@ export function featureHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: 
       const m = measureTerm(v, f.kind, f.nominal);
       if (!m) return NONE;
       const opts: Hold[] = [];
+      if (f.kind === 'id') {
+        const bar = boreTerm(v, f.nominal, sh.len);
+        if (bar) opts.push(hold([...turnTerms(v, Lf, Math.min(sh.slender, SPINDLE_GUARD), sh.out, false), bar], m));
+        else if (drillFor(f)) opts.push(hold([{ label: 'the drill’s own size', mm: 0.08 }], m));
+        return sh.slender <= SPINDLE_GUARD ? opts[0] ?? NONE : NONE;
+      }
       if (sh.slender <= SPINDLE_GUARD) opts.push(hold(turnTerms(v, Lf, sh.slender, sh.out, false), m));
-      if (v.tailLocked && f.kind === 'od') opts.push(hold(turnTerms(v, Lf, sh.slender, sh.out, true), m));
+      if (v.tailLocked) opts.push(hold(turnTerms(v, Lf, sh.slender, sh.out, true), m));
       return opts.reduce((a, b) => (b.mm < a.mm ? b : a), NONE);
     }
     case 'length': {
@@ -193,7 +264,13 @@ export function featureHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: 
       const opts: Hold[] = [hold([{ label: 'the three-jaw’s run-out on re-chucking', mm: v.chuckTir + 0.005 }, brg])];
       const ind = measureTerm(v, 'runout', 0);
       if (v.fourJaw && ind) opts.push(hold([{ label: 'dialling it in, in the four-jaw', mm: 2 * ind.mm + 0.004 }, brg]));
-      if (v.tailLocked) opts.push(hold([{ label: 'centre holes and the dog', mm: 0.008 }, brg]));
+      // a bored part has no centre holes left: it takes a mandrel its bore fits
+      const bore = job.features.find((x) => x.kind === 'id') as { nominal: number } | undefined;
+      if (v.tailLocked && !bore) opts.push(hold([{ label: 'centre holes and the dog', mm: 0.008 }, brg]));
+      if (v.tailLocked && bore) {
+        const m = [...v.mandrels.filter((x) => bore.nominal >= x.dia - 0.02 && bore.nominal <= x.diaMax + 0.03), ...(v.design.has('mandrel') && bore.nominal >= 8 && bore.nominal <= 24 ? [{ tir: 0.01 }] : [])].sort((a, b) => a.tir - b.tir)[0];
+        if (m) opts.push(hold([{ label: 'the mandrel’s own run-out', mm: m.tir + 0.006 }, brg]));
+      }
       return opts.reduce((a, b) => (b.mm < a.mm ? b : a), NONE);
     }
     case 'ecc': {
@@ -203,6 +280,14 @@ export function featureHold(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: 
       return hold([{ label: 'setting the throw on the indicator', mm: 2 * ind.mm + 0.01 }]);
     }
     case 'keyway': case 'flat': case 'xhole': case 'flats': case 'holes': return millHold(v, job, f, sh);
+    case 'groove': {
+      const od = Math.max(...job.features.map((x) => (x.kind === 'od' ? x.nominal : 0)), f.nominal);
+      const need = (od - f.nominal) / 2;
+      if (!v.design.has('groover') && !v.blades.some((b) => b.w <= f.w + f.wPlus - 0.01 && b.deep >= need)) return NONE;
+      const m = measureTerm(v, 'od', f.nominal);
+      if (!m) return NONE;
+      return hold([{ label: 'setting the dial (you)', mm: v.dial + 0.004 }, { label: 'cross-slide backlash', mm: 0.1 * v.backlash }, { label: 'the slack gib', mm: v.gibOk ? 0 : 0.006 }], m);
+    }
     case 'thread': {
       const s = studOf(f);
       if (!v.threads) return NONE;
@@ -224,6 +309,7 @@ export function featureNeed(f: Feature): number | null {
     case 'thread': return f.lead ? f.lead.max : 1;
     case 'keyway': case 'flat': case 'flats': return f.plus + f.minus;
     case 'xhole': case 'holes': return 2 * f.pos;
+    case 'groove': return f.plus + f.minus;
   }
 }
 
@@ -333,7 +419,15 @@ function ratioFor(v: ShopView, job: Pick<Job, 'features' | 'qty'>) {
   return { features: out, ratio: out.reduce((a, x) => Math.max(a, x.ratio), 0) };
 }
 
-const cloneView = (v: ShopView): ShopView => ({ ...v, instruments: new Set(v.instruments), mill: { ...v.mill } });
+const cloneView = (v: ShopView): ShopView => ({ ...v, instruments: new Set(v.instruments), design: new Set(v.design), mill: { ...v.mill } });
+
+/** The same job with one more tool of the player's own in the shop, as drawn or as made: for the design bench. */
+export function reachWith(g: GameState, job: Pick<Job, 'features' | 'qty'>, d: Parameters<typeof addDesign>[1]) {
+  const v = shopView(g), now = ratioFor(v, job);
+  addDesign(v, d);
+  const then = ratioFor(v, job);
+  return { now: statusOf(now.ratio), then: statusOf(then.ratio), nowRatio: now.ratio, thenRatio: then.ratio };
+}
 
 export function jobReach(g: GameState, job: Pick<Job, 'features' | 'qty'>): JobReach {
   const v = shopView(g);
@@ -344,9 +438,10 @@ export function jobReach(g: GameState, job: Pick<Job, 'features' | 'qty'>): JobR
   const ways: WayUp[] = [];
   const short = now.features.map((f, i) => ({ f, i })).filter((x) => x.f.status !== 'ok').sort((a, b) => b.f.ratio - a.f.ratio);
   for (const { f, i } of short) {
+    const useful = open.filter((u) => u.helps.includes(f.kind));
     const one = (w: ShopView) => ratioFor(w, job).features[i].ratio;
     const mine: WayUp[] = [];
-    for (const u of open) {
+    for (const u of useful) {
       const w = cloneView(v); u.apply(w);
       const r = one(w);
       if (r < f.ratio * 0.97) mine.push({ steps: [u], ratio: r, status: statusOf(r), for: f.label });
@@ -354,7 +449,7 @@ export function jobReach(g: GameState, job: Pick<Job, 'features' | 'qty'>): JobR
     mine.sort((a, b) => a.ratio - b.ratio || (a.steps[0].price ?? 0) - (b.steps[0].price ?? 0));
     if (!mine.length || mine[0].status === 'no') {
       let found: WayUp | null = null;
-      const sets = (n: number, from = 0): Upgrade[][] => (n === 0 ? [[]] : open.slice(from).flatMap((u, j) => sets(n - 1, from + j + 1).map((rest) => [u, ...rest])));
+      const sets = (n: number, from = 0): Upgrade[][] => (n === 0 ? [[]] : useful.slice(from).flatMap((u, j) => sets(n - 1, from + j + 1).map((rest) => [u, ...rest])));
       for (let n = 2; n <= 3 && !found; n++) {
         for (const steps of sets(n)) {
           const w = cloneView(v); for (const u of steps) u.apply(w);

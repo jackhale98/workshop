@@ -103,7 +103,7 @@ const CORE: Record<CustomerId, Priority> = {
 };
 const SHAPES = ['pin', 'axle', 'spacers', 'bushing', 'shaft', 'stud', 'eccentric', 'block', 'keyed', 'flatted', 'clevis', 'squareend', 'hexend', 'bracket', 'squared'];
 /** shapes added since: rolled after the rest, so an old seed's customers keep their pay and fussiness */
-const LATER_SHAPES = ['octend', 'headed', 'flanged', 'collar'];
+const LATER_SHAPES = ['octend', 'headed', 'flanged', 'collar', 'grooved', 'sleeve', 'guide', 'spindle', 'roller', 'seat', 'coupling'];
 
 export const classicClient = (id: CustomerId): ClientProfile => ({ priorities: CUSTOMERS[id].priorities, pay: 1, fussy: 1, calls: 1, likes: {} });
 
