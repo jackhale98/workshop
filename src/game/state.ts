@@ -27,14 +27,17 @@ import {
 import type { MetricTrain } from '../sim/lathe';
 import { newTooling, TOOLING, type ToolingId, type ToolingState, dividingSigma } from './tooling';
 import { runStory } from './story';
+import { bill, canSlate, changeRel, earn, emptyScrapBin, newTally, pay, putOnSlate, type DayTally } from './money';
 
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
 export const RENT = 40;
+/** the mill's share of the weekly bill: its floor space and its motor [BAL] */
+export const MILL_RENT = 20;
 export const POWER_PER_SPINDLE_HOUR = 0.5;
-const BASE_PER_KG = 6; // ¤/kg for index 1.0 [BAL]
+export const BASE_PER_KG = 12; // ¤/kg for index 1.0: a scrapped bar should sting a little [BAL]
 
 export interface StockItem {
   /** round: dia is the diameter; square: dia is the width across flats */
@@ -54,6 +57,15 @@ export interface GameState {
   day: number;
   minute: number;
   cash: number;
+  /** bills and bar the till couldn't cover: comes out of later jobs (game/money) */
+  owed: number;
+  /** money in and out since opening, and yesterday's summary for the morning */
+  today: DayTally;
+  lastDay?: DaySummary;
+  /** scrapped today: the collector empties it overnight */
+  scrapBin?: PartItem[];
+  /** free play: everything owned, no bills, no deadlines */
+  free?: boolean;
   stock: StockItem[];
   parts: PartItem[];
   tools: string[];
@@ -80,6 +92,10 @@ export interface GameState {
     /** R4: times the tailstock's been set over and locked; and whether it's now on the spindle axis (to ~0.02 mm) */
     tailSetovers?: number;
     tailAligned?: boolean;
+    /** R2: the three gib screws, eighths of a turn from as found; how loose it was; and what the last tests felt like */
+    gibSet?: number[];
+    gibFound?: number;
+    gibFeel?: { rock?: string; wind?: string };
     /** R5: the headstock bearings — adjusted (and run in to check), and the last lift-test reading */
     bearingsAdjusted?: boolean;
     bearingRunIn?: boolean;
@@ -108,6 +124,15 @@ export interface GameState {
   stats: { scrap: number; jobsDone: number; earned: number };
 }
 
+/** The day just closed, for the card shown the next morning. */
+export interface DaySummary {
+  day: number; tally: DayTally; cash: number; owed: number;
+  /** it got to closing time in the middle of something */
+  late: boolean;
+  /** offers new this morning, offers that lapsed (titles), and job ids still on the bench */
+  offers: string[]; lapsed: string[]; bench: string[];
+}
+
 /**
  * A new career. `varied`: roll this run's lathe and market from the seed (game/variant) — the default for a new
  * career with no seed given; a fixed seed alone gives the classic Southfield (tests, tutorials).
@@ -117,7 +142,7 @@ export function newGame(seed?: string, opts: { varied?: boolean } = {}): GameSta
   seed ??= `ws-${Date.now().toString(36)}`;
   const v = varied ? rollVariant(seed) : null;
   const g: GameState = {
-    version: SAVE_VERSION, seed, day: 1, minute: 0, cash: 250,
+    version: SAVE_VERSION, seed, day: 1, minute: 0, cash: 250, owed: 0, today: newTally(),
     stock: [
       { id: 'stk-steel-scrap', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 110, label: 'Mild steel offcut Ø25.4 × 110 mm' },
       { id: 'stk-steel-2', materialId: 'steel-1018', shape: 'round', dia: 25.4, length: 150, label: 'Mild steel bar Ø25.4 × 150 mm' },
@@ -185,26 +210,53 @@ export const clock = (g: GameState) => {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 };
 
+/** Shop time passes. At 20:00 the shop shuts; a job that isn't finished carries on the next morning. */
 export function spend(g: GameState, minutes: number) {
-  g.minute += minutes;
-  if (g.minute >= MAX_MINUTES) {
-    log(g, 'Too late to keep going — locked up for the night.');
-    endDay(g);
+  let left = minutes;
+  while (g.minute + left >= MAX_MINUTES) {
+    left -= MAX_MINUTES - g.minute;
+    g.minute = MAX_MINUTES;
+    log(g, left > 1 ? 'Too late to keep going: locked up for the night, the rest of it in the morning.' : 'Too late to keep going: locked up for the night.');
+    endDay(g, true);
   }
+  g.minute += left;
 }
 
-export function endDay(g: GameState) {
+/** Days before someone with a job the story needs asks again. */
+export const ASK_AGAIN = 4;
+/** A key job back on the board, its time counted from today. */
+export function reofferJob(g: GameState, id: string) {
+  const j = g.jobs.find((x) => x.id === id); if (!j?.key || j.status !== 'declined') return;
+  const days = Math.max(1, j.deadlineDay - j.offeredDay);
+  j.status = 'offered'; j.offeredDay = g.day; j.deadlineDay = g.day + days;
+  delete j.declinedDay; delete j.dropped; delete j.result;
+}
+
+export function endDay(g: GameState, late = false) {
+  const closed = g.day;
+  const sim0 = g.lathe.sim;
+  if (sim0?.spindleOn) g.lathe.sim = apply(sim0, { kind: 'spindle', rpm: sim0.rpm, on: false }).state;
+  if (g.lathe.sim) { g.lathe.sim.thread.halfNut = 'open'; }
+  emptyScrapBin(g);
   // power for spindle time
-  const power = Math.round((g.lathe.spindleSeconds / 3600) * POWER_PER_SPINDLE_HOUR * 100) / 100;
-  if (power > 0) { g.cash -= power; log(g, `Power bill: ${power.toFixed(2)} ¤.`); }
+  bill(g, 'Power', Math.round((g.lathe.spindleSeconds / 3600) * POWER_PER_SPINDLE_HOUR * 100) / 100);
   g.lathe.spindleSeconds = 0;
   g.day += 1;
   g.minute = 0;
-  if (g.day % 5 === 1 && g.day > 1) { g.cash -= RENT; log(g, `Paid the weekly rent: ${RENT} ¤.`); }
+  if (g.day % 5 === 1 && g.day > 1) bill(g, 'Weekly rent', RENT + (g.hasMill ? MILL_RENT : 0), { rent: true });
   // the part cools overnight
   if (g.lathe.sim?.wp) g.lathe.sim = apply(g.lathe.sim, { kind: 'wait', seconds: 12 * 3600 }).state;
-  // expire stale offers
-  for (const j of g.jobs) if (j.status === 'offered' && !j.key && g.day > (j.expiresDay ?? j.offeredDay + 3)) j.status = 'declined';
+  // expire stale offers; people with a job that matters ask again
+  const lapsed: string[] = [];
+  for (const j of g.jobs) {
+    if (j.status === 'offered' && !j.key && g.day > (j.expiresDay ?? j.offeredDay + 3)) { j.status = 'declined'; lapsed.push(j.title); }
+    if (j.status === 'declined' && j.key && g.day >= (j.declinedDay ?? j.offeredDay) + ASK_AGAIN) {
+      reofferJob(g, j.id);
+      log(g, `${CUSTOMERS[j.customer].who} asked again about ${j.title}.`);
+    }
+  }
+  // a bad name fades with time
+  for (const c of Object.keys(g.rel) as CustomerId[]) if (g.rel[c] < 0) g.rel[c] = Math.min(0, g.rel[c] + 1);
   // this run's guest customer gets in touch
   if (g.guest && !g.flags.guestMet && g.day >= g.guest.arrives && g.lathe.owned && !g.lathe.seized) {
     g.flags.guestMet = true;
@@ -215,14 +267,20 @@ export function endDay(g: GameState) {
   // new work once the lathe runs (ECONOMY §5.3): jobs made from features, pitched against what the shop can hold
   if (g.lathe.owned && !g.lathe.seized) fillBoard(g);
   storyCheck(g);
+  g.lastDay = {
+    day: closed, tally: g.today, cash: g.cash, owed: g.owed, late, lapsed,
+    offers: g.jobs.filter((j) => j.status === 'offered' && j.offeredDay === g.day).map((j) => j.id),
+    bench: g.jobs.filter((j) => j.status === 'active').map((j) => j.id),
+  };
+  g.today = newTally();
   log(g, `Day ${g.day}. Shop opens at 08:00.`);
 }
 
-export function priceOfStock(materialId: string, dia: number, length: number, shape: 'round' | 'flat' | 'square' = 'round') {
+export function priceOfStock(materialId: string, dia: number, length: number, shape: 'round' | 'flat' | 'square' = 'round', thick = 5, least = 1) {
   const m = material(materialId);
-  const vol = shape === 'round' ? Math.PI * (dia / 2) ** 2 * length : shape === 'square' ? dia * dia * length : 25 * 5 * length;
+  const vol = shape === 'round' ? Math.PI * (dia / 2) ** 2 * length : shape === 'square' ? dia * dia * length : dia * thick * length;
   const kg = vol * 1e-9 * m.density;
-  return Math.max(1, Math.round(kg * m.priceIndexPerKg * BASE_PER_KG * PACING * 10) / 10);
+  return Math.max(least, Math.round(kg * m.priceIndexPerKg * BASE_PER_KG * PACING * 10) / 10);
 }
 
 export const STOCK_CATALOG = [
@@ -290,8 +348,10 @@ function storyCheck(g: GameState) {
 /* ---------------- jobs ---------------- */
 
 export function acceptJob(g: GameState, id: string) {
-  const j = g.jobs.find((x) => x.id === id); if (!j) return;
+  const j = g.jobs.find((x) => x.id === id); if (!j || j.status !== 'offered') return;
   j.status = 'active';
+  // a key job waits as long as it takes: its days are counted from when it's taken on
+  if (j.key) j.deadlineDay = g.day + (j.deadlineDay - j.offeredDay);
   spend(g, 5);
   if (j.key === 'spacers' && !g.flags.batchNote) {
     g.flags.batchNote = true;
@@ -303,6 +363,7 @@ export function acceptJob(g: GameState, id: string) {
 export function declineJob(g: GameState, id: string) {
   const j = g.jobs.find((x) => x.id === id); if (!j || j.key === 'hingepin') return;
   j.status = 'declined';
+  j.declinedDay = g.day;
 }
 
 export function deliverJob(g: GameState, id: string, itemIds: string[]): string | null {
@@ -311,19 +372,22 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
   if (itemIds.length < j.qty) return `They need ${j.qty}.`;
   const ps = itemIds.map((i) => g.parts.find((p) => p.id === i)!).filter(Boolean);
   const reports: PartReport[] = ps.map((p) => inspectLathePart(p.wp, j));
-  const res = settle(j, reports, g.day, customerOf(g, j.customer).priorities);
+  if (ps.length < j.qty) return 'One of those isn’t in the tray any more.';
+  const res = settle(g.free ? { ...j, deadlineDay: g.day } : j, reports, g.day, customerOf(g, j.customer).priorities);
   j.result = res;
-  spend(g, 15);
   if (res.payPct === 0) {
     log(g, `${CUSTOMERS[j.customer].who} rejected the delivery: ${j.title}.`);
-    g.rel[j.customer] = (g.rel[j.customer] ?? 0) + res.relDelta;
+    changeRel(g, j.customer, res.relDelta);
+    spend(g, 15);
     return null; // parts come back for rework
   }
   j.status = 'delivered';
-  g.cash += res.paid;
+  log(g, `Delivered ${j.title}: ${res.outcome}. Paid ${res.paid} ¤.`);
+  earn(g, res.paid);
+  g.today.delivered.push(j.title);
   g.stats.earned += res.paid;
   g.stats.jobsDone += 1;
-  g.rel[j.customer] = Math.max(-100, Math.min(100, (g.rel[j.customer] ?? 0) + res.relDelta));
+  changeRel(g, j.customer, res.relDelta);
   {
     g.parts = g.parts.filter((p) => !itemIds.includes(p.id));
     g.capability.latheParts += itemIds.length;
@@ -333,34 +397,40 @@ export function deliverJob(g: GameState, id: string, itemIds: string[]): string 
     }
   }
   g.capability.delivered += 1;
-  log(g, `Delivered ${j.title}: ${res.outcome}. Paid ${res.paid} ¤.`);
   storyCheck(g);
+  spend(g, 15);
   return null;
 }
 
 /* ---------------- shop / market ---------------- */
 
 /** What a market item costs in this run. */
-export const itemPrice = (g: GameState, id: string) => g.prices?.[id] ?? SHOP_ITEMS.find((s) => s.id === id)?.price ?? 0;
+export const itemPrice = (g: GameState, id: string) => g.free ? 0 : g.prices?.[id] ?? SHOP_ITEMS.find((s) => s.id === id)?.price ?? 0;
 /** What a bar from the catalogue costs in this run. */
 export function stockPrice(g: GameState, idx: number) {
   const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' | 'flat' };
-  const p = priceOfStock(c.materialId, c.dia, c.length, c.shape ?? 'round');
-  return Math.max(1, Math.round(p * (g.metal ?? 1) * 10) / 10);
+  const p = priceOfStock(c.materialId, c.dia, c.length, c.shape ?? 'round', (c as { thick?: number }).thick);
+  return g.free ? 0 : Math.max(1, Math.round(p * (g.metal ?? 1) * 10) / 10);
 }
 
 export function buyStock(g: GameState, idx: number): string | null {
   const c = STOCK_CATALOG[idx] as (typeof STOCK_CATALOG)[number] & { shape?: 'square' | 'flat'; thick?: number };
-  const shape = c.shape ?? 'round';
+  const shape: StockItem['shape'] = c.shape ?? 'round';
   const price = stockPrice(g, idx);
-  if (g.cash < price) return 'Not enough cash.';
-  g.cash -= price;
+  const slate = g.cash < price;
+  if (slate && !canSlate(g, idx)) return 'Not enough cash.';
+  if (slate) putOnSlate(g, price); else pay(g, price);
   const m = material(c.materialId);
-  const n = (v: number) => v.toFixed(2).replace(/\.?0+$/, '');
-  const size = shape === 'square' ? `□${n(c.dia)}` : shape === 'flat' ? `flat ${n(c.dia)} × ${n(c.thick!)}` : `Ø${n(c.dia)}`;
-  g.stock.push({ id: `stk-${g.day}-${g.minute}-${g.stock.length}-${idx}`, materialId: c.materialId, shape, dia: c.dia, length: c.length, ...(c.thick ? { thick: c.thick } : {}), label: `${m.name} ${size} × ${c.length} mm${shape === 'square' ? ' (sawn block)' : shape === 'flat' ? ' (sawn)' : ''}` });
-  log(g, `Bought ${m.name} bar for ${price} ¤.`);
+  const item = { id: `stk-${g.day}-${g.minute}-${g.stock.length}-${idx}`, materialId: c.materialId, shape, dia: c.dia, length: c.length, ...(c.thick ? { thick: c.thick } : {}) };
+  g.stock.push({ ...item, label: stockLabel(item) });
+  log(g, slate ? `${m.name} bar on the slate: ${price} ¤.` : `Bought ${m.name} bar for ${price} ¤.`);
   return null;
+}
+/** A bar as the rack's label has it, from its size now. */
+export function stockLabel(s: Pick<StockItem, 'materialId' | 'shape' | 'dia' | 'length' | 'thick'>): string {
+  const n = (v: number) => v.toFixed(2).replace(/\.?0+$/, '');
+  const size = s.shape === 'square' ? `□${n(s.dia)}` : s.shape === 'flat' ? `flat ${n(s.dia)} × ${n(s.thick ?? 5)}` : `Ø${n(s.dia)}`;
+  return `${material(s.materialId).name} ${size} × ${n(Math.round(s.length))} mm${s.shape === 'square' ? ' (sawn block)' : s.shape === 'flat' ? ' (sawn)' : ''}`;
 }
 
 export function buyItem(g: GameState, id: string): string | null {
@@ -379,7 +449,7 @@ export function buyItem(g: GameState, id: string): string | null {
     storyCheck(g);
     note(g, 'Margin note, binder p.40', 'A four-jaw: every jaw on its own screw. Centre work to a tenth of a thou — or put it off-centre on purpose. Indicator on the work, turn the chuck by hand, find the high jaw, tighten it half the difference. Same for the other pair. Again until the needle stops moving.', 'four-jaw');
   }
-  g.cash -= price;
+  pay(g, price);
   log(g, `Bought ${it.label} for ${price} ¤.`);
   return null;
 }
@@ -387,7 +457,7 @@ export function buyItem(g: GameState, id: string): string | null {
 export function buyListing(g: GameState, id: string): string | null {
   const l = g.listings.find((x) => x.id === id); if (!l) return null;
   if (g.cash < l.price) return `You need ${l.price} ¤.`;
-  g.cash -= l.price;
+  pay(g, l.price);
   g.listings = g.listings.filter((x) => x.id !== id);
   if (l.kind === 'lathe') {
     g.lathe.owned = true; g.lathe.seized = true;
@@ -410,14 +480,7 @@ export function freeLathe(g: GameState) {
   note(g, 'Binder p.31', 'Chuck a bit of steel, touch the tool to it with the spindle running, zero the dial and wind in. The dial reads radius: one division takes two thousandths off the diameter. Measure before the last pass.', 'dials');
 }
 
-export function adjustGib(g: GameState) {
-  if (!g.lathe.sim || g.lathe.gibAdjusted) return;
-  g.lathe.sim.cond.gib = 0.78;
-  g.lathe.gibAdjusted = true;
-  spend(g, 35);
-  log(g, 'Adjusted the cross-slide gib: the slide moves smoothly with a little drag now. (Restoration R2)');
-  flagBinder(g, 'gibs');
-}
+export { adjustGib } from './gib';
 
 /* ---------------- R5: the spindle bearings ---------------- */
 
@@ -500,7 +563,7 @@ export function setOverTailstock(g: GameState, movedMm: number): string | null {
 }
 
 /** Put a tool's numbers into the machine where the machine needs them. */
-function applyTooling(g: GameState, id: ToolingId) {
+export function applyTooling(g: GameState, id: ToolingId) {
   const t = g.tooling[id], sim = g.lathe.sim;
   if (!t?.made) return;
   if (id === 'carriage-stop' && sim) { sim.carriageStop = true; sim.cond.stopRepeat = t.q.repeat ?? 0.01; }
@@ -518,6 +581,14 @@ function applyTooling(g: GameState, id: ToolingId) {
   refreshMills(g);
 }
 
+/** The bar a quick one would come out of: the shortest that will do, leaving the ½ in bar for the clamp stud (R3) if it can. */
+export function quickBar(g: GameState, id: ToolingId): StockItem | undefined {
+  const { quick, materialId } = TOOLING[id]; if (!quick) return undefined;
+  const forStud = (s: StockItem) => Number(!g.lathe.tailLocked && Math.abs(s.dia - STUD_BAR.dia) < 0.01);
+  return g.stock.filter((s) => s.materialId === materialId && s.shape === 'round' && !s.wp && s.length >= quick.stockLen && s.dia >= quick.minDia - 0.01 && s.dia < 30)
+    .sort((a, b) => forStud(a) - forStud(b) || a.length - b.length)[0];
+}
+
 /** Knock one up quickly from an offcut: an ordinary one. */
 export function makeToolingQuick(g: GameState, id: ToolingId): string | null {
   const def = TOOLING[id], t = g.tooling[id];
@@ -526,9 +597,11 @@ export function makeToolingQuick(g: GameState, id: ToolingId): string | null {
   if (!g.lathe.sim || g.lathe.seized) return 'Free the lathe first.';
   if (t.made) return 'Already made.';
   if (g.lathe.sim.wp) return 'Unchuck the work first — you need the lathe to make it.';
-  const steel = g.stock.find((s) => s.materialId === def.materialId && s.shape === 'round' && !s.wp && s.length >= quick.stockLen);
-  if (!steel) return `Needs a ${quick.stockLen} mm piece of ${def.materialId === 'steel-1018' ? 'mild steel' : 'bar'} round bar.`;
+  const steel = quickBar(g, id);
+  if (!steel) return `Needs a ${quick.stockLen} mm piece of mild steel bar, Ø${quick.minDia} or bigger.`;
   steel.length -= quick.stockLen - 15;
+  steel.label = stockLabel(steel);
+  if (steel.length < 20) g.stock = g.stock.filter((s) => s !== steel);
   Object.assign(t, { made: true, how: 'quick', q: { ...quick.q } });
   spend(g, quick.minutes);
   applyTooling(g, id);
@@ -620,6 +693,7 @@ export function checkBacklash(g: GameState): string {
 export function chuckStock(g: GameState, stockId: string, stickout: number): string | null {
   if (g.mills?.vslide) return 'The vertical slide is on the cross-slide: take it off first (Mill → On the lathe).';
   const sim = g.lathe.sim; if (!sim) return 'No lathe.';
+  if (sim.wp) return 'Unchuck the current piece first.';
   const s = g.stock.find((x) => x.id === stockId); if (!s) return 'No such stock.';
   if (s.shape === 'flat') return 'Flat bar doesn’t go in a lathe chuck.';
   if (sim.chuckKind === 'centres') return 'Bar stock doesn’t go between centres: cut it to length and centre drill both ends in a chuck first.';
@@ -710,6 +784,8 @@ export function latheCmd(g: GameState, cmd: MachineCommand): CmdOutcome {
       if (e.summary.workHardened) flagBinder(g, 'work-hardening');
       if (e.summary.soften) flagBinder(g, 'tool-wear');
     }
+    // touching off with the assist counts for the guides just as doing it by hand does
+    if (e.type === 'touch' && e.axis === 'x') { g.flags.tutTouched = true; if (sim.toolId === 'hss-thread60') g.flags.thTouched = true; }
     if (e.type === 'parted') addPartedPiece(g, e.piece);
   }
   const minutes = r.timeCost / 60;
@@ -767,15 +843,15 @@ export function tapNut(g: GameState, partId: string): string | null {
   if (!g.hasTap) return 'You need the 1/2-10 Acme tap (buy it). Single-pointing an inside Acme thread is for later.';
   if (p.tapped) return 'Already tapped.';
   const fit = evaluateNut(p.wp);
+  if (fit.bore <= 0) return 'There’s no hole to tap. Drill and bore it to 10.25–10.65 mm first.';
   spend(g, 25);
-  if (fit.bore > 0 && fit.bore < 10.25) {
+  if (fit.bore < 10.25) {
     g.parts = g.parts.filter((x) => x.id !== partId);
     g.stats.scrap += 1;
-    g.cash -= 15;
-    log(g, 'The tap bound in the undersize bore and snapped. Nut scrapped; a new tap cost 15 ¤.');
+    bill(g, 'A new tap', 15);
+    log(g, 'The tap bound in the undersize bore and snapped. Nut scrapped.');
     return 'The tap bound in the undersize hole and snapped — nut scrapped. Bore it to tap-drill size first (10.25–10.65 mm).';
   }
-  if (fit.bore <= 0) return 'There’s no hole to tap.';
   p.tapped = true;
   p.label = `Cross-slide nut (tapped), ${p.wp.zEnd.toFixed(1)} mm`;
   log(g, 'Tapped the nut 1/2-10 Acme by hand in the vise.');
@@ -790,7 +866,7 @@ export function installNut(g: GameState, partId: string): { fit: NutFit } | stri
   spend(g, 40);
   g.lathe.nutFit = fit;
   if (!fit.installable) return `Won’t install: ${fit.notes.join(' ')}`;
-  const before = g.lathe.sim.x.b;
+  const before = g.lathe.sim.x.b, again = g.lathe.nutInstalled;
   g.lathe.sim.cond.backlashX = fit.backlashMm;
   const x = g.lathe.sim.x;
   g.lathe.sim.x = { ...x, b: fit.backlashMm, p: x.s, pZero: x.pZero };
@@ -798,7 +874,7 @@ export function installNut(g: GameState, partId: string): { fit: NutFit } | stri
   g.parts = g.parts.filter((x2) => x2.id !== partId);
   log(g, `Installed the new cross-slide nut. Backlash ${(before / 25.4).toFixed(3)} in → ${(fit.backlashMm / 25.4).toFixed(3)} in. (Restoration R1)`);
   flagBinder(g, 'backlash');
-  if (!g.lathe.tailLocked) note(g, 'Margin note, binder p.33', 'Next: the tailstock clamp stud is stripped, so the tailstock creeps when you drill. Cut a new one, ½-13, on the end of a ½ in bar — single-point it. Gears for 13 are on the chart; 60° tool is in the drawer. Use the old nut as your gauge. (The R3 card on the Restore tab will walk you through it.)', 'threading');
+  if (!g.lathe.tailLocked && !again) note(g, 'Margin note, binder p.33', 'Next: the tailstock clamp stud is stripped, so the tailstock creeps when you drill. Cut a new one, ½-13, on the end of a ½ in bar — single-point it. Gears for 13 are on the chart; 60° tool is in the drawer. Use the old nut as your gauge. (The R3 card on the Restore tab will walk you through it.)', 'threading');
   return { fit };
 }
 
@@ -947,7 +1023,7 @@ export function tryClampNut(g: GameState, partId?: string): StudFit | string {
 /** R3: fit the new stud. A good thread lets the tailstock lock solid — drilled holes stop wandering oversize. */
 export function installStud(g: GameState, partId: string): StudFit | string {
   const p = g.parts.find((x) => x.id === partId); if (!p) return 'No part.';
-  if (g.lathe.tailLocked) return 'The new stud is already in.';
+  const again = !!g.lathe.tailLocked;
   if (p.materialId.indexOf('steel') !== 0) return 'The clamp stud should be steel.';
   const r = tryNut(p.wp);
   spend(g, 15);
@@ -957,8 +1033,8 @@ export function installStud(g: GameState, partId: string): StudFit | string {
   g.lathe.tailLockQ = r.verdict === 'loose' ? 0.5 : r.verdict === 'snug' ? 0.95 : 1;
   if (g.lathe.sim) g.lathe.sim.cond.tailLocks = true;
   g.parts = g.parts.filter((x) => x.id !== partId);
-  log(g, 'Fitted the new tailstock clamp stud. The tailstock locks solid now. (Restoration R3)');
-  note(g, 'Margin note, binder p.33', 'Tailstock locks now. Your drilled holes will come out truer — it was creeping under the drill.', 'threading');
+  log(g, again ? 'Swapped the tailstock clamp stud for a better one.' : 'Fitted the new tailstock clamp stud. The tailstock locks solid now. (Restoration R3)');
+  if (!again) note(g, 'Margin note, binder p.33', 'Tailstock locks now. Your drilled holes will come out truer — it was creeping under the drill.', 'threading');
   return r;
 }
 
@@ -972,10 +1048,7 @@ export function easePart(g: GameState, partId: string): string | null {
   return null;
 }
 
-export function scrapPart(g: GameState, partId: string) {
-  g.parts = g.parts.filter((p) => p.id !== partId);
-  g.stats.scrap += 1;
-}
+export { scrapPart, unscrapPart } from './money';
 
 export function flagBinder(g: GameState, id: string) {
   if (!g.binderSeen.includes(id)) g.binderSeen.push(id);

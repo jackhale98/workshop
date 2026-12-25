@@ -75,6 +75,11 @@ export interface Job {
   deadlineDay: number;
   status: 'offered' | 'active' | 'delivered' | 'declined';
   key?: string;
+  /** when it was turned down or handed back (a key job is offered again a few days later) */
+  declinedDay?: number;
+  dropped?: boolean;
+  /** asked for this much more than was offered, % (game/money) */
+  asked?: number;
   result?: DeliveryResult;
   /** a generated offer stays on the board until this day (default: three days) */
   expiresDay?: number;
@@ -85,7 +90,7 @@ export interface Job {
 }
 
 export interface FeatureCheck { label: string; spec: string; actual: string; ok: boolean; marginal?: boolean }
-export interface PartReport { partId: string; checks: FeatureCheck[]; ok: boolean; worstRatio: number; length?: number; pulledBy?: 'stop' | 'rule' }
+export interface PartReport { partId: string; checks: FeatureCheck[]; ok: boolean; worstRatio: number; /** the roughest turned surface on the drawing, Ra µm (null: none turned, or one left as bar) */ finish?: number | null; length?: number; pulledBy?: 'stop' | 'rule' }
 /** A batch of identical parts: how well the set matches (ECONOMY.md §5.2; the bike shop's spacers stack on an axle). */
 export interface BatchSummary { nominal: number; plus: number; minus: number; lengths: number[]; spread: number; stack: number; matched: boolean }
 export interface DeliveryResult {
@@ -97,6 +102,18 @@ export interface DeliveryResult {
 export const MATCHED_SPREAD = 0.05;
 
 const fmt = (v: number, d = 3) => v.toFixed(d);
+
+/**
+ * How far out a size is, as a share of its tolerance: 0 in the middle of the band, 1 at either limit. The band is
+ * what counts, not the nominal: Ø15 +0/−0.15 is as happy at 14.85 as at 15.00, and as unhappy just past either.
+ * Where nought is perfect (a throw of 0 +0.1), it's the share of the most allowed.
+ */
+export function bandRatio(dev: number, plus: number, minus: number, perfectIsZero = false): number {
+  if (perfectIsZero) return Math.abs(dev) / Math.max(plus, 1e-6);
+  return Math.abs(dev - (plus - minus) / 2) / Math.max((plus + minus) / 2, 1e-6);
+}
+/** Just outside: a customer grumbles and takes it. [BAL] */
+const MARGINAL = 1.15;
 
 /**
  * Customer inspection: CMM-quality truth (SIMULATION.md §10.3). The inspector turns the part to match
@@ -114,15 +131,19 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
   const part = turned && !part0.geom ? flipWp(part0) : part0;
   const at = (s: number) => (turned && part0.geom ? s : part.zEnd - s);
   const checks: FeatureCheck[] = [];
-  let worst = 0;
+  let worst = 0, finish: number | null = 0;
+  if (part.materialId !== job.materialId) {
+    checks.push({ label: 'Material', spec: material(job.materialId).name, actual: material(part.materialId).name, ok: false });
+    worst = 99;
+  }
   for (const f of job.features) {
     if (f.kind === 'length') {
       const L = part.zEnd;
       const dev = L - f.nominal;
-      const tol = dev >= 0 ? f.plus : f.minus;
       const ok = dev <= f.plus + 1e-9 && -dev <= f.minus + 1e-9;
-      worst = Math.max(worst, Math.abs(dev) / Math.max(tol, 1e-6));
-      checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} +${f.plus}/−${f.minus}`, actual: fmt(L, 3), ok });
+      const ratio = bandRatio(dev, f.plus, f.minus);
+      worst = Math.max(worst, ratio);
+      checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} +${f.plus}/−${f.minus}`, actual: fmt(L, 3), ok, marginal: !ok && ratio <= MARGINAL });
       continue;
     }
     if (f.kind === 'ecc') {
@@ -140,8 +161,9 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       const e = Math.hypot(c.outside.cx - c.bore.cx, c.outside.cy - c.bore.cy);
       const dev = e - f.nominal;
       const ok = dev <= f.plus + 1e-9 && -dev <= f.minus + 1e-9;
-      worst = Math.max(worst, Math.abs(dev) / Math.max(dev >= 0 ? f.plus : f.minus, 1e-6));
-      checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ±${f.plus}`, actual: fmt(e, 3), ok });
+      const ratio = bandRatio(dev, f.plus, f.minus, f.nominal === 0);
+      worst = Math.max(worst, ratio);
+      checks.push({ label: f.label, spec: `${fmt(f.nominal, 2)} ${f.nominal === 0 ? `+${f.plus}` : `±${f.plus}`}`, actual: fmt(e, 3), ok, marginal: !ok && ratio <= MARGINAL });
       continue;
     }
     if (f.kind === 'thread') {
@@ -174,10 +196,14 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
       const t = tirOf(part, f.s0, f.s1, f.r0, f.r1);
       const ok = t <= f.max + 1e-9;
       worst = Math.max(worst, t / Math.max(f.max, 1e-6));
-      checks.push({ label: f.label, spec: `≤ ${fmt(f.max, 3)} TIR`, actual: `${fmt(t, 3)} TIR`, ok });
+      checks.push({ label: f.label, spec: `≤ ${fmt(f.max, 3)} TIR`, actual: `${fmt(t, 3)} TIR`, ok, marginal: !ok && t <= f.max * MARGINAL });
       continue;
     }
-    const z = part.geom ? solidZone(part, f.s0, f.s1, f.kind, at) ?? zoneStats(part, f.s0, f.s1, f.kind) : zoneStats(part, f.s0, f.s1, f.kind);
+    const flat = zoneStats(part, f.s0, f.s1, f.kind);
+    const surf = f.kind === 'od' ? part.outer : part.inner;
+    const seen = { raMax: flat?.raMax ?? 99, cut: !!flat && flat.samples.every((i) => surf.pass[i] > 0) };
+    const size = (part.geom ? solidZone(part, f.s0, f.s1, f.kind, at) : null) ?? flat;
+    const z = size ? { ...size, ...seen } : null;
     if (!z || (f.kind === 'id' && z.min <= 0)) {
       checks.push({ label: f.label, spec: `Ø${fmt(f.nominal, 2)}`, actual: 'missing', ok: false });
       worst = Math.max(worst, 99);
@@ -185,21 +211,23 @@ function inspectOneWay(part0: Workpiece, job: Job, turned: boolean): PartReport 
     }
     const hi = z.max - f.nominal, lo = z.min - f.nominal;
     const ok = hi <= f.plus + 1e-9 && -lo <= f.minus + 1e-9;
-    const ratio = Math.max(hi > 0 ? hi / Math.max(f.plus, 1e-6) : 0, lo < 0 ? -lo / Math.max(f.minus, 1e-6) : 0);
+    const ratio = Math.max(bandRatio(hi, f.plus, f.minus), bandRatio(lo, f.plus, f.minus));
     worst = Math.max(worst, ratio);
+    if (finish !== null) finish = z.cut ? Math.max(finish, z.raMax) : null;
     checks.push({
       label: f.label,
       spec: `Ø${fmt(f.nominal, 3)} +${f.plus}/−${f.minus}`,
       actual: z.max - z.min > 0.004 ? `Ø${fmt(z.min)}…${fmt(z.max)} (taper ${fmt(z.max - z.min)})` : `Ø${fmt(z.mean)}`,
-      ok,
+      ok, marginal: !ok && ratio <= MARGINAL,
     });
     if (f.raMax != null) {
       const rok = z.raMax <= f.raMax;
-      checks.push({ label: `${f.label} finish`, spec: `Ra ≤ ${f.raMax} µm`, actual: `Ra ${z.raMax.toFixed(2)} µm`, ok: rok });
+      checks.push({ label: `${f.label} finish`, spec: `Ra ≤ ${f.raMax} µm`, actual: `Ra ${z.raMax.toFixed(2)} µm`, ok: rok, marginal: !rok && z.raMax <= f.raMax * 1.25 });
       if (!rok) worst = Math.max(worst, 1.2);
     }
   }
-  return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst, length: part.zEnd, pulledBy: part.pulledBy };
+  if (finish === 0) finish = null;   // nothing turned on the drawing
+  return { partId: part.id, checks, ok: checks.every((c) => c.ok), worstRatio: worst, finish, length: part.zEnd, pulledBy: part.pulledBy };
 }
 
 /** The part's radius over [s0, s1] (the crown a keyway is cut from), from what was turned. */
@@ -223,8 +251,8 @@ function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat
   const rec = part.milled;
   const none = (what: string) => ({ checks: [{ label: f.label, spec: what, actual: 'not there', ok: false }], worst: 99 });
   const band = (v: number, nom: number, plus: number, minus: number) => {
-    // a one-sided tolerance (+0.1/−0): a miss on the zero side is measured against the band, not against nothing
-    const dev = v - nom; return { ok: dev <= plus + 1e-9 && -dev <= minus + 1e-9, r: Math.abs(dev) / Math.max(dev >= 0 ? plus : minus, (plus + minus) / 2, 1e-6) };
+    const dev = v - nom, ok = dev <= plus + 1e-9 && -dev <= minus + 1e-9, r = bandRatio(dev, plus, minus);
+    return { ok, r, marginal: !ok && r <= MARGINAL };
   };
   if (f.kind === 'keyway') {
     const spec = `${fmt(f.nominal, 2)} +${f.plus}/−${f.minus} wide`;
@@ -236,8 +264,8 @@ function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat
     const lenOk = k.from <= f.s0 + 0.6 && k.from >= f.s0 - 0.6 && k.to >= f.s1 - 0.6 && k.to <= f.s1 + 0.6;
     return {
       checks: [
-        { label: `${f.label} width`, spec, actual: fmt(k.width), ok: w.ok },
-        { label: `${f.label} depth`, spec: `${fmt(f.depth, 2)} +${f.dPlus}/−${f.dMinus}`, actual: fmt(k.depth), ok: d.ok },
+        { label: `${f.label} width`, spec, actual: fmt(k.width), ok: w.ok, marginal: w.marginal },
+        { label: `${f.label} depth`, spec: `${fmt(f.depth, 2)} +${f.dPlus}/−${f.dMinus}`, actual: fmt(k.depth), ok: d.ok, marginal: d.marginal },
         { label: `${f.label} on centre`, spec: `within ${f.sym}`, actual: `${fmt(Math.abs(k.off))} off`, ok: sOk },
         { label: `${f.label} runs`, spec: `${fmt(f.s0, 1)} to ${fmt(f.s1, 1)} ±0.5`, actual: `${fmt(k.from, 1)} to ${fmt(k.to, 1)}`, ok: lenOk },
       ],
@@ -250,7 +278,7 @@ function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat
     const fl = rec ? flatOf(rec, R, f.s0, f.s1) : null;
     if (!fl || fl.across > 2 * R - 0.01) return none(spec);
     const b = band(fl.across, f.nominal, f.plus, f.minus);
-    return { checks: [{ label: f.label, spec, actual: `${fmt(fl.across)} across`, ok: b.ok }], worst: b.r };
+    return { checks: [{ label: f.label, spec, actual: `${fmt(fl.across)} across`, ok: b.ok, marginal: b.marginal }], worst: b.r };
   }
   if (f.kind === 'flats') {
     const name = f.n === 4 ? 'square' : f.n === 6 ? 'hex' : 'octagon';
@@ -268,7 +296,7 @@ function millCheck(part: Workpiece, f: Extract<Feature, { kind: 'keyway' | 'flat
       const ta = faceTop(part, rec, f.s0, f.s1, a), tb = faceTop(part, rec, f.s0, f.s1, b);
       const across = ta + tb, nom = k % 2 === 1 && f.nominal2 ? f.nominal2 : f.nominal;
       const r = band(across, nom, f.plus, f.minus);
-      checks.push({ label: `${f.label} across ${k + 1}`, spec: `${fmt(nom, 2)} ±${f.plus}`, actual: fmt(across), ok: r.ok });
+      checks.push({ label: `${f.label} across ${k + 1}`, spec: `${fmt(nom, 2)} ±${f.plus}`, actual: fmt(across), ok: r.ok, marginal: r.marginal });
       worst = Math.max(worst, r.r);
     }
     checks.push({ label: `${f.label} faces true`, spec: `within ${f.ang}° (a ${name})`, actual: `${off.toFixed(2)}° out`, ok: off <= f.ang });
@@ -336,8 +364,11 @@ function solidZone(part: Workpiece, s0: number, s1: number, kind: 'od' | 'id', a
     if (d) ds.push(d);
   }
   if (!ds.length) return null;
-  return { min: Math.min(...ds), max: Math.max(...ds), mean: ds.reduce((a, b) => a + b, 0) / ds.length, raMax: 1.6 };
+  return { min: Math.min(...ds), max: Math.max(...ds), mean: ds.reduce((a, b) => a + b, 0) / ds.length };
 }
+
+/** A finish worth remarking on: every turned surface at least this smooth, Ra µm. [BAL] */
+export const FINE_FINISH = 1.6;
 
 /** ECONOMY.md §5.2 delivery outcomes. */
 export function settle(job: Job, reports: PartReport[], day: number, priorities: Priority[]): DeliveryResult {
@@ -345,26 +376,27 @@ export function settle(job: Job, reports: PartReport[], day: number, priorities:
   const allOk = reports.every((r) => r.ok);
   const fitsButMarginal = reports.every((r) => r.checks.filter((c) => !c.ok).every((c) => c.marginal));
   const lateDays = Math.max(0, day - job.deadlineDay);
-  let payPct = 1, rel = 4, outcome = 'In spec, on time';
-  if (!allOk && fitsButMarginal) { payPct = 0.85; rel = 1; outcome = 'Accepted with remarks'; }
+  const when = lateDays > 0 ? `${lateDays} day${lateDays > 1 ? 's' : ''} late` : 'on time';
+  let payPct = 1, rel = 4, outcome = `In spec, ${when}`;
+  if (!allOk && fitsButMarginal) { payPct = 0.85; rel = 1; outcome = 'A hair out of spec: accepted with remarks'; }
   else if (!allOk) {
     const nearly = reports.every((r) => r.worstRatio < 2);
-    if (nearly) { payPct = 0.6; rel = -3; outcome = 'Out of spec — accepted at reduced pay'; }
-    else { payPct = 0; rel = -6; outcome = 'Rejected — rework and redeliver before the deadline'; }
+    if (nearly) { payPct = 0.6; rel = -3; outcome = 'Out of spec: accepted at reduced pay'; }
+    else { payPct = 0; rel = -6; outcome = 'Rejected: rework it and deliver it again'; }
   } else if (priorities.includes('precision') && reports.every((r) => r.worstRatio < 0.5)) {
-    payPct = 1.15; rel = 7; outcome = 'In spec — comfortably inside tolerance (bonus)';
-  } else if (priorities.includes('finish') && reports.every((r) => r.checks.every((c) => c.ok))) {
-    payPct = 1.1; rel = 6; outcome = 'In spec — customer pleased with the finish (bonus)';
+    payPct = 1.15; rel = 7; outcome = 'In spec, comfortably inside tolerance (bonus)';
+  } else if (priorities.includes('finish') && reports.every((r) => r.finish != null && r.finish <= FINE_FINISH)) {
+    payPct = 1.1; rel = 6; outcome = 'In spec, and they’re pleased with the finish (bonus)';
   }
   const hurry = priorities.includes('speed');
   if (lateDays > 0 && payPct > 0) {
     // a customer in a hurry minds lateness twice as much
-    payPct = Math.max(0.5, payPct - (hurry ? 0.2 : 0.1) * lateDays);
-    rel -= (hurry ? 4 : 2) * lateDays;
-    notes.push(`${lateDays} day(s) late.`);
+    payPct = Math.min(payPct, Math.max(0.5, payPct - (hurry ? 0.2 : 0.1) * lateDays));
+    rel -= Math.min(hurry ? 16 : 10, (hurry ? 4 : 2) * lateDays);
+    if (!outcome.includes('late')) notes.push(`${lateDays} day${lateDays > 1 ? 's' : ''} late.`);
   } else if (hurry && payPct >= 1 && job.deadlineDay - day >= 2) {
     rel += 2;
-    notes.push('Early — they were glad of it.');
+    notes.push('Early: they were glad of it.');
   }
   let batch: BatchSummary | undefined;
   const lf = job.features.find((f) => f.kind === 'length');

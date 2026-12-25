@@ -6,7 +6,7 @@
  * so saves from before a beat existed pick it up the next time the story is checked.
  */
 import type { Job } from './jobs';
-import type { GameState } from './state';
+import { itemPrice, type GameState } from './state';
 
 interface Ctx { note: (g: GameState, from: string, text: string, binder?: string) => void; keyJob: (key: string, day: number) => Job }
 
@@ -88,6 +88,7 @@ export const BEATS: Beat[] = [
 
 /** Fire every beat whose time has come, in order. */
 export function runStory(g: GameState, ctx: Ctx) {
+  if (g.free) return;
   for (const b of BEATS) {
     if (!b.when(g)) continue;
     if (b.flag) g.flags[b.flag] = true;
@@ -102,9 +103,10 @@ export interface Goal { id: string; when: (g: GameState) => boolean; text: (g: G
 
 /** The first goal whose `when` holds is the one shown. Order matters: earlier = more pressing. */
 export const GOALS: Goal[] = [
+  { id: 'free', when: (g) => !!g.free && !g.jobs.some((j) => j.status === 'active'), text: () => 'Free play: every tool and machine is yours, metal costs nothing and nobody’s waiting. Take any job, or just make chips.' },
   { id: 'demo', when: (g) => !!g.flags.demo, text: () => 'The milling demo: the jobs on the bench are all milling work. Start with the keyed shaft on the vertical slide (Mill → On the lathe), then the flat, the cross-hole, the square end and the bracket on the mill.' },
   { id: 'read-pin', when: (g) => job(g, 'hingepin')?.status === 'offered', text: () => 'Mrs. Okafor needs a new gate hinge pin. Open Jobs and look at her drawing.' },
-  { id: 'free', when: (g) => g.lathe.seized, text: () => 'The Southfield is seized. Lathe → Restore → free it, then you can turn her pin.' },
+  { id: 'seized', when: (g) => g.lathe.seized, text: () => 'The Southfield is seized. Lathe → Restore → free it, then you can turn her pin.' },
   { id: 'turn-pin', when: (g) => active(g, 'hingepin'), text: () => 'Turn the pin: Ø14.85–15.00 mm, 50 mm long. Chuck the steel bar, touch off, wind in, take passes, measure, part off.' },
   { id: 'measure', when: (g) => !g.flags.nutNote, text: () => 'Take a cut and measure it, then check the cross-slide for lost motion (Restore).' },
   {
@@ -119,14 +121,14 @@ export const GOALS: Goal[] = [
     id: 'r1', when: (g) => !g.lathe.nutInstalled,
     text: (g) => g.hasTap
       ? 'Make a new cross-slide nut from the bronze slug: Ø3/4 in body, 1 in long, bore 10.3–10.6 mm, tap it, install it (Lathe → Restore → R1).'
-      : 'The cross-slide nut needs a 1/2-10 Acme tap (Market, 40 ¤). Then turn the nut from the bronze slug: Lathe → Restore → R1.',
+      : `The cross-slide nut needs a 1/2-10 Acme tap (Market, ${itemPrice(g, 'tap')} ¤). Then turn the nut from the bronze slug: Lathe → Restore → R1.`,
   },
   { id: 'mic', when: (g) => active(g, 'bushing') && !g.instruments.includes('mic-0-1'), text: () => 'Lindqvist’s bushing is ±0.01 mm — calipers can’t tell you that. A 0–1 in micrometer is in the Market.' },
   { id: 'r3', when: (g) => !g.lathe.tailLocked, text: () => 'Next restoration: a new tailstock clamp stud — your first single-point thread. Lathe → Restore → R3 (there’s a guide).' },
   {
-    id: 'eccentric', when: (g) => !!job(g, 'eccentric') && job(g, 'eccentric')!.status !== 'delivered',
+    id: 'eccentric', when: (g) => ['offered', 'active'].includes(job(g, 'eccentric')?.status ?? ''),
     text: (g) => !g.hasFourJaw
-      ? `Lindqvist’s oil-pump eccentric needs a four-jaw chuck (Market, 120 ¤)${g.instruments.includes('dial-ind') ? '' : ' and the 0–10 mm dial indicator (35 ¤) to set the throw'}.`
+      ? `Lindqvist’s oil-pump eccentric needs a four-jaw chuck (Market, ${itemPrice(g, 'fourjaw')} ¤)${g.instruments.includes('dial-ind') ? '' : ` and the 0–10 mm dial indicator (${itemPrice(g, 'dial-ind')} ¤) to set the throw`}.`
       : job(g, 'eccentric')!.status === 'offered'
         ? 'The four-jaw is in. Take on Lindqvist’s eccentric (Jobs): bore it in the three-jaw, then throw it 2 mm in the four-jaw.'
         : 'The eccentric: face, drill and bore Ø10 in the three-jaw, part off 16 long; four-jaw with the flange in the jaws, a swing of 4.00 on the indicator, turn the Ø18 boss.',

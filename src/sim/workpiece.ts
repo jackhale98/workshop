@@ -102,7 +102,9 @@ export function runoutAt(wp: Workpiece, i: number, setup: number): number {
   return 2 * Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-export interface ThreadRec { tpi: number; phase: number; phaseValid: boolean; crossed: boolean; passes: number; /** metric: the pitch the chart was set for, mm */ metric?: number }
+export interface ThreadRec { tpi: number; phase: number; phaseValid: boolean; crossed: boolean; passes: number; /** metric: the pitch the chart was set for, mm */ metric?: number;
+  /** how it's being cut: passes so far, the carriage now and at its furthest left, and the slides' screws on the last pass */
+  at?: { n: number; c: number; zl: number; xs: number; top: number } }
 
 export const jawFace = (wp: Workpiece) => wp.jawZ ?? 0;
 
@@ -371,6 +373,23 @@ export function partOff(wp: Workpiece, zLeft: number, width: number, id: string)
   wp.pulledBy = undefined;
   faceAt(wp, zLeft, { ra: 3.2, pass: -3, label: 'parted' });
   return piece;
+}
+
+/** Another piece cut on the same settings: every turned surface out by the same hair (radius, mm), the length by its own. */
+export function likePart(wp: Workpiece, id: string, d: { outer: number; inner: number; length: number }): Workpiece {
+  const w = cloneWp(wp);
+  w.id = id;
+  const k = Math.round(d.length / DZ);
+  for (const [s, dr] of [[w.outer, d.outer], [w.inner, d.inner]] as const) {
+    for (let i = 0; i < s.r.length; i++) if (s.r[i] > 0 && s.pass[i] !== -1) s.r[i] += dr;
+    // longer or shorter at the parted end, so everything keeps its place from the other
+    const fit = <T,>(a: T[]) => { if (k > 0) a.unshift(...new Array<T>(k).fill(a[0])); else if (k < 0) a.splice(0, -k); };
+    fit(s.r); fit(s.ideal); fit(s.ra); fit(s.flags); fit(s.pass); fit(s.setup); fit(s.skin); fit(s.skinFactor);
+    for (const c of ERROR_SOURCES) fit(s.contrib[c]);
+  }
+  w.n = w.outer.r.length;
+  w.zEnd += d.length;
+  return w;
 }
 
 /* ---------------- measurement queries (true geometry) ---------------- */

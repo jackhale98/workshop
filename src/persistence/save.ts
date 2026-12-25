@@ -4,6 +4,7 @@
  */
 import { SAVE_VERSION, STUD_BAR, upgradeToLatheOpening, type GameState } from '../game/state';
 import { newTooling } from '../game/tooling';
+import { newTally, RENT_SLATE } from '../game/money';
 
 export interface SaveEnvelope {
   saveVersion: number;
@@ -112,6 +113,13 @@ const migrations: Record<number, (g: any) => any> = {
   10: (g) => {
     const t = newTooling();
     g.tooling = { ...t, ...(g.tooling ?? {}) };
+    return g;
+  },
+  // v11 → v12: bills the till can't cover go on a slate (cash no longer runs below nought), and the day keeps a tally
+  11: (g) => {
+    g.owed ??= g.cash < 0 ? Math.min(RENT_SLATE, Math.round(-g.cash * 100) / 100) : 0;
+    if (g.cash < 0) g.cash = 0;
+    g.today ??= newTally();
     return g;
   },
 };

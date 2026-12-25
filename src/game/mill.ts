@@ -15,6 +15,7 @@ import { makeRoundStock, zoneStats, type Workpiece } from '../sim/workpiece';
 import { log, note, rngFor, spend, type GameState, type PartItem } from './state';
 import { startKeywayGuide } from './keywayGuide';
 import { dividingSigma } from './tooling';
+import { bill } from './money';
 
 export interface MillSetup { st: MillState; item: PartItem | null; flip: boolean }
 /** The mill's own state in the career: as bought, and what's been done to it. */
@@ -190,7 +191,7 @@ export function millWheel(g: GameState, kind: MillKind, axis: Axis, grads: numbe
   const ev = millTurn(s.st, axis, grads);
   const cutMm = ((s.st.rec.stamps.length - n0) / 5) * 0.05;
   if (cutMm > 0) spend(g, cutMm / (kind === 'mill' ? 40 : 25));
-  if (ev.some((e) => /snapped/.test(e.message))) { g.cash -= 6; log(g, 'Snapped an end mill: 6 ¤ for another.'); }
+  if (ev.some((e) => /snapped/.test(e.message))) bill(g, 'Snapped an end mill: another', 6);
   return ev;
 }
 

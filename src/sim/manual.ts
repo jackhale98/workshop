@@ -392,6 +392,11 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
       removed += stampTool(wp, t, zk, xCool, rec, ra, vStats);
       helixStamps++;
     }
+    // remember how this pass runs (the shop can do the next one like it: game/repeat)
+    if (removed > 0 && wp.thread) {
+      const a = wp.thread.at;
+      wp.thread.at = { n: !a ? 1 : st.carriage > a.c + 2 ? a.n + 1 : a.n, c: st.carriage, zl: Math.min(a?.zl ?? Infinity, st.carriage), xs: st.x.s, top: st.top.s };
+    }
   } else if (pathLen > 1e-9 && st.spindleOn && t.kind !== 'drill') {
     const n = Math.min(600, Math.max(1, Math.ceil(Math.max(Math.abs(z1 - z0), Math.abs(x1 - x0)) / (DZ / 2))));
     for (let k = 1; k <= n; k++) {

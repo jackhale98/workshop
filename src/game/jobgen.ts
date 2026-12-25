@@ -13,10 +13,11 @@ import { studSpec, type StudSpec } from '../sim/fit';
 import type { CustomerId, Feature, Job } from './jobs';
 import { holdNowAndBest, jobReach, type JobReach } from './reach';
 import { customerOf, knownCustomers } from './variant';
-import type { GameState } from './state';
+import { relEffect } from './money';
+import { BASE_PER_KG, type GameState } from './state';
 
 type Tier = 'easy' | 'past' | 'far';
-type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis' | 'squareend' | 'hexend' | 'bracket' | 'squared' | 'octend';
+type Arch = 'pin' | 'axle' | 'spacers' | 'bushing' | 'shaft' | 'stud' | 'eccentric' | 'block' | 'keyed' | 'flatted' | 'clevis' | 'squareend' | 'hexend' | 'bracket' | 'squared' | 'octend' | 'headed' | 'flanged' | 'collar';
 
 /** Bar the market sells, by material: diameter × length (mirrors the stock catalogue). */
 const BARS: Record<string, [number, number][]> = {
@@ -30,13 +31,13 @@ const BARS: Record<string, [number, number][]> = {
 
 /** Who wants what, and how tight they ever ask a key diameter (total band, mm). */
 const WANTS: Record<CustomerId, { arch: Arch[]; band: [number, number]; pay: number; /** what they want it made of, for pins, bushes, spacers and studs */ mats?: string[] }> = {
-  neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing', 'flatted', 'clevis', 'squareend', 'bracket'], band: [0.08, 0.4], pay: 0.85 },
-  bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle', 'flatted', 'clevis', 'hexend', 'bracket'], band: [0.03, 0.2], pay: 1 },
-  restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric', 'keyed', 'hexend'], band: [0.016, 0.08], pay: 1.15 },
-  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted', 'bracket', 'squared', 'squareend', 'octend'], band: [0.03, 0.2], pay: 1 },
-  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers', 'clevis', 'keyed', 'bracket'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
-  clockmaker: { arch: ['bushing', 'pin', 'spacers', 'flatted'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
-  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis', 'hexend', 'squared', 'octend'], band: [0.02, 0.1], pay: 0.95 },
+  neighbour: { arch: ['pin', 'spacers', 'stud', 'bushing', 'flatted', 'clevis', 'squareend', 'bracket', 'headed', 'collar'], band: [0.08, 0.4], pay: 0.85 },
+  bikeshop: { arch: ['spacers', 'stud', 'bushing', 'pin', 'axle', 'flatted', 'clevis', 'hexend', 'bracket', 'flanged', 'headed', 'collar'], band: [0.03, 0.2], pay: 1 },
+  restorer: { arch: ['bushing', 'shaft', 'stud', 'eccentric', 'keyed', 'hexend', 'flanged'], band: [0.016, 0.08], pay: 1.15 },
+  makerspace: { arch: ['axle', 'pin', 'block', 'shaft', 'stud', 'keyed', 'flatted', 'bracket', 'squared', 'squareend', 'octend', 'collar', 'headed', 'flanged'], band: [0.03, 0.2], pay: 1 },
+  boatyard: { arch: ['pin', 'bushing', 'stud', 'spacers', 'clevis', 'keyed', 'bracket', 'headed', 'flanged'], band: [0.05, 0.3], pay: 1.05, mats: ['ss-304', 'ss-304', 'bronze-932'] },
+  clockmaker: { arch: ['bushing', 'pin', 'spacers', 'flatted', 'headed', 'flanged'], band: [0.012, 0.05], pay: 1.2, mats: ['brass-360'] },
+  modelclub: { arch: ['shaft', 'eccentric', 'stud', 'axle', 'block', 'keyed', 'clevis', 'hexend', 'squared', 'octend', 'flanged', 'headed'], band: [0.02, 0.1], pay: 0.95 },
 };
 
 interface Thread { name: string; major: number; tpi?: number; pitch?: number; who: CustomerId[] }
@@ -200,6 +201,55 @@ function draft(rng: RngState, g: GameState, customer: CustomerId, arch: Arch): D
         brief: long
           ? `A lead screw for ${pick(rng, ['the new 3D-printer’s bed', 'a little cross-slide we’re building', 'the camera slider'])}: ${t.name}, ${L} long, threaded ${threadLen}. Its dial reads in hundredths, so the lead has to be right. The nut’s here.`
           : `${pick(rng, customer === 'restorer' ? ['A cylinder-head stud', 'A rocker-box stud', 'A footrest stud'] : customer === 'bikeshop' ? ['A seat-post bolt', 'A brake-pivot stud', 'A trailer-hitch stud'] : ['A stud for the wood lathe’s banjo', 'A bolt for the old seed drill', 'A clamp screw'])}: ${t.name}, ${L} long, threaded ${threadLen} from one end. Here’s the nut it goes into — it has to run on by hand.`,
+      };
+    }
+    case 'headed': {
+      // a pin with a head left on: the head next to the chuck, so it's one setting and a part-off
+      const mat = matFor(rng, customer, ['steel-1018', 'steel-1018', 'steel-12l14', 'al-6061', 'brass-360']);
+      const bar = barFor(rng, mat, 12); if (!bar) return null;
+      const D = r05(uniform(rng, Math.min(14, bar[0] - 1), bar[0] - 0.7));
+      const d = r05(uniform(rng, Math.max(6, D * 0.45), D - 4));
+      const hl = Math.round(uniform(rng, 4, 8)), sl = Math.round(uniform(rng, 14, Math.min(48, bar[1] - 50))), L = sl + hl;
+      const f: Feature = { kind: 'od', label: 'Shank Ø', s0: 1.5, s1: sl - 0.6, nominal: d, plus: 0, minus: 0.1, span: [0, sl] };
+      return {
+        arch, customer, materialId: mat, qty: 1, units: 'metric',
+        features: [f, { kind: 'od', label: 'Head Ø', s0: sl + 0.6, s1: L - 1, nominal: D, plus: 0.2, minus: 0.2, span: [sl, L] }, { kind: 'length', label: 'Length', nominal: L, plus: 0.3, minus: 0.3 }],
+        key: [{ f, style: 'shaft' }], refHours: 0.9 + L / 100, extra: 0.05,
+        title: `Headed pin Ø${fmtD(d)}, Ø${fmtD(D)} head`,
+        brief: `A pin with a head for ${pick(rng, who === 'neighbour' ? ['the wheelbarrow’s axle bracket', 'the chicken-house ramp', 'the old roller’s drawbar'] : who === 'boatyard' ? ['a fairlead', 'a shackle block', 'the hatch hinge'] : ['a folding stand', 'a tool-rest pivot', 'a cable pulley', 'a latch'])}: a Ø${fmtD(d)} shank ${sl} long under a Ø${fmtD(D)} head ${hl} thick, ${PLAIN[mat].toLowerCase()}. The shank slides through a drilled plate, so no bigger than drawn.`,
+      };
+    }
+    case 'flanged': {
+      // a bush with a flange: two diameters and a bore, all in one chucking
+      const mat = customer === 'restorer' ? 'bronze-932' : matFor(rng, customer, ['bronze-932', 'brass-360', 'al-6061']);
+      const bar = barFor(rng, mat, 20); if (!bar) return null;
+      const D = r05(uniform(rng, 21.5, bar[0] - 0.7));
+      const d = r05(uniform(rng, 15, D - 4));
+      const bore = r05(uniform(rng, 10, Math.max(10, d - 4.5)));
+      const fl = Math.round(uniform(rng, 3, 5)), bl = Math.round(uniform(rng, 9, Math.min(20, bar[1] - 38))), L = bl + fl;
+      const fo: Feature = { kind: 'od', label: 'Body Ø (press fit)', s0: 1.5, s1: bl - 0.6, nominal: d, plus: 0.02, minus: 0.02, span: [0, bl] };
+      const fi: Feature = { kind: 'id', label: 'Bore Ø', s0: 1.5, s1: L - 1.5, nominal: bore, plus: 0.08, minus: 0 };
+      return {
+        arch, customer, materialId: mat, qty: 1, units: 'metric',
+        features: [fo, { kind: 'od', label: 'Flange Ø', s0: bl + 0.6, s1: L - 0.8, nominal: D, plus: 0.2, minus: 0.2, span: [bl, L] }, fi, { kind: 'length', label: 'Length', nominal: L, plus: 0.1, minus: 0.1 }],
+        key: [{ f: fo, style: 'sym' }, { f: fi, style: 'hole' }], refHours: 1.8, extra: 0.15,
+        title: `Flanged ${PLAIN[mat].toLowerCase()} bush Ø${fmtD(d)}`,
+        brief: `A flanged bush for ${pick(rng, ['a gate-post hinge', 'a pulley shaft', 'a swing arm', 'a steering pivot', 'a loom’s treadle'])}: Ø${fmtD(d)} body ${bl} long, a Ø${fmtD(D)} flange ${fl} thick, bored Ø${fmtD(bore)} right through. The flange takes the end thrust; the body presses in.`,
+      };
+    }
+    case 'collar': {
+      const mat = matFor(rng, customer, ['steel-1018', 'steel-12l14', 'al-6061']);
+      const bar = barFor(rng, mat, 24); if (!bar) return null;
+      const D = r05(uniform(rng, 21, bar[0] - 0.7));
+      const bore = r05(uniform(rng, 10, D - 7));
+      const L = Math.round(uniform(rng, 8, 15));
+      const fi: Feature = { kind: 'id', label: 'Bore Ø', s0: 1, s1: L - 1, nominal: bore, plus: 0.1, minus: 0 };
+      return {
+        arch, customer, materialId: mat, qty: pick(rng, [1, 1, 2]), units: 'metric',
+        features: [{ kind: 'od', label: 'Outside Ø', s0: 1, s1: L - 1, nominal: D, plus: 0.2, minus: 0.2 }, fi, { kind: 'length', label: 'Width', nominal: L, plus: 0.15, minus: 0.15 }],
+        key: [{ f: fi, style: 'hole' }], refHours: 1.1, extra: 0.05,
+        title: `Shaft collar, Ø${fmtD(bore)} bore`,
+        brief: `${pick(rng, ['A collar to keep a shaft from walking', 'A stop collar for a sliding rod', 'A thrust collar for a hand crank'])}: Ø${fmtD(D)} outside, ${L} wide, bored Ø${fmtD(bore)}. It has to slide on without rocking; the outside only has to look tidy. We’ll drill it for the grub screw.`,
       };
     }
     case 'eccentric': {
@@ -369,7 +419,7 @@ function pitch(rng: RngState, g: GameState, d: Draft, tier: Tier) {
 
 function payFor(g: GameState, d: Draft, r: JobReach) {
   const m = material(d.materialId);
-  const matCost = 6 * m.priceIndexPerKg * 0.1 * d.qty;
+  const matCost = BASE_PER_KG * m.priceIndexPerKg * 0.1 * d.qty;
   // how hard the tightest key is, against a 0.1 band
   let diff = 1;
   for (const { f } of d.key) {
@@ -377,7 +427,7 @@ function payFor(g: GameState, d: Draft, r: JobReach) {
     diff = Math.max(diff, Math.min(2.6, (0.1 / Math.max(band, 0.005)) ** 0.4));
   }
   const reachBonus = r.status === 'ok' ? 1 : r.status === 'stretch' ? 1.15 : 1.3;
-  const raw = (d.refHours * SHOP_RATE + matCost * 1.3) * diff * (1 + d.extra) * reachBonus * WANTS[d.customer].pay * customerOf(g, d.customer).pay;
+  const raw = (d.refHours * SHOP_RATE + matCost * 1.3) * diff * (1 + d.extra) * reachBonus * WANTS[d.customer].pay * customerOf(g, d.customer).pay * relEffect(g, d.customer).pay;
   return Math.max(15, Math.round(raw / 5) * 5);
 }
 
@@ -400,10 +450,13 @@ function weighted<T>(rng: RngState, items: T[], w: (t: T) => number): T {
 export function generateJob(g: GameState, rng: RngState, day: number, want?: Tier): Job {
   const roll = next(rng);
   const tier: Tier = want ?? (roll < 0.6 ? 'easy' : roll < 0.88 ? 'past' : 'far');
+  // what's come in lately is less likely to come in again, so a week's work isn't all pins
+  const lately = g.jobs.filter((j) => j.gen).slice(-7).map((j) => j.gen!.arch);
+  const fresh = (a: Arch) => 0.3 ** lately.filter((x) => x === a).length;
   for (let attempt = 0; attempt < 40; attempt++) {
-    const customer = weighted(rng, customersFor(g), (c) => customerOf(g, c).calls);
+    const customer = weighted(rng, customersFor(g), (c) => customerOf(g, c).calls * relEffect(g, c).calls);
     const likes = customerOf(g, customer).likes;
-    const arch = weighted(rng, WANTS[customer].arch, (a) => likes[a] ?? 1);
+    const arch = weighted(rng, WANTS[customer].arch, (a) => (likes[a] ?? 1) * fresh(a));
     const d = draft(rng, g, customer, arch);
     if (!d) continue;
     const said = guestBrief(rng, d);
@@ -427,10 +480,11 @@ export function generateJob(g: GameState, rng: RngState, day: number, want?: Tie
 function finish(rng: RngState, g: GameState, d: Draft, r: JobReach, day: number, tier: Tier): Job {
   const id = `gen-${Math.floor(next(rng) * 2 ** 32).toString(36)}`;
   const hard = r.status === 'no' ? 2 : r.status === 'stretch' ? 1 : 0;
+  const { days } = relEffect(g, d.customer);
   return {
     id, customer: d.customer, title: d.title, brief: d.brief, kind: 'lathe', qty: d.qty, materialId: d.materialId, units: d.units,
     features: d.features, pay: payFor(g, d, r), ...(d.stock ? { stock: d.stock } : {}), refHours: Math.round(d.refHours * 10) / 10,
-    offeredDay: day, deadlineDay: day + 3 + d.qty + [0, 3, 9][hard], expiresDay: day + [3, 6, 10][hard],
+    offeredDay: day, deadlineDay: day + 3 + d.qty + [0, 3, 9][hard] + days, expiresDay: day + [3, 6, 10][hard],
     status: 'offered', gen: { arch: d.arch, tier },
   };
 }

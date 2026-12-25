@@ -69,7 +69,7 @@ describe('generated jobs', () => {
   it('tighter jobs pay more', () => {
     const g = stages()[2][1];
     const r = makeRng('pay');
-    const jobs: Job[] = Array.from({ length: 120 }, () => generateJob(g, r, 5)).filter((j) => j.gen?.arch === 'bushing');
+    const jobs: Job[] = Array.from({ length: 400 }, () => generateJob(g, r, 5)).filter((j) => j.gen?.arch === 'bushing');
     const band = (j: Job) => { const f = j.features[0] as { plus: number; minus: number }; return f.plus + f.minus; };
     const tight = jobs.filter((j) => band(j) <= 0.03), loose = jobs.filter((j) => band(j) >= 0.06);
     const mean = (a: Job[]) => a.reduce((s, j) => s + j.pay, 0) / a.length;

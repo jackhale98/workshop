@@ -18,7 +18,7 @@ export const TOOLING_IDS: ToolingId[] = ['carriage-stop', 'bar-stop', 'mandrel',
 
 /** What a made item sets: a stop's 1σ repeat (mm), a mandrel's diameter and how far its outside runs out (TIR, mm). */
 export interface ToolingQuality { repeat?: number; dia?: number; diaMax?: number; tir?: number;
-  /** made to a drawing: how close to nominal it came, 0 (dead on) to 1 (just inside every tolerance) */
+  /** made to a drawing: how close to the middle of every tolerance it came, 0 (dead centre) to 1 (just inside) */
   k?: number }
 
 export interface ToolingState {
@@ -48,7 +48,7 @@ export interface ToolingDef {
   /** the drawing you make it to */
   drawing: Feature[];
   /** knocked up quickly: minutes, the offcut it needs, and the ordinary accuracy that gives (none: drawing only) */
-  quick?: { minutes: number; stockLen: number; q: ToolingQuality };
+  quick?: { minutes: number; stockLen: number; minDia: number; q: ToolingQuality };
   /** the part you made, measured: does it do the job, and what numbers does it set */
   judge: (part: Workpiece) => { ok: boolean; q: ToolingQuality; notes: string[] };
 }
@@ -93,7 +93,7 @@ export const TOOLING: Record<ToolingId, ToolingDef> = {
       { kind: 'od', label: 'Body Ø', s0: 2, s1: 28, nominal: 25.4, plus: 0.2, minus: 1.0 },
       { kind: 'length', label: 'Length', nominal: 30, plus: 0.5, minus: 0.5 },
     ],
-    quick: { minutes: 55, stockLen: 40, q: { repeat: 0.01 } },
+    quick: { minutes: 55, stockLen: 40, minDia: 24, q: { repeat: 0.01 } },
     judge: (part) => {
       const notes: string[] = [];
       if (part.zEnd < 25 || part.zEnd > 35) notes.push(`It’s ${part.zEnd.toFixed(1)} long; the clamp wants 25–35.`);
@@ -114,7 +114,7 @@ export const TOOLING: Record<ToolingId, ToolingDef> = {
       { kind: 'od', label: 'Rod Ø (fits the spindle bore)', s0: 5, s1: 140, nominal: 15.0, plus: 0.2, minus: 0.5 },
       { kind: 'length', label: 'Length', nominal: 150, plus: 2, minus: 2 },
     ],
-    quick: { minutes: 45, stockLen: 70, q: { repeat: 0.01 } },
+    quick: { minutes: 45, stockLen: 70, minDia: 15, q: { repeat: 0.01 } },
     judge: (part) => {
       const notes: string[] = [];
       const b = bodyStats(part, 5, Math.max(6, part.zEnd - 10));
@@ -136,7 +136,7 @@ export const TOOLING: Record<ToolingId, ToolingDef> = {
       { kind: 'od', label: 'Body Ø, a hair tapered (⅝ in work presses on)', s0: 10, s1: 95, nominal: 15.87, plus: 0.02, minus: 0.02 },
       { kind: 'length', label: 'Length', nominal: 120, plus: 1, minus: 1 },
     ],
-    quick: { minutes: 90, stockLen: 130, q: { dia: 15.86, diaMax: 15.88, tir: 0.05 } },
+    quick: { minutes: 90, stockLen: 130, minDia: 16, q: { dia: 15.86, diaMax: 15.88, tir: 0.05 } },
     judge: (part) => {
       const notes: string[] = [];
       const b = bodyStats(part, 10, 95);
@@ -168,7 +168,7 @@ export const TOOLING: Record<ToolingId, ToolingDef> = {
       { kind: 'od', label: 'Shank Ø', s0: 12, s1: 48, nominal: 12.7, plus: 0, minus: 0.1, span: [9, 50] },
       { kind: 'length', label: 'Length', nominal: 50, plus: 0.3, minus: 0.3 },
     ],
-    quick: { minutes: 35, stockLen: 65, q: { k: 0.7 } },
+    quick: { minutes: 35, stockLen: 65, minDia: 12.7, q: { k: 0.7 } },
     judge: (part) => byDrawing(TOOLING['edge-finder'].drawing, 'steel-1018')(part),
   },
   'table-nut': {

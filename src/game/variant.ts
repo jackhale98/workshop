@@ -102,6 +102,8 @@ const CORE: Record<CustomerId, Priority> = {
   neighbour: 'cost', bikeshop: 'cost', restorer: 'precision', makerspace: 'speed', boatyard: 'speed', clockmaker: 'precision', modelclub: 'precision',
 };
 const SHAPES = ['pin', 'axle', 'spacers', 'bushing', 'shaft', 'stud', 'eccentric', 'block', 'keyed', 'flatted', 'clevis', 'squareend', 'hexend', 'bracket', 'squared'];
+/** shapes added since: rolled after the rest, so an old seed's customers keep their pay and fussiness */
+const LATER_SHAPES = ['octend', 'headed', 'flanged', 'collar'];
 
 export const classicClient = (id: CustomerId): ClientProfile => ({ priorities: CUSTOMERS[id].priorities, pay: 1, fussy: 1, calls: 1, likes: {} });
 
@@ -122,6 +124,7 @@ export function rollClients(seed: string): { clients: Record<CustomerId, ClientP
       calls: Math.round(uniform(r, 0.5, 1.5) * 10) / 10,
       likes,
     };
+    for (const s of LATER_SHAPES) likes[s] = Math.round(uniform(r, 0.3, 1.7) * 10) / 10;
   }
   return { clients, guest: { id: pick(rng, GUESTS), arrives: Math.round(uniform(rng, 6, 12)) } };
 }
