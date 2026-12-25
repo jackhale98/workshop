@@ -9,7 +9,14 @@ export interface SaveEnvelope {
   saveVersion: number;
   contentVersions: Record<string, number>;
   savedAt: string;
+  /** a new mark on every write, so a tab can tell its own save from one another tab has written since */
+  rev?: string;
   game: GameState;
+}
+
+/** Why a save couldn't be opened: made by a later version of the game, or something in it is missing or wrong. */
+export class SaveError extends Error {
+  constructor(readonly kind: 'newer' | 'damaged', message: string) { super(message); this.name = 'SaveError'; }
 }
 
 const CONTENT_VERSIONS = { core: 1 };
@@ -123,18 +130,42 @@ function addContribSource(root: unknown, key: string) {
   walk(root);
 }
 
+/** Bring a save up to this version of the game. Throws a SaveError rather than hand back something that won't play. */
 export function migrate(env: SaveEnvelope): SaveEnvelope {
+  if (!env || typeof env !== 'object' || !Number.isInteger(env.saveVersion) || !env.game) throw new SaveError('damaged', 'It isn’t a Workshop save, or part of it is missing.');
+  if (env.saveVersion > SAVE_VERSION) throw new SaveError('newer', `It was saved by a newer version of the game (save format ${env.saveVersion}; this one reads up to ${SAVE_VERSION}).`);
   let g = env.game as any;
-  for (let v = env.saveVersion; v < SAVE_VERSION; v++) {
-    const m = migrations[v];
-    if (!m) throw new Error(`No migration from save version ${v}`);
-    g = m(g);
-  }
+  try {
+    for (let v = env.saveVersion; v < SAVE_VERSION; v++) {
+      const m = migrations[v];
+      if (!m) throw new Error(`no upgrade from save format ${v}`);
+      g = m(g);
+    }
+  } catch (e) { throw new SaveError('damaged', `It couldn’t be brought up to date: ${(e as Error).message}.`); }
+  const wrong = whatsWrong(g);
+  if (wrong) throw new SaveError('damaged', `Part of it is missing or wrong: ${wrong}.`);
   return { ...env, saveVersion: SAVE_VERSION, game: { ...g, version: SAVE_VERSION } };
 }
 
+/** The parts every screen relies on: the first one that's missing or the wrong shape, or null if the save is sound. */
+export function whatsWrong(g: any): string | null {
+  const obj = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!obj(g)) return 'the game itself';
+  for (const k of ['day', 'minute', 'cash']) if (typeof g[k] !== 'number' || !Number.isFinite(g[k])) return k;
+  if (typeof g.seed !== 'string') return 'the seed';
+  for (const k of ['stock', 'parts', 'tools', 'instruments', 'jobs', 'notes', 'listings', 'readings', 'log', 'binderSeen']) if (!Array.isArray(g[k])) return k;
+  for (const k of ['lathe', 'rel', 'tooling', 'flags', 'capability', 'stats', 'rng']) if (!obj(g[k])) return k;
+  for (const j of g.jobs) if (!obj(j) || typeof j.id !== 'string' || typeof j.customer !== 'string' || !Array.isArray(j.features)) return 'a job card';
+  for (const s of g.stock) if (!obj(s) || typeof s.id !== 'string' || typeof s.materialId !== 'string' || !Number.isFinite(s.length)) return 'a bar in the rack';
+  for (const p of g.parts) if (!obj(p) || typeof p.id !== 'string' || !obj(p.wp) || !obj(p.wp.outer)) return 'a part in the tray';
+  const sim = g.lathe.sim;
+  if (sim != null && !(obj(sim) && obj(sim.x) && obj(sim.wear) && obj(sim.tail) && obj(sim.live))) return 'the lathe';
+  return null;
+}
+
+const newRev = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 export const envelope = (game: GameState): SaveEnvelope => ({
-  saveVersion: SAVE_VERSION, contentVersions: CONTENT_VERSIONS, savedAt: new Date().toISOString(), game,
+  saveVersion: SAVE_VERSION, contentVersions: CONTENT_VERSIONS, savedAt: new Date().toISOString(), rev: newRev(), game,
 });
 
 /* ---------------- IndexedDB ---------------- */
@@ -142,47 +173,52 @@ export const envelope = (game: GameState): SaveEnvelope => ({
 const DB = 'workshop';
 const STORE = 'saves';
 
+/** One connection, kept open: a write as the page closes can't wait for the database to open first. */
+let dbp: Promise<IDBDatabase> | null = null;
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  dbp ??= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => { db.close(); dbp = null; };
+      db.onclose = () => { dbp = null; };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
-  });
+  }).catch((e) => { dbp = null; throw e; });
+  return dbp;
 }
 
-export async function idbPut(key: string, env: SaveEnvelope): Promise<void> {
+/** Run one transaction; `body` returns the request whose result is wanted (or nothing). */
+async function run<T>(mode: IDBTransactionMode, body: (os: IDBObjectStore, done: (v: T) => void) => void): Promise<T> {
   const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(env, key);
-    tx.oncomplete = () => resolve();
+  return new Promise<T>((resolve, reject) => {
+    let out: T;
+    const tx = db.transaction(STORE, mode);
+    body(tx.objectStore(STORE), (v) => { out = v; });
+    tx.oncomplete = () => resolve(out);
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('the write was dropped'));
   });
-  db.close();
 }
 
-export async function idbGet(key: string): Promise<SaveEnvelope | null> {
-  const db = await openDb();
-  const v = await new Promise<SaveEnvelope | null>((resolve, reject) => {
-    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
-    req.onsuccess = () => resolve((req.result as SaveEnvelope) ?? null);
-    req.onerror = () => reject(req.error);
-  });
-  db.close();
-  return v;
-}
+export const idbPut = (key: string, env: SaveEnvelope) => run<void>('readwrite', (os) => { os.put(env, key); });
+export const idbGet = (key: string) => run<SaveEnvelope | null>('readonly', (os, done) => { const r = os.get(key); r.onsuccess = () => done((r.result as SaveEnvelope) ?? null); });
+export const idbDelete = (key: string) => run<void>('readwrite', (os) => { os.delete(key); });
 
-export async function idbDelete(key: string): Promise<void> {
-  const db = await openDb();
-  await new Promise<void>((resolve) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).delete(key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => resolve();
-  });
-  db.close();
-}
+/**
+ * Write a save only if what's stored is still the one we last read or wrote (its rev). False: another tab has
+ * saved this career since, and nothing was written.
+ */
+export const idbPutIf = (key: string, env: SaveEnvelope, expected: string | undefined | null) => run<boolean>('readwrite', (os, done) => {
+  const r = os.get(key);
+  r.onsuccess = () => {
+    const there = r.result as SaveEnvelope | undefined;
+    if (there && there.rev !== (expected ?? undefined)) { done(false); return; }
+    os.put(env, key); done(true);
+  };
+});
 
 /** Ask the browser not to evict saves (important on iOS/Safari; RK-6). */
 export async function requestPersistence(): Promise<boolean | null> {
@@ -206,8 +242,8 @@ export async function importFile(file: Blob): Promise<SaveEnvelope> {
   if (head[0] === 0x1f && head[1] === 0x8b && typeof DecompressionStream !== 'undefined') {
     text = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text();
   } else text = await file.text();
-  const env = JSON.parse(text) as SaveEnvelope;
-  if (typeof env.saveVersion !== 'number' || !env.game) throw new Error('Not a Workshop save file');
+  let env: SaveEnvelope;
+  try { env = JSON.parse(text) as SaveEnvelope; } catch { throw new SaveError('damaged', 'It isn’t a Workshop save file.'); }
   return migrate(env);
 }
 
@@ -217,20 +253,38 @@ export async function importFile(file: Blob): Promise<SaveEnvelope> {
 export interface CareerMeta { id: string; name: string; seed: string; day: number; cash: number; savedAt: string }
 export interface CareerIndex { current: string; list: CareerMeta[] }
 
-async function idbRaw<T>(key: string, value?: T): Promise<T | null> {
-  const db = await openDb();
-  const out = await new Promise<T | null>((resolve, reject) => {
-    const tx = db.transaction(STORE, value === undefined ? 'readonly' : 'readwrite');
-    const os = tx.objectStore(STORE);
-    if (value === undefined) { const req = os.get(key); req.onsuccess = () => resolve((req.result as T) ?? null); req.onerror = () => reject(req.error); }
-    else { os.put(value, key); tx.oncomplete = () => resolve(value); tx.onerror = () => reject(tx.error); }
-  });
-  db.close();
-  return out;
-}
-
 export const careerKey = (id: string) => `career:${id}`;
-export const getIndex = () => idbRaw<CareerIndex>('careers');
-export const putIndex = (ix: CareerIndex) => idbRaw<CareerIndex>('careers', ix);
+export const getIndex = () => run<CareerIndex | null>('readonly', (os, done) => { const r = os.get('careers'); r.onsuccess = () => done((r.result as CareerIndex) ?? null); });
+/** Change the list of careers as it stands on disk now, so careers added in another tab aren't dropped from it. */
+export const updateIndex = (change: (ix: CareerIndex) => CareerIndex) => run<CareerIndex>('readwrite', (os, done) => {
+  const r = os.get('careers');
+  r.onsuccess = () => {
+    const was = r.result as CareerIndex | undefined;
+    const next = change({ current: was?.current ?? '', list: Array.isArray(was?.list) ? was!.list : [] });
+    os.put(next, 'careers'); done(next);
+  };
+});
+
+/* ---------------- the last moment ---------------- */
+
+/** As the page closes there may be no time for the database: the game is also left in localStorage, written at once. */
+const lastKey = (id: string) => `workshop:last:${id}`;
+export function leaveLast(id: string, env: SaveEnvelope, base: string | undefined | null) {
+  try { localStorage.setItem(lastKey(id), JSON.stringify({ base: base ?? null, env })); } catch { /* full, or no storage */ }
+}
+export function clearLast(id: string) { try { localStorage.removeItem(lastKey(id)); } catch { /* no storage */ } }
+
+/** A career's save: the one in the database, or the one left at closing if that follows straight on from it. */
+export async function readCareer(id: string): Promise<SaveEnvelope | null> {
+  const env = await idbGet(careerKey(id));
+  let last: { base: string | null; env: SaveEnvelope } | null = null;
+  try { last = JSON.parse(localStorage.getItem(lastKey(id)) ?? 'null'); } catch { /* unreadable: the database copy stands */ }
+  if (!last?.env?.game) return env;
+  if (env && (env.rev ?? null) !== last.base) { clearLast(id); return env; }   // it was written after all, or something newer was
+  try { migrate(structuredClone(last.env)); } catch { return env; }
+  await idbPut(careerKey(id), last.env);
+  clearLast(id);
+  return last.env;
+}
 export const newCareerId = () => `c${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
 export const metaOf = (id: string, name: string, g: GameState): CareerMeta => ({ id, name, seed: g.seed, day: g.day, cash: Math.round(g.cash), savedAt: new Date().toISOString() });

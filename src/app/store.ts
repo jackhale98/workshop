@@ -9,7 +9,10 @@ import type { GameState } from '../game/state';
 import { toolZ, type MachineCommand, type SimEvent } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
 import { millDemo } from '../game/demo';
-import { careerKey, envelope, exportBlob, getIndex, idbDelete, idbGet, idbPut, importFile, metaOf, migrate, newCareerId, putIndex, requestPersistence, type CareerMeta } from '../persistence/save';
+import {
+  careerKey, clearLast, envelope, exportBlob, getIndex, idbDelete, idbGet, idbPut, idbPutIf, importFile, leaveLast, metaOf, migrate, newCareerId, readCareer,
+  requestPersistence, SaveError, updateIndex, type CareerMeta, type SaveEnvelope,
+} from '../persistence/save';
 import { audio } from '../audio/cutting';
 
 export type Screen = 'shop' | 'lathe' | 'mill' | 'jobs' | 'market' | 'binder' | 'ledger' | 'log' | 'settings';
@@ -36,7 +39,12 @@ export interface UIState {
   persisted: boolean | null;
   /** a demo shop (?demo=mill): never saved, so the career in storage is untouched */
   demo: string | null;
+  /** the career in storage couldn't be opened: nothing is played or saved until the player chooses what to do */
+  broken: BrokenSave | null;
+  /** how saving is going: 'elsewhere' = this career has been saved from another tab since, so this tab has stopped */
+  saving: 'ok' | 'off' | 'failed' | 'elsewhere';
 }
+export interface BrokenSave { id: string; name: string; kind: 'newer' | 'damaged' | 'missing'; message: string }
 
 interface Root { game: GameState; ui: UIState }
 
@@ -44,7 +52,7 @@ let root: Root = {
   game: G.newGame(),
   ui: {
     screen: 'shop', binderPage: null, toast: null, captions: [], modal: null, latheTab: 'setup', view: '2d', measureS: 8,
-    anim: null, live: null, showAssists: false, sheet: 'half', muted: (() => { try { return localStorage.getItem('workshop:muted') === '1'; } catch { return false; } })(), units: 'metric', lastSaved: null, persisted: null, demo: null,
+    anim: null, live: null, showAssists: false, sheet: 'half', muted: (() => { try { return localStorage.getItem('workshop:muted') === '1'; } catch { return false; } })(), units: 'metric', lastSaved: null, persisted: null, demo: null, broken: null, saving: 'ok',
   },
 };
 const listeners = new Set<() => void>();
@@ -143,53 +151,107 @@ function handleEvents(events: SimEvent[], before: Workpiece | null, zBefore: num
 export function spindle(on: boolean, rpm?: number) {
   const s = root.game.lathe.sim; if (!s) return;
   lathe({ kind: 'spindle', on, rpm: rpm ?? s.rpm });
-  if (!root.ui.muted) { if (on) audio.motorOn(rpm ?? s.rpm); else audio.motorOff(); }
+  // stopping is always heard: the hum mustn't outlive the spindle because the sound was off when it stopped
+  if (!on) audio.motorOff(); else if (!root.ui.muted) audio.motorOn(rpm ?? s.rpm);
 }
 
 /* ---------------- persistence ---------------- */
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** When the first unsaved change was made (null: everything's saved). */
+let dirtySince: number | null = null;
 /** The career being played, and the careers kept on this device (Settings). */
 let current: CareerMeta | null = null;
 let careers: CareerMeta[] = [];
+/** The mark on the save this tab last read or wrote: if storage holds another, someone else has saved since. */
+let rev: string | undefined;
 const careerListeners = new Set<() => void>();
 let careerSnap: { current: string | null; list: CareerMeta[] } = { current: null, list: [] };
 const subscribeCareers = (f: () => void) => { careerListeners.add(f); return () => { careerListeners.delete(f); }; };
 export const useCareers = () => useSyncExternalStore(subscribeCareers, () => careerSnap);
 const careersChanged = () => { careerSnap = { current: current?.id ?? null, list: careers }; for (const f of careerListeners) f(); };
 
-async function writeCurrent() {
-  if (root.ui.demo || !current) return;
-  current = { ...metaOf(current.id, current.name, root.game) };
-  careers = [current, ...careers.filter((c) => c.id !== current!.id)];
-  await idbPut(careerKey(current.id), envelope(root.game));
-  await putIndex({ current: current.id, list: careers });
+/** The list as it is on disk, with this career's line put at the top (or another change made to it). */
+async function saveIndex(change: (list: CareerMeta[]) => CareerMeta[] = (l) => l) {
+  const ix = await updateIndex((was) => {
+    const list = change(was.list);
+    return { current: current?.id ?? was.current, list: current ? [current, ...list.filter((c) => c.id !== current!.id)] : list };
+  });
+  careers = ix.list;
   careersChanged();
 }
 
-function scheduleSave() {
-  if (saveTimer) clearTimeout(saveTimer);
-  if (root.ui.demo) return;
-  saveTimer = setTimeout(async () => {
-    saveTimer = null;
-    if (root.ui.demo) return;
+/** Whether this tab may write: not a demo, not a career that wouldn't open, not one being played elsewhere. */
+const canSave = () => !root.ui.demo && !root.ui.broken && !!current && root.ui.saving !== 'elsewhere';
+
+/** Writes go one at a time: each has to see the mark the last one left. */
+let writing: Promise<void> = Promise.resolve();
+function writeCurrent(): Promise<void> {
+  const next = writing.then(async () => {
+    if (!canSave()) return;
+    const since = dirtySince;
+    dirtySince = null;
+    const env = envelope(root.game);
+    const meta = metaOf(current!.id, current!.name, root.game);
     try {
-      await writeCurrent();
-      setUI({ lastSaved: G.clock(root.game) });
-    } catch { /* storage unavailable (private mode / sandbox): keep playing */ }
-  }, 700);
+      if (!(await idbPutIf(careerKey(meta.id), env, rev))) { setUI({ saving: 'elsewhere' }); return; }
+      if (current?.id !== meta.id) return;
+      rev = env.rev;
+      clearLast(meta.id);
+      current = { ...meta, name: current.name };
+      await saveIndex();
+      setUI({ lastSaved: G.clock(root.game), saving: 'ok' });
+    } catch (e) {
+      dirtySince ??= since ?? performance.now();
+      if (root.ui.saving === 'ok') setUI({ saving: typeof indexedDB === 'undefined' ? 'off' : 'failed' });
+      throw e;
+    }
+  });
+  writing = next.catch(() => { /* reported in ui.saving; the next change tries again */ });
+  return next;
+}
+
+const SAVE_QUIET = 700, SAVE_LONGEST = 3000;
+/** Save once things have been quiet for a moment, and every few seconds while they aren't (a long feed). */
+function scheduleSave() {
+  if (!canSave()) return;
+  const now = performance.now();
+  dirtySince ??= now;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { saveTimer = null; void writeCurrent().catch(() => { /* reported */ }); }, Math.max(0, Math.min(SAVE_QUIET, dirtySince + SAVE_LONGEST - now)));
 }
 /** Write now (before switching careers, say), not in 700 ms. */
 async function flushSave() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  try { await writeCurrent(); } catch { /* no storage */ }
+  try { await writeCurrent(); } catch { /* reported */ }
+}
+
+/** The page is going away or into the background: leave the game where it can't be lost, then save as usual. */
+function saveOnLeaving() {
+  if (dirtySince == null || !canSave()) return;
+  leaveLast(current!.id, envelope(root.game), rev);
+  void flushSave();
+}
+/** Back in view: if another tab has played on meanwhile and this one has nothing unsaved, carry on from there. */
+async function onReturn() {
+  if (dirtySince != null || !canSave()) return;
+  try {
+    const there = await idbGet(careerKey(current!.id));
+    if (dirtySince != null || !there || there.rev === rev) return;
+    if ((await takeLatest()) == null) toast('Picked up where your other tab left off.', 'info');
+  } catch { /* the next save will say if something's wrong */ }
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnLeaving(); else void onReturn(); });
+  window.addEventListener('pagehide', saveOnLeaving);
 }
 
 /** Sound on or off, remembered on this device. */
 export function setMuted(m: boolean) {
   try { localStorage.setItem('workshop:muted', m ? '1' : '0'); } catch { /* no storage */ }
-  if (m) audio.motorOff();
   setUI({ muted: m });
+  const sim = root.game.lathe.sim;
+  if (m) audio.silence(); else if (sim?.spindleOn && root.ui.screen === 'lathe') audio.motorOn(sim.rpm);
 }
 
 /** The demos you can open by link: ?demo=mill. */
@@ -200,34 +262,70 @@ const nextName = () => {
   for (let n = careers.length + 1; ; n++) { const name = `Career ${n}`; if (!careers.some((c) => c.name === name)) return name; }
 };
 
+/** Read a career and make it playable, or say why it can't be. */
+async function openCareer(meta: CareerMeta): Promise<{ env: SaveEnvelope } | { broken: BrokenSave }> {
+  const env = await readCareer(meta.id);
+  if (!env) return { broken: { id: meta.id, name: meta.name, kind: 'missing', message: 'Its save isn’t in this browser any more.' } };
+  try { return { env: migrate(env) }; } catch (e) {
+    return { broken: { id: meta.id, name: meta.name, kind: e instanceof SaveError ? e.kind : 'damaged', message: (e as Error).message } };
+  }
+}
+
 export async function boot() {
+  let broken: BrokenSave | null = null;
   try {
     const ix = await getIndex();
-    if (ix?.list.length) { careers = ix.list; current = ix.list.find((c) => c.id === ix.current) ?? ix.list[0]; }
-    else {
-      // the first time with careers: the old single save (if there is one) becomes Career 1
-      const old = await idbGet('auto');
-      const g = old?.game ? migrate(old).game : root.game;
-      current = metaOf(newCareerId(), 'Career 1', g);
-      careers = [current];
-      root = { ...root, game: g };
-      await idbPut(careerKey(current.id), envelope(g));
-      await putIndex({ current: current.id, list: careers });
+    if (ix) {
+      careers = Array.isArray(ix.list) ? ix.list : [];
+      current = careers.find((c) => c.id === ix.current) ?? careers[0] ?? null;
     }
-  } catch { /* no storage: play without saving */ }
-  const d = demoParam();
-  if (d && DEMOS[d]) {
-    root = { ...root, game: DEMOS[d](), ui: { ...root.ui, demo: d, screen: d === 'mill' ? 'mill' : 'shop' } };
-    emit(); careersChanged();
-    return;
-  }
-  try {
-    if (current) { const env = await idbGet(careerKey(current.id)); if (env?.game) root = { ...root, game: migrate(env).game }; }
-  } catch { /* no storage */ }
+    const d = demoParam();
+    if (d && DEMOS[d]) {
+      root = { ...root, game: DEMOS[d](), ui: { ...root.ui, demo: d, screen: d === 'mill' ? 'mill' : 'shop' } };
+      emit(); careersChanged();
+      return;
+    }
+    if (current) {
+      const r = await openCareer(current);
+      if ('env' in r) { root = { ...root, game: r.env.game }; rev = r.env.rev; } else broken = r.broken;
+    } else {
+      // no careers yet: the old single save, from before there were several (if there is one), becomes Career 1
+      const old = ix ? null : await idbGet('auto');
+      current = metaOf(newCareerId(), 'Career 1', root.game);
+      if (old) {
+        try { root = { ...root, game: migrate(old).game }; } catch (e) {
+          await idbPut(careerKey(current.id), old);
+          broken = { id: current.id, name: 'Career 1', kind: e instanceof SaveError ? e.kind : 'damaged', message: (e as Error).message };
+        }
+      }
+      if (!broken) { const env = envelope(root.game); await idbPut(careerKey(current.id), env); rev = env.rev; current = metaOf(current.id, current.name, root.game); }
+      await saveIndex();
+    }
+  } catch { root = { ...root, ui: { ...root.ui, saving: 'off' } }; /* no storage here (private mode, a sandbox): play without saving, and say so */ }
+  if (broken) root = { ...root, ui: { ...root.ui, broken } };
   emit(); careersChanged();
+  if (broken) return;
   const p = await requestPersistence();
   setUI({ persisted: p });
   if (needsGeom(root.game)) void ensureGeom().then(() => afterGeom());
+}
+
+/** Another tab has saved this career since: pick up from there, dropping what this tab did after it. */
+export async function takeLatest(): Promise<string | null> {
+  if (!current) return null;
+  try {
+    const r = await openCareer(current);
+    if ('broken' in r) return r.broken.message;
+    rev = r.env.rev; dirtySince = null;
+    root = { ...root, game: r.env.game, ui: { ...root.ui, saving: 'ok', anim: null, modal: null, live: null } };
+    emit();
+    return null;
+  } catch (e) { return (e as Error).message; }
+}
+/** …or keep both: this tab's game carries on as a career of its own. */
+export function keepAsNew() {
+  if (!current) return;
+  play(root.game, metaOf(newCareerId(), `${current.name} (other tab)`, root.game));
 }
 
 /** The geometry library arrived: anything waiting on it can be filled in now. */
@@ -241,22 +339,18 @@ export function leaveDemo() {
   location.assign(u.toString());
 }
 
-/** Play this game as the current career (it's saved under that career from now on). */
-function play(g: GameState, meta: CareerMeta) {
+/** Play this game as the current career (it's saved under that career from now on). `from`: the mark on the save it came from. */
+function play(g: GameState, meta: CareerMeta, from?: string) {
   // loading or starting a real career ends a demo: drop it from the address so a reload keeps the career
   if (root.ui.demo) { try { const u = new URL(location.href); u.searchParams.delete('demo'); history.replaceState(null, '', u.toString()); } catch { /* no history */ } }
-  current = meta;
+  current = meta; rev = from;
   careers = [meta, ...careers.filter((c) => c.id !== meta.id)];
-  root = { ...root, game: g, ui: { ...root.ui, screen: 'shop', anim: null, demo: null } };
+  root = { ...root, game: g, ui: { ...root.ui, screen: 'shop', anim: null, live: null, modal: null, demo: null, broken: null, saving: root.ui.saving === 'off' ? 'off' : 'ok' } };
+  dirtySince = performance.now();
   emit(); careersChanged();
   // which career is current is written at once: a reload straight after a switch keeps it
   void flushSave();
   if (needsGeom(g)) void ensureGeom().then(() => afterGeom());
-}
-
-/** Replace the current career's game (kept under the same name). */
-export function loadGame(g: GameState) {
-  play(g, current ?? metaOf(newCareerId(), nextName(), g));
 }
 
 /** A new career kept alongside the others: its own lathe and market, from a new seed or one you were given. */
@@ -270,43 +364,46 @@ export async function newCareer(seed?: string, name?: string) {
 export async function startOver(seed?: string) {
   await flushSave();
   const g = G.newGame(seed?.trim() || undefined, { varied: true });
-  play(g, current ? { ...current, seed: g.seed } : metaOf(newCareerId(), nextName(), g));
+  play(g, current ? { ...current, seed: g.seed } : metaOf(newCareerId(), nextName(), g), rev);
 }
 
 /** Switch to another career on this device. */
 export async function switchCareer(id: string): Promise<string | null> {
   const meta = careers.find((c) => c.id === id); if (!meta) return 'No such career.';
-  if (current?.id === id && !root.ui.demo) return null;
+  if (current?.id === id && !root.ui.demo && !root.ui.broken) return null;
   await flushSave();
   try {
-    const env = await idbGet(careerKey(id));
-    if (!env?.game) return 'That career’s save is missing.';
-    play(migrate(env).game, meta);
+    const r = await openCareer(meta);
+    if ('broken' in r) return `Couldn’t open ${meta.name}. ${r.broken.message} It hasn’t been changed.`;
+    play(r.env.game, meta, r.env.rev);
     return null;
   } catch (e) { return `Couldn’t open it: ${(e as Error).message}`; }
 }
 
 export async function renameCareer(id: string, name: string) {
   const n = name.trim(); if (!n) return;
-  careers = careers.map((c) => (c.id === id ? { ...c, name: n } : c));
+  const named = (l: CareerMeta[]) => l.map((c) => (c.id === id ? { ...c, name: n } : c));
+  careers = named(careers);
   if (current?.id === id) current = { ...current, name: n };
-  try { await putIndex({ current: current?.id ?? id, list: careers }); } catch { /* no storage */ }
   careersChanged();
+  try { await saveIndex(named); } catch { /* no storage */ }
 }
 
 /** Delete a career that isn't being played. */
 export async function deleteCareer(id: string): Promise<string | null> {
   if (current?.id === id && !root.ui.demo) return 'That’s the one you’re playing — switch to another first.';
-  careers = careers.filter((c) => c.id !== id);
-  try { await idbDelete(careerKey(id)); await putIndex({ current: current?.id ?? '', list: careers }); } catch { /* no storage */ }
+  const without = (l: CareerMeta[]) => l.filter((c) => c.id !== id);
+  careers = without(careers);
+  if (current?.id === id) { current = careers[0] ?? null; rev = undefined; }   // from the demo: the career underneath
   careersChanged();
+  try { await idbDelete(careerKey(id)); clearLast(id); await saveIndex(without); } catch { /* no storage */ }
   return null;
 }
 
 export async function exportSave(): Promise<Blob> { return exportBlob(envelope(root.game)); }
 /** A backup file of any career on this device. */
 export async function exportCareer(id: string): Promise<Blob | null> {
-  if (current?.id === id && !root.ui.demo) return exportSave();
+  if (current?.id === id && !root.ui.demo && !root.ui.broken) return exportSave();
   const env = await idbGet(careerKey(id));
   return env ? exportBlob(env) : null;
 }

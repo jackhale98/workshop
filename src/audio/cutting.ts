@@ -46,6 +46,9 @@ class CuttingAudio {
     for (const g of [this.liveNodes.cut, this.liveNodes.chatG, this.liveNodes.sqG]) g.gain.setTargetAtTime(0, t, 0.05);
   }
 
+  /** Everything off: sound switched off, or the lathe left behind. */
+  silence() { this.liveStop(); this.motorOff(); }
+
   private ensure(): AudioContext | null {
     try {
       if (!this.ctx) {

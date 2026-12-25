@@ -169,6 +169,8 @@ function frame(now: number) {
 
 export function startLive() {
   if (raf) return;
+  const { game, ui } = getRoot();
+  if (game.lathe.sim?.spindleOn && !ui.muted) audio.motorOn(game.lathe.sim.rpm);
   last = performance.now();
   raf = requestAnimationFrame(frame);
 }
@@ -176,7 +178,7 @@ export function stopLive() {
   if (raf) cancelAnimationFrame(raf);
   raf = 0;
   hands.powerFeed = 'off';
-  audio.liveStop();
+  audio.silence();
   const g = getRoot().game;
   if (clockAcc > 0 && g.lathe.sim) { G.liveTime(g, clockAcc, g.lathe.sim.spindleOn, engagedAcc); clockAcc = 0; liveSave(); liveCommit(); }
 }

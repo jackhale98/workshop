@@ -12,6 +12,7 @@ import { Coach } from './Coach';
 import { MillScreen } from './Mill';
 import { Settings } from './Settings';
 import { NavIcon } from './Segments';
+import { BrokenSaveScreen, Guard, SavingNotice } from './Recovery';
 
 const NAV: { id: Screen; label: string; short?: string }[] = [
   { id: 'shop', label: 'Shop' },
@@ -61,7 +62,11 @@ export function App() {
     set();
     const ro = new ResizeObserver(set); ro.observe(top); ro.observe(nav);
     return () => ro.disconnect();
-  }, []);
+  }, [!!ui.broken]);
+  if (ui.broken) return <>
+    <BrokenSaveScreen />
+    {ui.toast && <div className={`toast ${ui.toast.kind}`} role="status" onClick={() => setUI({ toast: null })}>{ui.toast.text}</div>}
+  </>;
   return (
     <div className="app">
       <div className="topbar">
@@ -100,13 +105,14 @@ export function App() {
             <button className="btn sm" onClick={leaveDemo}>Back to my shop</button>
           </div>
         )}
-        <Coach where="screen" />{screen}
+        <SavingNotice />
+        <Guard key={ui.screen} name={`the ${NAV.find((n) => n.id === ui.screen)?.label ?? 'this'} screen`}><Coach where="screen" />{screen}</Guard>
       </main>
       <div className="footer-note">
-        Autosaved {ui.lastSaved ? `at ${ui.lastSaved}` : '—'} · storage {ui.persisted ? 'persistent' : 'best-effort'} · seed {g.seed}
+        {ui.demo ? 'Demo shop: nothing here is saved.' : ui.saving !== 'ok' ? 'Not saving at the moment.' : 'Your shop saves itself as you go.'}
       </div>
       {ui.toast && <div className={`toast ${ui.toast.kind}`} role="status" onClick={() => setUI({ toast: null })}>{ui.toast.text}</div>}
-      <ModalHost />
+      <Guard key={ui.modal ? JSON.stringify(ui.modal).slice(0, 80) : 'none'} name="this card"><ModalHost /></Guard>
     </div>
   );
 }

@@ -2,19 +2,7 @@ import { useRef, useState } from 'react';
 import { act, deleteCareer, envelopeOf, exportCareer, importSave, newCareer, renameCareer, setMuted, setUI, startOver, switchCareer, toast, useCareers, useGame, useUI } from '../app/store';
 import { startThreadGuide } from '../game/tutorial';
 import { startKeywayGuide } from '../game/keywayGuide';
-
-/** Download a backup file. */
-async function download(blob: Blob | null, name: string) {
-  if (!blob) { toast('That save couldn’t be read.', 'bad'); return; }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  toast('Backup saved as a file — keep it somewhere safe.', 'good');
-}
-const fileName = (name: string, day: number) => `workshop-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-day${day}.workshop`;
-const when = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+import { download, fileName, when } from './files';
 
 /** A two-tap button for anything that throws work away. */
 function Confirm({ label, armedLabel, onGo, className = 'btn danger sm' }: { label: string; armedLabel: string; onGo: () => void; className?: string }) {
@@ -88,7 +76,7 @@ export function Settings() {
             <span className="small muted">opens it as another career</span>
             <input ref={fileRef} type="file" accept=".workshop,.json,application/json,application/gzip" hidden onChange={async (e) => {
               const f = e.target.files?.[0]; if (!f) return;
-              try { await importSave(f); toast('Save loaded.', 'good'); } catch (err) { toast(`Couldn’t load: ${(err as Error).message}`, 'bad'); }
+              try { await importSave(f); toast('Save loaded.', 'good'); } catch (err) { toast(`Couldn’t load that file. ${(err as Error).message}`, 'bad'); }
               e.target.value = '';
             }} />
           </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { envelope, exportBlob, importFile, migrate } from '../src/persistence/save';
+import { envelope, exportBlob, importFile, migrate, SaveError } from '../src/persistence/save';
 import * as G from '../src/game/state';
 import { newGame, SAVE_VERSION } from '../src/game/state';
 
@@ -58,6 +58,19 @@ describe('persistence contract', () => {
   });
   it('rejects files that are not saves', async () => {
     await expect(importFile(new Blob(['{"hello":1}']))).rejects.toThrow();
+    await expect(importFile(new Blob(['not json at all']))).rejects.toThrow(/isn’t a Workshop save/);
+  });
+  it('a save from a newer version is refused, not relabelled as this one', () => {
+    const env = { ...envelope(newGame('future')), saveVersion: SAVE_VERSION + 1 };
+    expect(() => migrate(env)).toThrow(SaveError);
+    try { migrate(env); } catch (e) { expect((e as SaveError).kind).toBe('newer'); }
+  });
+  it('a save with a part missing or wrong is refused as damaged', () => {
+    for (const spoil of [(g: any) => delete g.instruments, (g: any) => { g.cash = null; }, (g: any) => { g.jobs = [{}]; }, (g: any) => { g.lathe.sim = {}; }, (g: any) => { g.stock[0].length = null; }]) {
+      const env = structuredClone(envelope(newGame('torn')));
+      spoil(env.game);
+      expect(() => migrate(env)).toThrow(/missing or wrong/);
+    }
   });
 });
 
