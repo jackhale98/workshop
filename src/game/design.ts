@@ -9,7 +9,7 @@
 import type { Tool } from '../content/schemas';
 import { material } from '../content/materials';
 import { normal } from '../core/rng';
-import { barCompliance, edgeLife, tool, toolTipKStiffness, ZETA, centreHole } from '../sim/lathe';
+import { barCompliance, edgeLife, tool, toolTipKStiffness, STEADIES, ZETA, centreHole } from '../sim/lathe';
 import { chatterLimit, raTheoretical, secondMoment, specificCuttingForce } from '../sim/physics';
 import { SNAP } from '../sim/manual';
 import { zoneStats, type Workpiece } from '../sim/workpiece';
@@ -247,7 +247,7 @@ export const mandrelOf = (d: Shape) => { const { dims } = got(d); return { dia: 
 export interface Line { label: string; value: string; now?: string; good?: boolean; note?: string }
 
 /** The deepest finishing cut that won't chatter, mm (radial), for a tip that gives `c` mm/N. */
-const quiet = (c: number, matId: string, rake: number, push = 1) => chatterLimit(1 / c, ZETA, specificCuttingForce(material(matId), 0.08, rake, 0)) / push;
+const quiet = (c: number, matId: string, rake: number, push = 1, kind: 'turning' | 'boring' = 'boring') => (STEADIES[kind] ?? 1) * chatterLimit(1 / c, ZETA, specificCuttingForce(material(matId), 0.08, rake, 0)) / push;
 const n2 = (v: number) => (v < 0.095 ? v.toFixed(3) : v.toFixed(2));
 
 /** What it would do (as drawn), or does (as made). */
@@ -297,7 +297,7 @@ export function designLines(g: GameState, d: Shape): Line[] {
     ];
   }
   if (d.kind === 'block') {
-    const b = blockOf(d), cut = quiet(slide / b.k + 1 / 60000, 'steel-1018', 12), was = quiet(slide + 1 / 60000, 'steel-1018', 12);
+    const b = blockOf(d), cut = quiet(slide / b.k + 1 / 60000, 'steel-1018', 12, 1, 'turning'), was = quiet(slide + 1 / 60000, 'steel-1018', 12, 1, 'turning');
     return [
       mk('Tool stiffness', `${b.k.toFixed(1)} times`, 'the old post', b.k > 1),
       mk('Quiet cut in steel, stout work', `up to ${cut.toFixed(1)} mm`, `${was.toFixed(1)} mm`, cut > was),

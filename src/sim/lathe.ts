@@ -70,7 +70,7 @@ export interface LatheState {
   /** tailstock drill chuck: drill fitted and the z of its tip */
   tail: { drill: { dia: number; label: string; oversize: number; centre?: { body: number; pilotLen: number } } | null; tip: number; centre?: { seated: boolean } | null };
   /** live manual-operation memory (lagged depth of cut, dwell timer, flags) */
-  live: { lastAp: number; chatter: boolean; dwell: number; engaged: boolean; lastWarnT: number; pAvg: number; qAvg?: number };
+  live: { lastAp: number; chatter: boolean; dwell: number; engaged: boolean; lastWarnT: number; pAvg: number; qAvg?: number; /** metal off and path cut over the last little way, for a steady depth of cut */ cutA?: number; cutL?: number };
   spindleOn: boolean;
   t: number;
   dialRefDia: number | null; // assist: the diameter the player says the X zero corresponds to
@@ -224,6 +224,12 @@ const TOOL_OFFSET: Record<string, { x: number; z: number }> = {
 };
 export const toolOffset = (id: string, st?: Pick<LatheState, 'own'>) => TOOL_OFFSET[id] ?? st?.own?.[id]?.own?.off ?? { x: 0, z: 0 };
 
+/**
+ * How much deeper than the bare stability limit each sort of cut goes before it sings. At a hobby lathe's speeds the edge
+ * rubs the wave the last turn left and damps it, and on an outside cut or a blade there's plenty of edge to do it; a bar
+ * down a hole is the thing that's moving, and gets no help. [BAL][APPROX]
+ */
+export const STEADIES: Partial<Record<Tool['kind'], number>> = { turning: 2, parting: 1.6 };
 export const ZETA = 0.08;          // [BAL][VERIFY] effective damping incl. process damping at hobby speeds
 export const ETA_WORK = 0.15;      // [VERIFY] share of cutting heat into the workpiece
 export const H_MIN = 0.02;         // [BAL] minimum uncut chip thickness before rubbing, mm
@@ -546,7 +552,7 @@ function runZPass(st: LatheState, o: PassOpts, events: SimEvent[]): CutSummary |
 
     // Chatter (§4.7)
     const kEff = 1 / (cW + cT);
-    const blim = chatterLimit(kEff, ZETA, kc) / ((own?.push ?? 1) * grab(t, m));
+    const blim = (chatterLimit(kEff, ZETA, kc) * (STEADIES[t.kind] ?? 1)) / ((own?.push ?? 1) * grab(t, m));
     const chatter = apEff > blim;
     const chatterHz = Math.sqrt((kEff * 1000) / Math.max(mass * 0.6 + 1.5, 0.5)) / (2 * Math.PI);
 
@@ -1128,7 +1134,7 @@ export function apply(prev: LatheState, cmd: MachineCommand): StepResult {
       if (t.own?.deep != null && maxOD(wp!) / 2 > t.own.deep) { events.push({ type: 'crash', message: `A blade ${t.own.deep} mm deep won’t reach the middle. Part off with the parting blade.` }); break; }
       const kc = specificCuttingForce(m, f, t.rakeDeg, st.wear[st.toolId] ?? 0);
       const blim = chatterLimit(kEff, ZETA, kc);
-      const chatter = (t.width ?? 2) > blim * 1.6; // parting: full blade width engaged [APPROX]
+      const chatter = (t.width ?? 2) > blim * STEADIES.parting!; // parting: full blade width engaged [APPROX]
       const piece = partOff(wp!, zLeft, t.width ?? 2, cmd.partId);
       if (piece && pieceGeom) { piece.geom = pieceGeom; piece.geomFlip = false; }
       const r0 = maxOD(st.wp!) / 2 || 10;

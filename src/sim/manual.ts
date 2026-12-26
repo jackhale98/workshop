@@ -18,7 +18,7 @@ import { zeroContrib } from './errors';
 import {
   barCollision, cool, feedMm, heatStep, historyForPiece, maxOD, placeFour, threadDial, threadPitch, tool, toolCompliance, restBears, steadied, edgeLife, grab, toolX, toolXIdeal, toolZ, workComplianceFor,
   tailHole, tailAxisOffset, tailSupported, spindleStiff, bearingRa,
-  BUE_RADIAL, H_MIN, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
+  BUE_RADIAL, H_MIN, STEADIES, WEAR_RADIAL, ZETA, type LatheState, type SimEvent,
 } from './lathe';
 import { idealPos, takeUpFraction, turnDial } from './mechanism';
 import {
@@ -86,6 +86,8 @@ export interface FrameReport {
   events: SimEvent[];
 }
 
+/** how far back the depth of cut is judged over, mm: a few slices of the work [BAL] */
+const AP_OVER = 0.3;
 const AVAIL = () => SOUTHFIELD_9.motorW * SOUTHFIELD_9.efficiency;
 
 function emptyReport(st: LatheState): FrameReport {
@@ -500,10 +502,15 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   rep.coverage = cov;
   rep.interrupted = toolEngaged && cov > 0 && cov < 0.97;
   if (removed > 0) { st.cutInSetup = true; if (st.four) st.four.cut = true; }
-  const ap = (!toolEngaged ? 0 : pathLen > 1e-6 ? removedByTool / pathLen : st.live.lastAp * 0.9) * covEff;
+  // The work's kept in slices DZ thick and a frame moves the tool a fraction of one, so the metal comes off in lumps: over
+  // any one frame the depth reads nothing, or several times what it is. It's taken over the last few slices instead.
+  const lumpy = !nutClosed && pathLen > 1e-6, keep = lumpy ? Math.exp(-pathLen / AP_OVER) : 1;
+  if (lumpy) { st.live.cutA = (st.live.cutA ?? 0) * keep + removedByTool; st.live.cutL = (st.live.cutL ?? 0) * keep + pathLen; }
+  const apNow = lumpy ? st.live.cutA! / Math.max(st.live.cutL!, 1e-9) : removedByTool / Math.max(pathLen, 1e-9);
+  const ap = (!toolEngaged ? 0 : pathLen > 1e-6 ? apNow : st.live.lastAp * 0.9) * covEff;
   rep.touch = !st.live.engaged && removedByTool > 0 && removedByTool < 0.02;
   st.live.engaged = toolEngaged;
-  st.live.lastAp = 0.6 * ap + 0.4 * st.live.lastAp;
+  st.live.lastAp = lumpy ? ap : 0.6 * ap + 0.4 * st.live.lastAp;
   rep.engaged = engaged;
   rep.ap = ap;
   rep.f = rep.f || f;
@@ -533,8 +540,9 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
     const pW = (FcNow * vc) / 60 + drillP;
     const kEff = 1 / (cW + cT);
     const width = t.kind === 'parting' ? (t.width ?? 2) : contactLen > 0 ? contactLen : apEff;
-    const blim = (chatterLimit(kEff, ZETA, kc) * (t.kind === 'parting' ? 1.6 : 1)) / (push * grab(t, m));
-    const chatter = f > 0.003 && width > blim && apEff > 0.02;
+    const blim = (chatterLimit(kEff, ZETA, kc) * (STEADIES[t.kind] ?? 1)) / (push * grab(t, m));
+    // once it's singing it takes a lighter cut than the one that started it to stop it
+    const chatter = f > 0.003 && width > blim * (st.live.chatter ? 0.88 : 1) && apEff > 0.02;
     // a thin blade ground too long for its width: the first chatter snaps it
     if (chatter && t.kind === 'parting' && own?.deep && own.deep > SNAP * (t.width ?? 2) && wear0 < 1.2) {
       st.wear[st.toolId] = 1.2;

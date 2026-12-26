@@ -157,6 +157,8 @@ b_lim = 2 · k_eff · ζ · (1 + ζ) / K_s        (minimum of the stability lobe
 chatter if a_p > b_lim
 ```
 - k_eff: series stiffness of workpiece (from section 4.4), tool, and machine (degraded by gib play and bearing condition) [N/mm]. ζ: damping ratio of the dominant mode (typical machine tools 0.02–0.05 [VERIFY]). K_s: cutting-force coefficient [N/mm²], related to k_c.
+- **What the cut itself steadies** [BAL][APPROX]: b_lim is doubled for outside turning and × 1.6 for a parting blade, for the damping of the edge rubbing the last turn's wave at low speed (process damping). A boring bar gets none. It's set so that the Southfield as found just takes the guide's 1 mm roughing cut at 60 mm of stickout, and a restored one takes twice that.
+- **Depth of cut in live play** is judged over the last 0.3 mm of travel, because the work is kept in 0.05 mm slices and one frame moves the tool less than a slice. A cut that's singing stops only once it's 12 % lighter than the one that started it.
 - This is the classic minimum-stability-limit result for orthogonal cutting [VERIFY citation: Tlusty / Altintas]. Speed-dependent stability lobes are ignored (conservative). Documented simplification.
 - **Symptoms:** characteristic tone (audio pitch tied to the estimated natural frequency √(k/m)/2π), chatter marks on the surface, Ra multiplier m_chatter ≈ 3–6 [BAL], accelerated tool wear.
 - **Fixes the player can find:** reduce stickout, add tailstock support, tighten gibs, reduce depth, sharper tool or smaller nose radius, change speed (small effect in the MVP model).

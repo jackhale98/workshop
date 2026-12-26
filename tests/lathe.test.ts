@@ -6,6 +6,8 @@ import { evaluateNut } from '../src/sim/fit';
 import { measure, instrumentBias } from '../src/sim/measure';
 import { INSTRUMENTS } from '../src/content/equipment';
 import { makeRng } from '../src/core/rng';
+import { step } from '../src/sim/manual';
+import * as G from '../src/game/state';
 
 function run(st: LatheState, cmds: MachineCommand[]) {
   const events = [];
@@ -178,5 +180,33 @@ describe('lathe engine', () => {
     st = apply(st, { kind: 'dial', axis: 'x', grads: -10 }).state;  // out: inside dead zone
     expect(toolX(st)).toBeCloseTo(x0 - 0.254, 6);
     void DZ;
+  });
+});
+
+describe('a live cut judges its depth over the last little way, not frame by frame', () => {
+  const cut = (mm: number, found: boolean) => {
+    const g = G.newGame('sing'); G.freeLathe(g);
+    const s = () => g.lathe.sim!, go = (c: Parameters<typeof apply>[1]) => { const r = apply(s(), c); g.lathe.sim = r.state; return r.events; };
+    if (!found) Object.assign(s().cond, { gib: 0.78, backlashX: 0.05, bearing: 0.012 });
+    go({ kind: 'chuck', stock: { id: 'b', materialId: 'steel-1018', dia: 25.4, length: 150 }, stickout: 60 }); go({ kind: 'spindle', rpm: 450, on: true });
+    const end = s().wp!.zEnd, slide = (z: number) => go({ kind: 'jogZ', delta: z - toolZ(s()) });
+    go({ kind: 'dial', axis: 'x', grads: -40 }); slide(end - 3); go({ kind: 'touchOff', axis: 'x' });
+    go({ kind: 'dial', axis: 'x', grads: -40 }); slide(end + 1); go({ kind: 'dial', axis: 'x', grads: 40 + mm / s().x.mmPerGrad }); go({ kind: 'feed', idx: 2 });
+    const st = structuredClone(s()), aps: number[] = []; let sang = 0, starts = 0, was = false;
+    while (toolZ(st) > end - 10) {
+      const r = step(st, { dCarriage: 0, dCross: 0, dTop: 0, dQuill: 0, powerFeed: 'long' }, 1 / 120);
+      if (toolZ(st) < end - 2) { aps.push(r.ap); if (r.chatter) sang++; if (r.chatter && !was) starts++; }
+      was = r.chatter;
+    }
+    const mid = Math.floor((end - 6) / 0.05);
+    return { lo: Math.min(...aps), hi: Math.max(...aps), sang: sang / aps.length, starts, marked: (st.wp!.outer.flags[mid] & 1) === 1 };
+  };
+  it('a steady cut reads steady', () => {
+    const c = cut(0.8, false);
+    expect(c.lo).toBeGreaterThan(0.7); expect(c.hi).toBeLessThan(0.9); expect(c.sang).toBe(0); expect(c.marked).toBe(false);
+  });
+  it('as found it takes the guide’s 40 divisions and no more; put right, half as much again', () => {
+    expect(cut(40 * 0.0254, true).sang).toBe(0); expect(cut(1.5, false).sang).toBe(0);
+    const c = cut(1.5, true); expect(c.sang).toBeGreaterThan(0.95); expect(c.starts).toBeLessThan(3); expect(c.marked).toBe(true);
   });
 });
