@@ -22,11 +22,11 @@ const bind = (root: Element, name: string) => root.querySelector<HTMLElement>(`[
 const WORDS: Record<string, [button: string, said: string]> = {
   found: ['', 'Wind the tool back a touch and the size is anyone’s guess.'],
   nut: ['Make a cross-slide nut', 'The slack’s gone from the screw. Now it’s the calipers that can’t see any closer.'],
-  mic: ['Buy a micrometer', 'You can measure what you’ve got. So now the lathe’s own errors show.'],
-  gib: ['Set the gib', 'The slide’s stopped rocking. The work still comes out thicker at one end.'],
+  mic: ['Buy a micrometer', 'You can measure what you’ve got. So now you can see it’s thicker at one end.'],
+  gib: ['Set the gib', 'The slide’s stopped rocking under the cut.'],
   tail: ['Make a clamp stud', 'The tailstock locks, so you can line it up and hold both ends of the work.'],
-  bearings: ['Take up the bearings', 'The spindle’s stopped lifting under the cut. Now it’s how finely you can set the dial.'],
-  dial: ['Make a bigger dial', 'Finer divisions. The lathe’s good enough now to make things that check the lathe.'],
+  bearings: ['Take up the bearings', 'The spindle’s stopped lifting. The lathe’s good enough now to make things that check the lathe.'],
+  dial: ['Make a bigger dial', 'Finer divisions, so the tool goes where you meant it to.'],
   bar: ['Make a test bar', 'Turned on this lathe, and used to true it. The next one would come out better still.'],
   block: ['Mill a solid tool block', 'Seven times closer than you found it, and you made most of what did it.'],
 };
@@ -43,7 +43,7 @@ function fixDemo(root: HTMLElement) {
     bind(root, 'half').textContent = `±${s.half.toFixed(s.half < 0.00995 ? 4 : 3)} mm`;
     bind(root, 'was').textContent = at ? `was ±${STEPS[0].half.toFixed(3)}` : 'as you found it';
     band('top', 30 - h, 2 * h); band('bottom', 74 - h, 2 * h);
-    bind(root, 'way').textContent = s.way[0].label.replace(/ \(you\)$/, '').replace(/^./, (c) => c.toUpperCase());
+    bind(root, 'way').textContent = s.way.label.replace(/ \(you\)$/, '').replace(/^./, (c) => c.toUpperCase());
     bind(root, 'say').textContent = WORDS[s.id][1];
     for (const p of root.querySelectorAll<SVGGElement>('[data-part]')) p.classList.toggle('made', STEPS.findIndex((x) => x.id === p.dataset.part) <= at);
     const n = STEPS[at + 1];
