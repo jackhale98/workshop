@@ -405,6 +405,25 @@ Present, living characters appear as recurring customers instead (e.g. a neighbo
 
 ---
 
+## D27 — Accuracy is the spine, and 2D is the main view
+**Status:** Decided (2026-12-26). Amends D15 and D22.
+
+**Context:** After an audit and a look at neighbouring games, the owner's direction: the game should be engaging and elegant without looking like the 3D machine-shop simulators that already exist. What sets it apart is *bootstrapping*: the shop makes the parts and tools that make it more accurate.
+
+**Decision:**
+- **Accuracy is the thing you watch grow.** The Shop screen leads with how close the shop can work, what's in the way (every error by name), and what would help. Each upgrade is shown by the same test cut before and after, run through the real simulation. The history (“how it got here”) records what each step leaned on.
+- **The 2D drawing is the main view everywhere, on phones above all.** It carries the life of the cut: chips by heat, the surface as it's really finished, the tool and work springing. 3D stays as a second look, never needed to play.
+- **The big moments are done by hand, in 2D**, starting with freeing the lathe. There's always a way to skip one.
+- **On a phone nothing is cut off, folded away or tiny.** The drawing and the wheels are both whole at once from 360 px wide; anything the controls cover is covered by whole rows. Tested in `e2e/guided.spec.ts`.
+
+**Alternatives rejected:** 3D first (harder to use with a thumb, costly to make convincing, and what others already do); a menu of upgrades with percentages (says nothing about why).
+
+**Leads to:** the late game proposed in LATE_GAME.md, not yet decided.
+
+---
+
 ## Parked / open
+
+- **The late game and what money is for:** proposal in LATE_GAME.md, six choices for the owner (L-1 to L-6).
 
 - **Optional "read it yourself" manual instrument-reading mode** (vernier/thimble reading as a learnable skill). Proposed alongside D11; not yet confirmed.

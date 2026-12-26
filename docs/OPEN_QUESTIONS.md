@@ -26,6 +26,7 @@
 | Q-16 | Art pipeline: parametric code-built models, agent-scripted modelling tool, freelance artist, or a hybrid | AI agents are much weaker at convincing 3D models than at code; machines must look right to machinists (D5, D22) | M0 exit | Decide from the M0-15 spike; likely parametric/scripted for machines (accuracy, swappable parts) with an artist for the diorama and materials if budget allows |
 | Q-17 | Audio sourcing: synthesis only, own recordings, CC0 libraries or a sound designer | Diagnostic audio is a core teaching tool (D22) | M0 exit | Decide from the M0-16 spike |
 | Q-18 | Distribution beyond the web: package the same build for Steam (desktop wrapper) later? | Discoverability; the main competitors sell on Steam | Before public release | Keep the architecture wrapper-friendly; decide after the MVP |
+| Q-19 | The late game: what it's about, how it ends, what money buys | After about five days' work there's nothing left to buy or improve | Next | Proposal and six choices in LATE_GAME.md |
 
 ## 2. Risk register
 

@@ -34,6 +34,21 @@ Owner direction (2026-12-14), revising D18 and the start of D3: the Southfield i
 - Wheels lock the gesture: non-passive touchstart/touchmove/wheel listeners call preventDefault, because iOS Safari ignores `touch-action: none` on SVG, starts a scroll and cancels the pointer mid-turn. The mouse wheel over a handwheel no longer scrolls the page either.
 - Wheels: no focus box on tap; the guide highlights a wheel with a pulsing ring on its rim instead of a box round wheel and caption.
 
+## 0ae. Accuracy as the spine, and a 2D game (2026-12-26)
+
+Why: DECISIONS D27. What's proposed next: LATE_GAME.md.
+
+- **How close you can work** (`game/accuracy.ts`, `ui/Accuracy.tsx`). The Shop screen leads with it: one figure, every error in the way by name with its own bar, and the one thing that would help most. Six kinds of work to look at. All of it comes from the same sums that say whether a job's in reach (`game/reach.ts`).
+- **The same cut, before and after** (`game/proof.ts`). Whenever something's fitted, bought or put right, the shop's test cuts are run through the real lathe simulation and shown beside the last ones, drawn far bigger than life.
+- **How the shop got here.** Each step remembers the day, what the shop could hold and what it leaned on (`GameState.steps`, save v14). Things made here are blue, on the ladder and on the drawing of the lathe.
+- **Freeing the lathe by hand** (`game/free.ts`, `ui/FreeLathe.tsx`). Oil the cups, let it soak, rock the chuck and the carriage until they give. About a dozen strokes; “Free it without me” does it for you.
+- **A living drawing** (`ui/living.tsx`). Chips curl off coloured by heat, the lower half shows the surface as it's really finished, and the tool and the work are seen to spring, with the figure beside them.
+- **A bug it turned up.** Live cuts judged their depth frame by frame, which reads several times too deep on work kept in slices, so light cuts were called chatter. It's now judged over the last 0.3 mm (SIMULATION §4.7, `tests/lathe.test.ts`).
+- **Phones.** Tabs wrap instead of scrolling, text isn't shortened with dots, and nothing is drawn under about 10.5 px. The controls sheet stands as high as the wheels need and never covers the drawing or half a row (`useSheetFit`). The guide's text is whole except on screens under 780 px high, where a More button opens it.
+- **Landing page.** Rebuilt round “Your lathe is worn out. Use it to make the parts that fix it.”, with a model you put right a part at a time. Its figures are the game's own (`src/landing/steps.json`, checked by `tests/landing.test.ts`). The four-jaw section and the older thread pictures have gone; the cross-slide and thread-dial models stay.
+
+**Not tested:** a real phone, sound by ear, a screen reader.
+
 ## 0ad. The audit, and the shop making its own tools
 
 An audit of bugs, interface and gameplay, and the fixes for all of it.

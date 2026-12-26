@@ -111,6 +111,8 @@ Each machine component has a condition and contributes error terms. Below is the
 | Centre-punch guide / transfer punches | Lathe | Better layout accuracy | Uses |
 | Knurled handles for own tools | Lathe | Cosmetic pride; small usability gains | — |
 
+**What the shop can hold (`game/accuracy.ts`, D27).** Six kinds of work are each judged on one reference piece. For outside sizes, a script that fits everything in turn goes ±0.037 as found, ±0.033 with the nut, ±0.020 with the micrometer, ±0.017 with the gib, ±0.011 with the tailstock, ±0.0086 with the bearings, ±0.0067 with the big dial, ±0.0054 with the test bar and ±0.0049 with the tool block.
+
 **As built (`game/tooling.ts`, `game/design.ts`).** How well a thing is made sets what it does: *k* runs from 0 (dead on the drawing) to 1 (just inside it).
 
 | Ready drawing | Made on | What it changes | What it opens |
@@ -148,6 +150,8 @@ Each of the last five rows is also a *kind* of tool the player can draw to their
 Customers maintain a **capability record** for the player: counts and best results per capability (precision bores, small batches, fixtures, restorations, threading, eccentric work, materials handled). Job generation weights towards demonstrated strengths; key jobs reference them ("the bike shop told me you did their spacers in an afternoon"). No menus, no locked trees.
 
 ## 10. Capstones (post-MVP candidates)
+
+LATE_GAME.md puts these in order, with the three-plate method first. It's a proposal.
 
 | Capstone | Teaches | Prerequisites |
 |---|---|---|

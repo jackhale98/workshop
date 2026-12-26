@@ -151,6 +151,10 @@ Doing it by hand comes first; doing it again needn't be (`game/repeat.ts`) [BAL]
 - **The next pass on a thread**, after four by hand (one, once you've cut a thread that worked): same groove, the depth you choose, through the same physics as the wheels.
 - **Another like it**, once the first of a batch is in the tray and to the drawing: uses bar, time and tool wear, and its sizes scatter as the machine and its stops allow. It's inspected like any other.
 
+### 8.2 What was measured (2026-12-26)
+- A shop with its lathe just freed takes about 220 ¤ in an 8-hour day (42 ¤ a job); one with everything about 295 ¤ (62 ¤ a job).
+- Everything in the Market, once, is 1,148 ¤: about five days' work. After that money has nothing to do. LATE_GAME.md proposes what it could be for.
+
 ## 9. Post-MVP
 
 - **Marketplace:** demand curves per product category, price elasticity, inventory holding cost, seasonal trends.

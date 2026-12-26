@@ -23,7 +23,7 @@ npm run e2e            # browser playthroughs on the build (phone + desktop); PW
 
 ## What you can play
 
-1. **Day 1:** you've taken over a small shop. The previous owner's **Southfield 9-inch lathe** is in the corner, seized. Free it (Lathe → Restore).
+1. **Day 1:** you've taken over a small shop. The previous owner's **Southfield 9-inch lathe** is in the corner, seized. Free it by hand: oil it, then rock the chuck and the carriage till they turn.
 2. Mrs. Okafor's first job is a **gate hinge pin**: Ø15 mm (+0/−0.15), 50 mm long, from 1 in mild steel. Turn it by hand on the wheels: touch off, zero the dial, take passes, measure (spindle stopped), and part off. Her inspection report checks it against the drawing.
 3. Measure your work and check the cross-slide for lost motion. The worn nut becomes your first restoration project.
 4. **Restoration R1:** turn, drill, part off and tap a bronze nut on the same worn lathe, then install it. Its fit sets the new backlash. **R2:** adjust the gib (chatter drops). Make a **carriage stop**, and a **bar stop** for batch work: each spacer is pull the bar to the stop, turn, drill, part off; the ledger counts the minutes the stops save.
@@ -39,7 +39,8 @@ npm run e2e            # browser playthroughs on the build (phone + desktop); PW
 14. **Milling:** keyways, flats and cross-holes — first on the lathe with a vertical slide (the end mill in the chuck), then on a worn little mill of your own with four restorations: table nuts, gibs, tram the head, square the vise. Milled work is measured with the same instruments as turned work. Turn a part in the vise for squares and hexes; mill blocks and brackets straight from stock.
 15. **Arc 2 — the machines make each other better:** the lathe turns the mill a new table nut and an edge finder, the mill mills the lathe a new gib, and both make a dividing head for an octagon. How close to the drawing you make each one sets what it does.
 16. **The bench — your own tools:** start from ready drawings (a big cross-slide dial, a bore gauge, a circlip blade, boring bars, a travelling steady…), then design your own. Choose the sizes, see what the tool would do and which jobs it would open, make it on your machines or grind it from a blank, and fit it. It works as well as you made it, and closer work comes in reach. That tool helps make the next one.
-17. **Settings (⚙):** several careers on one device, backups to a file, restore, start over, and a **free shop** with everything in it and nobody waiting.
+17. **How close you can work:** the Shop screen shows what the shop can hold, every error in the way, and what each thing you made did to it, by the same test cut before and after.
+18. **Settings (⚙):** several careers on one device, backups to a file, restore, start over, and a **free shop** with everything in it and nobody waiting.
 
 ## Layout
 
@@ -50,7 +51,8 @@ src/sim         pure, deterministic simulation: workpiece profile engine, mechan
                 manual.ts = real-time manual operation (step per frame),
                 physics (one function per equation), lathe engine, measurement, fit, error sources
 src/game        clock, economy, jobs/customers/inspection, story, restoration, tooling,
-                design.ts = tools of the player's own, reach.ts = what the shop can hold
+                design.ts = tools of the player's own, reach.ts = what the shop can hold,
+                accuracy.ts = that as a history, proof.ts = the test cut before and after
 src/persistence IndexedDB autosave, .workshop gzip export/import, migration runner
 src/app         store and orchestration (the only bridge from UI to game/sim); live.ts = real-time loop
 src/render      Three.js station view      src/audio  parametric diagnostic sound
