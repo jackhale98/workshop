@@ -8,7 +8,7 @@ Prices and paces are [BAL]. Shop practice marked [VERIFY] needs a cited source b
 
 ## 1. In short
 
-- **The late game is about standards.** Once the lathe is put right, the shop is held back by what it can *tell*, not by what it can *cut*. So the next thing to make is something to measure from.
+- **The late game is about standards.** Once the lathe is put right, bores and lengths are held back by what the shop can *measure*, not by what it can *cut*, and outside sizes are one repair away from the same. So the next thing to make is something to measure from.
 - **It starts from nothing, the same way the lathe did.** Three rough iron castings, rubbed together and scraped, become flat. No flat thing is needed to make the first one.
 - **It ends with a lathe of your own**, built from castings and closer than the Southfield ever was.
 - **Money starts things and saves time. It never buys accuracy.** The best of anything in the shop is always the one you made.
@@ -142,7 +142,7 @@ These do nothing for accuracy, and say so.
 
 | | Cost | Days at 280 ¤ |
 |---|---|---|
-| Today, everything | 1,148 ¤ | 4 to 5 |
+| Today, everything | 1,148 ¤ | about 5 |
 | Toolroom: plates, block, oven, grinder, shaper, bandsaw, steel | about 2,100 ¤ | 7 to 8 |
 | Reference: warm room, floor, four lots of castings | about 3,150 ¤ | 11 |
 | Pride and the town | as much as you like | — |
