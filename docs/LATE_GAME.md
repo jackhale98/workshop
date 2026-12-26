@@ -1,6 +1,6 @@
 # Workshop — The Late Game, and What Money Is For
 
-**Status:** Proposal (2026-12-26). Nothing here is built. The choices for the owner are in section 9; the rest follows from them. The mill's half (section 5) was added on the owner's say-so the same day.
+**Status:** Proposal (2026-12-26). Nothing here is built. The choices for the owner are in section 9; the rest follows from them. The mill's half (section 5) was added on the owner's say-so the same day. Section 11 lists what's still owed to the game as it is, most of which should come first.
 Related decisions: D3 (money buys opportunities, not finished capability), D6 (never a threat), D25 (capstones), D27 (accuracy is the spine, 2D is the main view).
 Prices and paces are [BAL]. Shop practice marked [VERIFY] needs a cited source before it's built (D26).
 
@@ -232,3 +232,23 @@ These do nothing for accuracy, and say so.
 - **Numbers too small to feel.** 0.002 and 0.0005 look alike. The magnified line and the same-cut comparison have to carry it.
 - **Too many machines.** Each new one is a screen to learn on a phone. The shaper and the grinder should share the mill's layout, and neither should be started until the one before it has earned its place.
 - **The real practice has to be right.** Scraping, lapping, hardening, the mill's four parts and the sizes in section 3 all need sources and a machinist's eye before they're built (D26).
+
+## 11. Before that: what's still owed to the game as it is
+
+Ideas from the same review that aren't built yet. None of them needs a late-game decision.
+
+| # | What | How it is now | What it should be |
+|---|---|---|---|
+| E-1 | **A test cut for the mill** | Only the lathe has a before-and-after picture | The mill's repairs show what they did (section 5) |
+| E-2 | **The mill's drawing comes alive** | Chips, real finish and springing are on the lathe's drawing only | The same on the mill's |
+| E-3 | **Key moments done by hand** | Freeing the lathe is by hand. Chucking a bar, taking a reading and fitting a part you've made are each one click | Tighten the chuck key, close the calipers on the work, bolt the new part on and see it there. Always with a quick way once you've done it a few times |
+| E-4 | **Something to hear and feel away from the cut** | Sound is for cutting, touching off and freeing the lathe. The phone buzzes only while you free it | The chuck biting, the calipers closing, a part going into the tray, a job paid for |
+| E-5 | **Less to read on the Bench** | About 360 to 380 words and 23 controls: the wordiest of the main screens on a phone | About half the words, led by pictures. Say less; don't fold it away, since folded text was what made phones hard to read |
+| E-6 | **Finished work on show** | Tools you've made appear in the shop. Work you've delivered doesn't | A shelf that fills up. Pride purchases (section 7) would sit with it |
+| E-7 | **The first cut sooner** | It's step 10 of 18 in the first job's guide | A bar already in the chuck, so cutting starts within a few steps of freeing the lathe |
+
+**Order.** E-1 and E-2 together, since they're the same drawing. Then E-3 and E-4 together, since a thing done by hand needs a sound. Then E-5 to E-7. The three plates follow.
+
+**Still to be tried by a person:** a real phone, the sound by ear, a screen reader, and one whole career played by hand. The prices and the pace need that most.
+
+**Dropped:** making the 3D view the main one (D27).
