@@ -424,6 +424,6 @@ Present, living characters appear as recurring customers instead (e.g. a neighbo
 
 ## Parked / open
 
-- **The late game and what money is for:** proposal in LATE_GAME.md, six choices for the owner (L-1 to L-6). Its section 11 lists improvements to the game as it is that are agreed in spirit but not built (E-1 to E-7).
+- **The late game and what money is for:** proposal in LATE_GAME.md, six choices for the owner (L-1 to L-6). Its section 11 lists improvements to the game as it is that were suggested but not built (E-1 to E-7).
 
 - **Optional "read it yourself" manual instrument-reading mode** (vernier/thimble reading as a learnable skill). Proposed alongside D11; not yet confirmed.
