@@ -1,4 +1,4 @@
-/* Landing page: fonts and the two small working models (cross-slide backlash, thread dial). No framework. */
+/* Landing page: fonts and three small working models (the lathe that's put right, cross-slide backlash, thread dial). No framework. */
 import '@fontsource/source-serif-4/latin-400.css';
 import '@fontsource/source-serif-4/latin-400-italic.css';
 import '@fontsource/source-serif-4/latin-600.css';
@@ -6,6 +6,7 @@ import '@fontsource/ibm-plex-mono/latin-400.css';
 import '@fontsource/ibm-plex-sans-condensed/latin-500.css';
 import '@fontsource/ibm-plex-sans-condensed/latin-600.css';
 import './landing.css';
+import STEPS from './steps.json';
 
 const NS = 'http://www.w3.org/2000/svg';
 function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element): SVGElementTagNameMap[K] {
@@ -15,6 +16,45 @@ function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
   return e;
 }
 const bind = (root: Element, name: string) => root.querySelector<HTMLElement>(`[data-bind="${name}"]`)!;
+
+/* ---------- the worn lathe, put right a part at a time ---------- */
+// The figures are the game's own (tests/landing.test.ts works them out and checks they haven't drifted).
+const WORDS: Record<string, [button: string, said: string]> = {
+  found: ['', 'Wind the tool back a touch and the size is anyone’s guess.'],
+  nut: ['Make a cross-slide nut', 'The slack’s gone from the screw. Now it’s the calipers that can’t see any closer.'],
+  mic: ['Buy a micrometer', 'You can measure what you’ve got. So now the lathe’s own errors show.'],
+  gib: ['Set the gib', 'The slide’s stopped rocking. The work still comes out thicker at one end.'],
+  tail: ['Make a clamp stud', 'The tailstock locks, so you can line it up and hold both ends of the work.'],
+  bearings: ['Take up the bearings', 'The spindle’s stopped lifting under the cut. Now it’s how finely you can set the dial.'],
+  dial: ['Make a bigger dial', 'Finer divisions. The lathe’s good enough now to make things that check the lathe.'],
+  bar: ['Make a test bar', 'Turned on this lathe, and used to true it. The next one would come out better still.'],
+  block: ['Mill a solid tool block', 'Seven times closer than you found it, and you made most of what did it.'],
+};
+const PX_PER_MM = 620, VIEW = 400;   // the band's scale, on a drawing 400 across
+
+function fixDemo(root: HTMLElement) {
+  const next = root.querySelector<HTMLButtonElement>('[data-act="next"]')!, row = next.parentElement!;
+  let at = 0;
+  const band = (name: string, y: number, h: number) => { const r = root.querySelector(`[data-bind="${name}"]`)!; r.setAttribute('y', y.toFixed(1)); r.setAttribute('height', h.toFixed(1)); };
+  const pin = root.querySelector<SVGSVGElement>('.pin')!;
+  const scale = () => { bind(root, 'times').textContent = String(Math.round((PX_PER_MM * (pin.getBoundingClientRect().width || VIEW)) / VIEW / (96 / 25.4) / 10) * 10); };
+  function show() {
+    const s = STEPS[at], h = s.half * PX_PER_MM;
+    bind(root, 'half').textContent = `±${s.half.toFixed(s.half < 0.00995 ? 4 : 3)} mm`;
+    bind(root, 'was').textContent = at ? `was ±${STEPS[0].half.toFixed(3)}` : 'as you found it';
+    band('top', 30 - h, 2 * h); band('bottom', 74 - h, 2 * h);
+    bind(root, 'way').textContent = s.way[0].label.replace(/ \(you\)$/, '').replace(/^./, (c) => c.toUpperCase());
+    bind(root, 'say').textContent = WORDS[s.id][1];
+    for (const p of root.querySelectorAll<SVGGElement>('[data-part]')) p.classList.toggle('made', STEPS.findIndex((x) => x.id === p.dataset.part) <= at);
+    const n = STEPS[at + 1];
+    next.textContent = n ? WORDS[n.id][0] : 'Start again';
+    next.classList.toggle('ghost', !n);
+    row.dataset.left = String(STEPS.length - 1 - at);
+  }
+  next.addEventListener('click', () => { at = (at + 1) % STEPS.length; show(); });
+  addEventListener('resize', scale); scale();
+  show();
+}
 
 /* ---------- cross-slide with a worn nut ---------- */
 // The game's Southfield: 10 TPI screw, 100 divisions → 0.0254 mm of tool travel per division; 0.38 mm of slack in the nut.
@@ -181,6 +221,8 @@ function dialDemo(root: HTMLElement) {
   render();
 }
 
+const f = document.getElementById('fix-demo');
+if (f) fixDemo(f);
 const b = document.getElementById('backlash-demo');
 if (b) backlashDemo(b);
 const d = document.getElementById('dial-demo');

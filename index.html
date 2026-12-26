@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Workshop: a machining game you play by hand</title>
-  <meta name="description" content="A machining game for your phone or computer. You inherit a small shop and a worn 9-inch lathe, and you turn the handwheels yourself." />
+  <title>Workshop: make the parts that fix your lathe</title>
+  <meta name="description" content="Your lathe is worn out. Use it to make the parts that fix it. A machining game for your phone or computer, played on the handwheels." />
   <meta name="theme-color" content="#e6eedb" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" href="./icons/favicon-64.png" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Workshop: a machining game you play by hand" />
-  <meta property="og:description" content="A machining game for your phone or computer. You turn the handwheels yourself." />
+  <meta property="og:title" content="Workshop: make the parts that fix your lathe" />
+  <meta property="og:description" content="Your lathe is worn out. Use it to make the parts that fix it." />
   <meta property="og:image" content="https://jackhale98.github.io/workshop/shots/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <script>
@@ -35,8 +35,8 @@
     <section class="hero">
       <div class="hero-text">
         <p class="kicker">Early build · plays in the browser</p>
-        <h1>Free the lathe. Then make the parts people bring you.</h1>
-        <p class="lead">A machining game for your phone or computer. You inherit a small shop and a worn 9-inch lathe, and you turn the handwheels yourself.</p>
+        <h1>Your lathe is worn out. Use it to make the parts that fix it.</h1>
+        <p class="lead">A machining game for your phone or computer. Turn the handwheels, measure what you made, find the error that’s most in the way, and make the part that cures it.</p>
         <div class="cta">
           <a class="btn" href="./play/">Play in your browser</a>
           <a class="btn ghost" href="#install">Put it on your phone</a>
@@ -44,82 +44,98 @@
         <p class="fine">Free. No account. Works offline. Or skip ahead: <a href="./play/?demo=mill">try the milling demo</a>.</p>
       </div>
 
-      <ol class="key" aria-label="What's in the picture">
-        <li><i class="balloon">1</i>The part, cut pass by pass</li>
-        <li><i class="balloon">2</i>Thread dial</li>
-        <li><i class="balloon">3</i>Half-nut lever</li>
-        <li><i class="balloon">4</i>Carriage handwheel</li>
-        <li><i class="balloon">5</i>Cross-slide dial</li>
-      </ol>
-      <figure class="hero-fig">
-        <svg viewBox="0 0 1000 1180" role="img" aria-label="The game on a phone, halfway through cutting a ½-13 thread, with the thread dial, half-nut lever and two handwheels called out">
-          <image href="./shots/phone-threading.webp" x="250" y="20" width="500" height="1082" />
-          <rect x="250" y="20" width="500" height="1082" fill="none" stroke="currentColor" stroke-width="2.5" />
-          <g class="leaders">
-            <path d="M557 312 L700 220 L860 220" /><circle cx="557" cy="312" r="5" />
-            <path d="M330 740 L200 640 L140 640" /><circle cx="330" cy="740" r="5" />
-            <path d="M600 722 L700 600 L860 600" /><circle cx="600" cy="722" r="5" />
-            <path d="M330 990 L200 1060 L140 1060" /><circle cx="330" cy="990" r="5" />
-            <path d="M690 990 L800 1060 L860 1060" /><circle cx="690" cy="990" r="5" />
-          </g>
-          <g class="balloons">
-            <circle cx="890" cy="220" r="30" /><text x="890" y="231">1</text>
-            <circle cx="110" cy="640" r="30" /><text x="110" y="651">2</text>
-            <circle cx="890" cy="600" r="30" /><text x="890" y="611">3</text>
-            <circle cx="110" cy="1060" r="30" /><text x="110" y="1071">4</text>
-            <circle cx="890" cy="1060" r="30" /><text x="890" y="1071">5</text>
-          </g>
-          <g class="dim">
-            <path d="M250 1140 L750 1140" /><path d="M250 1125 L250 1155 M750 1125 L750 1155" />
-            <path d="M250 1140 l18 -7 v14 z M750 1140 l-18 -7 v14 z" class="arrow" />
-            <rect x="415" y="1124" width="170" height="32" class="dim-bg" />
-            <text x="500" y="1149">390 PX</text>
-          </g>
+      <div class="demo hero-fig" id="fix-demo">
+        <div class="demo-head"><span>How true it’ll turn a 20 mm pin</span></div>
+        <p class="fix-top"><b class="mono" data-bind="half">±0.037 mm</b><span data-bind="was">as you found it</span></p>
+        <svg class="plan" viewBox="12 134 258 82" role="img" aria-label="The lathe from above. Parts you make are inked in blue.">
+          <rect x="24" y="166" width="242" height="30" class="soft" /><path d="M88 173H264M88 189H264" class="thin" />
+          <rect x="30" y="142" width="62" height="56" class="soft" />
+          <path d="M44 148H52V192H44ZM54 152H61V188H54ZM63 156H70V184H63Z" class="thin" />
+          <g data-part="bearings"><rect x="34" y="162" width="7" height="16" /><rect x="82" y="162" width="7" height="16" /></g>
+          <circle cx="22" cy="186" r="6" />
+          <rect x="92" y="148" width="12" height="44" /><rect x="104" y="153" width="9" height="9" /><rect x="104" y="178" width="9" height="9" />
+          <g data-part="bar"><rect x="113" y="167" width="89" height="6" /></g>
+          <path d="M138 160H196V172H188V190H196V202H138V190H146V172H138Z" class="soft" />
+          <rect x="152" y="138" width="30" height="64" />
+          <g data-part="gib"><rect x="152" y="142" width="4" height="56" /></g>
+          <g data-part="nut"><rect x="162" y="186" width="10" height="9" /></g>
+          <g data-part="block"><rect x="158" y="160" width="18" height="16" /></g><path d="M158 168H146" class="tool" />
+          <g data-part="dial"><ellipse cx="167" cy="209" rx="9" ry="3.4" /></g>
+          <rect x="222" y="152" width="34" height="40" class="soft" /><path d="M222 167H208L202 170L208 173H222Z" />
+          <g data-part="tail"><path d="M239 176l6 3.5v7l-6 3.5l-6-3.5v-7Z" /></g>
         </svg>
-        <figcaption>A real screenshot, mid-thread.</figcaption>
-      </figure>
+        <svg class="pin" viewBox="0 0 400 104" role="img" aria-label="A pin, with the band its size could come out anywhere in">
+          <rect x="24" width="352" class="tol" data-bind="top" /><rect x="24" width="352" class="tol" data-bind="bottom" />
+          <rect x="24" y="30" width="352" height="44" class="metal" /><path d="M6 52H394" class="axis" />
+        </svg>
+        <p class="fix-key">Its size could come out anywhere in the shaded band, drawn <span data-bind="times"></span>&nbsp;times life size.</p>
+        <p class="fix-way"><span>Most in the way</span><b data-bind="way"></b></p>
+        <div class="demo-buttons fix-buttons"><button type="button" class="btn" data-act="next">Make a cross-slide nut</button></div>
+        <p class="demo-note" data-bind="say" aria-live="polite"></p>
+      </div>
     </section>
 
     <section id="handles" class="band">
       <div class="cols">
-        <div class="prose">
-          <p class="kicker">Detail A · the handwheels</p>
-          <h2>There’s no cut button.</h2>
-          <p>Drag the handwheels round, or use the arrow keys. The dials read in thousandths, like the real ones, and the machine is worn.</p>
+        <div class="stack">
+          <div class="prose">
+            <p class="kicker">Detail A · the handwheels</p>
+            <h2>There’s no cut button.</h2>
+            <p>Drag the handwheels round, or use the arrow keys. The chips change colour as they get hot, and the drawing shows the finish you’ve really left.</p>
+          </div>
+          <div class="demo" id="backlash-demo">
+            <div class="demo-head"><span>Cross-slide, as found</span><span class="mono" data-bind="state">wind it in</span></div>
+            <svg class="wheel" viewBox="-112 -124 224 236" role="slider" tabindex="0" aria-label="Cross-slide dial" aria-valuetext="0 divisions">
+              <circle r="100" class="wheel-rim" />
+              <g class="wheel-dial"></g>
+              <path d="M0 -104 l-9 -14 h18 z" class="index" />
+              <circle r="26" class="hub" />
+            </svg>
+            <svg class="slide" viewBox="0 -24 320 130" aria-hidden="true">
+              <rect x="0" y="62" width="320" height="40" class="bar" />
+              <path d="M0 62 H320" class="bar-edge" />
+              <g class="ghost"><path d="M150 10 h40 v26 l-20 22 l-20 -22 z" /></g>
+              <g class="tool"><path d="M150 10 h40 v26 l-20 22 l-20 -22 z" /></g>
+            </svg>
+            <dl class="readout">
+              <div><dt>Dial</dt><dd class="mono" data-bind="dial">0</dd></div>
+              <div><dt>Tool moved</dt><dd class="mono" data-bind="tool">0.000 mm</dd></div>
+              <div><dt>Slack</dt><dd class="mono">0.38 mm</dd></div>
+            </dl>
+            <p class="demo-note">Wind it in, then back. The nut’s so worn that the tool waits fifteen divisions before it moves. A new nut is the first thing you’ll make for it.</p>
+          </div>
         </div>
-        <div class="demo" id="backlash-demo">
-          <div class="demo-head"><span>Cross-slide, as found</span><span class="mono" data-bind="state">wind it in</span></div>
-          <svg class="wheel" viewBox="-112 -124 224 236" role="slider" tabindex="0" aria-label="Cross-slide dial" aria-valuetext="0 divisions">
-            <circle r="100" class="wheel-rim" />
-            <g class="wheel-dial"></g>
-            <path d="M0 -104 l-9 -14 h18 z" class="index" />
-            <circle r="26" class="hub" />
-          </svg>
-          <svg class="slide" viewBox="0 -24 320 130" aria-hidden="true">
-            <rect x="0" y="62" width="320" height="40" class="bar" />
-            <path d="M0 62 H320" class="bar-edge" />
-            <g class="ghost"><path d="M150 10 h40 v26 l-20 22 l-20 -22 z" /></g>
-            <g class="tool"><path d="M150 10 h40 v26 l-20 22 l-20 -22 z" /></g>
-          </svg>
-          <dl class="readout">
-            <div><dt>Dial</dt><dd class="mono" data-bind="dial">0</dd></div>
-            <div><dt>Tool moved</dt><dd class="mono" data-bind="tool">0.000 mm</dd></div>
-            <div><dt>Slack</dt><dd class="mono">0.38 mm</dd></div>
-          </dl>
-          <p class="demo-note">Wind it in, then back. The tool waits fifteen divisions before it moves.</p>
-        </div>
+        <figure class="phone">
+          <img src="./shots/phone-cutting.webp" width="780" height="1688" loading="lazy" alt="The game on a phone, taking a cut: curled chips coming off the tool, a bright turned surface, and the handwheels underneath" />
+          <figcaption>A real screenshot, mid-cut.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="prose sec-head">
+        <p class="kicker">Detail B · bootstrapping</p>
+        <h2>What you make, makes the next thing.</h2>
+        <p>Every part goes back into the lathe that made it. Then the same bit of bar is cut again, so you can see what it did. Draw your own tools at the bench, and take on work the shop couldn’t touch before.</p>
+      </div>
+      <div class="pair">
+        <figure>
+          <img src="./shots/same-cut.webp" width="780" height="960" loading="lazy" alt="The same test piece before and after a test bar was made: the taper goes from 0.0061 mm to 0.0004 mm" />
+          <figcaption>The same cut, before and after.</figcaption>
+        </figure>
+        <figure>
+          <img src="./shots/ladder.webp" width="780" height="960" loading="lazy" alt="How the shop got here: a list of everything made or put right, and the sizes the shop could hold after each" />
+          <figcaption>How the shop got here, and what each thing leaned on.</figcaption>
+        </figure>
       </div>
     </section>
 
     <section class="band">
       <div class="cols">
         <div class="prose">
-          <p class="kicker">Section C–C · threading</p>
+          <p class="kicker">Detail C · threading</p>
           <h2>Threads, the old way.</h2>
           <p>Change gears, a thread dial and a half-nut. Close it on the wrong line and you split the thread.</p>
-          <figure class="inline-fig">
-            <img src="./shots/thread-section.webp" width="1200" height="509" loading="lazy" alt="Section view of a steel bar with a 13 TPI thread partly cut and the 60 degree threading tool in the groove" />
-          </figure>
         </div>
         <div class="demo" id="dial-demo">
           <div class="demo-head"><span>Thread dial · 13 TPI</span><span class="mono" data-bind="state">stopped</span></div>
@@ -140,30 +156,12 @@
     <section class="band">
       <div class="cols">
         <div class="prose">
-          <p class="kicker">Detail D · the four-jaw</p>
-          <h2>Off-centre on purpose.</h2>
-          <p>Dial work in with an indicator, jaw by jaw. Or set it 2 mm off and turn an eccentric.</p>
-        </div>
-        <div class="pair">
-          <figure>
-            <img src="./shots/four-jaw-dial.webp" width="760" height="591" loading="lazy" alt="The four-jaw panel: a dial indicator reading minus 1.22 mm with jaw 3 at the top, and handwheels for the chuck and the two jaw keys" />
-          </figure>
-          <figure>
-            <img src="./shots/eccentric-section.webp" width="1200" height="509" loading="lazy" alt="Section view of a bar in the four-jaw with a step turned off the bar's own centre" />
-          </figure>
-        </div>
-      </div>
-    </section>
-
-    <section class="band">
-      <div class="cols">
-        <div class="prose">
-          <p class="kicker">Detail E · inspection</p>
+          <p class="kicker">Detail D · inspection</p>
           <h2>Customers measure.</h2>
-          <p>Every part is checked against its drawing. Calipers, micrometers and thread wires each read only so close.</p>
+          <p>Every part is checked against its drawing. Your calipers and micrometers only read so close.</p>
         </div>
         <figure>
-          <img src="./shots/spacer-report.webp" width="1100" height="580" loading="lazy" alt="Inspection report for four hub spacers, each 12.00 plus or minus 0.1 mm long, measured 11.994, 12.001, 12.003 and 11.989" />
+          <img src="./shots/spacer-report.webp" width="724" height="622" loading="lazy" alt="Inspection report for four hub spacers, each 12.00 plus or minus 0.1 mm long, measured 11.994, 12.001, 12.003 and 11.989" />
           <figcaption>Four spacers, 12.00 ± 0.1. Spread 0.014 mm.</figcaption>
         </figure>
       </div>

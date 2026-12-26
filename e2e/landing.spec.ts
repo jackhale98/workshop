@@ -2,11 +2,22 @@ import { test, expect } from './helpers';
 
 const ROOT = 'http://localhost:4173/';
 
-test('landing page: the worn cross-slide, the thread dial, and the way into the game', async ({ page, errors }) => {
+test('landing page: the worn lathe put right a part at a time, the cross-slide, the thread dial, and the way into the game', async ({ page, errors }) => {
   void errors;
   await page.goto(ROOT);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Free the lathe');
-  for (const img of await page.locator('main img').all()) {
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Use it to make the parts that fix it');
+
+  // the worn lathe: each part fitted brings the size in, and is inked on the drawing; nothing moves about while you do it
+  const fix = page.locator('#fix-demo'), half = fix.locator('[data-bind="half"]'), next = fix.locator('[data-act="next"]');
+  const size = async () => Number(/[\d.]+/.exec(await half.innerText())![0]);
+  await expect(fix.locator('.made')).toHaveCount(0);
+  const tall = (await fix.boundingBox())!.height, found = await size(); let was = found;
+  while ((await next.innerText()).toLowerCase() !== 'start again') { await next.click(); const now = await size(); expect(now).toBeLessThan(was); was = now; expect((await fix.boundingBox())!.height).toBe(tall); }
+  expect(was).toBeLessThan(found / 5);
+  await expect(fix.locator('.made')).toHaveCount(7);
+  await next.click(); expect(await size()).toBe(found);
+
+  for (const img of await page.locator('main img:visible').all()) {
     await img.scrollIntoViewIfNeeded();
     await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
   }

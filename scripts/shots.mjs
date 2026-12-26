@@ -1,94 +1,62 @@
-// Screenshots of the real game for the landing page (public/shots/).
-// Needs `npm run build`, `npx vite preview --port 4173`, and the fixture saves in /tmp (see docs/SLICE_NOTES.md 0n).
+// Screenshots of the real game for the landing page: writes public/shots/*.webp and og.png.
+// `npm run build && npx vite preview --port 4173`, then `node scripts/shots.mjs [cutting|making|report|og …]`.
+// PW_CHROME points at a browser if Playwright hasn't its own. The shops it opens are in scripts/shots/ and e2e/fixtures/.
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-const OUT = process.env.OUT || '/tmp/shots'; mkdirSync(OUT, { recursive: true });
-const URL = 'http://localhost:4173/play/';
+const OUT = process.env.OUT || 'public/shots', BASE = process.env.BASE || 'http://localhost:4173/'; mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
-const HIDE = '.toast{display:none!important} .coach{display:none!important}';
+const HIDE = '.toast,.coach{display:none!important}';
+const which = process.argv.slice(2), want = (n) => !which.length || which.includes(n);
 
-async function ctx(phone, w = 1280, h = 900) {
-  const c = await browser.newContext(phone
-    ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
-    : { viewport: { width: w, height: h }, deviceScaleFactor: 2 });
-  const p = await c.newPage();
-  p.on('pageerror', (e) => console.log('pageerror', String(e)));
-  await p.goto(URL); await p.locator('nav').waitFor();
-  await p.addStyleTag({ content: HIDE });
+async function shop(file) {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await c.newPage(); p.setDefaultTimeout(9000); p.on('pageerror', (e) => console.log('pageerror', String(e)));
+  await p.goto(`${BASE}play/`); await p.addStyleTag({ content: HIDE });
+  await p.getByRole('button', { name: 'Settings' }).click(); await p.locator('input[type=file]').setInputFiles(file);
+  await p.getByText('Save loaded.').waitFor({ state: 'attached' });
   return p;
 }
-async function load(p, file) {
-  await p.locator('nav button', { hasText: 'Paperwork' }).click();
-  await p.locator('input[type=file]').setInputFiles(file);
-  await p.getByText('Save loaded.').waitFor({ state: 'attached' });
+const nav = (p, name) => p.locator('nav button', { hasText: name }).first().click();
+/** PNG in, WebP out, in the browser that's already open. */
+async function webp(p, png, name) {
+  const b64 = await p.evaluate(async (src) => {
+    const i = new Image(); i.src = `data:image/png;base64,${src}`; await i.decode();
+    const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; c.getContext('2d').drawImage(i, 0, 0);
+    return [c.toDataURL('image/webp', 0.86).split(',')[1], i.width, i.height];
+  }, png.toString('base64'));
+  const { writeFileSync } = await import('node:fs'); writeFileSync(`${OUT}/${name}.webp`, Buffer.from(b64[0], 'base64')); console.log(name, `${b64[1]} × ${b64[2]}`);
 }
-const which = process.argv.slice(2);
-const want = (n) => !which.length || which.includes(n);
 
-if (want('thread')) {
-  const p = await ctx(false);
-  await load(p, '/tmp/fx-thread.json');
-  await p.locator('nav button', { hasText: 'Lathe' }).click();
-  await p.getByRole('tab', { name: 'machine' }).click();
-  await p.waitForTimeout(1500);
-  await p.locator('.station').screenshot({ path: `${OUT}/thread-station.png` });
-  await p.locator('.viewport').first().screenshot({ path: `${OUT}/thread-view.png` });
-  await p.locator('.threading').screenshot({ path: `${OUT}/thread-dial.png` });
-  await p.locator('.wheels').first().screenshot({ path: `${OUT}/wheels.png` });
-  await p.context().close();
-}
-if (want('phone')) {
-  const p = await ctx(true);
-  await load(p, '/tmp/fx-thread.json');
-  await p.locator('nav button', { hasText: 'Lathe' }).click();
-  await p.getByRole('tab', { name: 'machine' }).click();
-  await p.waitForTimeout(1500);
-  await p.screenshot({ path: `${OUT}/phone-thread.png` });
-  await p.context().close();
-}
-if (want('four')) {
-  const p = await ctx(false);
-  await load(p, '/tmp/fx-four.json');
-  await p.locator('nav button', { hasText: 'Lathe' }).click();
-  await p.waitForTimeout(800);
-  await p.locator('.viewport').first().screenshot({ path: `${OUT}/four-view.png` });
-  await p.getByRole('tab', { name: 'machine' }).click();
-  await p.getByRole('button', { name: /Stop spindle/ }).click().catch(() => console.log('no stop'));
-  await p.getByRole('tab', { name: 'setup' }).click();
-  const slider = p.locator('.card', { hasText: 'Dial it in' }).locator('input[type=range]');
-  await slider.fill('22');
-  await p.getByRole('button', { name: 'Zero the bezel here' }).click();
-  const wheel = p.getByRole('slider', { name: 'Chuck, by hand' });
-  const bb = (await wheel.boundingBox());
-  const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2, R = bb.width * 0.38;
-  await p.mouse.move(cx, cy - R); await p.mouse.down();
-  for (let a = -90; a <= -90 + 140; a += 5) { await p.mouse.move(cx + R * Math.cos(a * Math.PI / 180), cy + R * Math.sin(a * Math.PI / 180)); await p.waitForTimeout(15); }
-  await p.mouse.up(); await p.waitForTimeout(400);
-  await p.locator('.card', { hasText: 'Dial it in' }).screenshot({ path: `${OUT}/four-dial.png` });
-  await p.getByRole('button', { name: '3D', exact: true }).click();
-  await p.waitForTimeout(2500);
-  const cv = p.locator('.viewport canvas').first();
-  const cb = await cv.boundingBox();
-  await p.mouse.move(cb.x + cb.width * 0.45, cb.y + cb.height * 0.35);
-  for (let i = 0; i < 8; i++) { await p.mouse.wheel(0, -120); await p.waitForTimeout(60); }
-  await p.waitForTimeout(1200);
-  await p.locator('.viewport').first().screenshot({ path: `${OUT}/four-3d.png` });
-  await p.context().close();
-}
-if (want('report')) {
-  const p = await ctx(false);
-  await load(p, 'e2e/fixtures/spacers-delivered.workshop');
-  await p.locator('nav button', { hasText: 'Jobs' }).click();
-  await p.getByRole('button', { name: 'Report', exact: true }).first().click();
-  await p.waitForTimeout(600);
-  await p.locator('.paper').first().screenshot({ path: `${OUT}/report.png` });
-  await p.context().close();
-}
-if (want('binder')) {
-  const p = await ctx(false);
-  await p.locator('nav button', { hasText: 'Binder' }).click();
-  await p.waitForTimeout(500);
-  await p.screenshot({ path: `${OUT}/binder.png` });
-  await p.context().close();
-}
+const jobs = {
+  async cutting() {
+    const p = await shop('scripts/shots/cutting.workshop');
+    await nav(p, 'Lathe'); await p.getByRole('tab', { name: 'machine' }).click();
+    await p.getByRole('button', { name: '▶ Start spindle' }).click(); await p.getByRole('button', { name: '◀ Carriage' }).click();
+    await p.getByTestId('chips').waitFor(); await p.waitForTimeout(6000);
+    await webp(p, await p.screenshot(), 'phone-cutting');
+  },
+  async making() {
+    const p = await shop('scripts/shots/grown.workshop');
+    await nav(p, 'Shop'); await p.getByRole('button', { name: 'How it got here' }).click();
+    const top = async () => (await p.getByTestId('ladder').boundingBox()).y;
+    await p.evaluate((y) => scrollBy(0, y - 110), await top()); await p.waitForTimeout(300);
+    await webp(p, await p.screenshot({ clip: { x: 0, y: 104, width: 390, height: 480 } }), 'ladder');
+    await p.getByRole('button', { name: /^Test bar/ }).click(); await p.waitForTimeout(1400);
+    const box = await p.getByRole('dialog').boundingBox();
+    await webp(p, await p.screenshot({ clip: { x: 0, y: box.y, width: 390, height: 480 } }), 'same-cut');
+  },
+  async report() {
+    const p = await shop('e2e/fixtures/spacers-delivered.workshop');
+    await nav(p, 'Jobs'); await p.getByRole('tab', { name: /Done/ }).click(); await p.getByRole('button', { name: 'Report', exact: true }).first().click(); await p.waitForTimeout(600);
+    await webp(p, await p.locator('.paper').first().screenshot(), 'spacer-report');
+  },
+  async og() {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1, reducedMotion: 'reduce' }), p = await c.newPage();
+    await p.goto(BASE); await p.evaluate(() => document.fonts.ready);
+    for (let i = 0; i < 6; i++) await p.locator('#fix-demo [data-act="next"]').click();
+    await p.addStyleTag({ content: `.top nav,.cta,.fine,.kicker,.band,.titleblock,.fix-buttons,.demo-note,.fix-way,.fix-key{display:none!important} .sheet{max-width:none;padding:0 56px} .hero{padding:44px 0;gap:48px;grid-template-columns:1.05fr .95fr!important} h1{font-size:60px!important} .lead{font-size:23px!important}` });
+    await p.waitForTimeout(500); await p.screenshot({ path: `${OUT}/og.png` }); console.log('og 1200 × 630');
+  },
+};
+await Promise.all(Object.keys(jobs).filter(want).map((n) => jobs[n]().catch((e) => { console.log(n, 'FAILED', String(e).split('\n')[0]); process.exitCode = 1; })));
 await browser.close();

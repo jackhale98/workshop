@@ -95,47 +95,45 @@ h2 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.1; font-variation-setti
 figcaption { font: 400 13.5px/1.45 var(--cond); color: var(--ink-2); margin-top: 10px; letter-spacing: .01em; }
 
 /* ---- hero ---- */
-.hero { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); grid-template-areas: 'text fig' 'key fig'; grid-template-rows: auto 1fr; gap: clamp(24px, 4vw, 56px); padding: clamp(32px, 6vw, 72px) 0 clamp(40px, 6vw, 72px); align-items: start; }
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: clamp(24px, 4vw, 56px); padding: clamp(28px, 5vw, 60px) 0 clamp(36px, 5vw, 60px); align-items: center; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 0; }
-.hero-text { grid-area: text; }
-.hero-fig { grid-area: fig; margin: 0; color: var(--ink); }
-.key { grid-area: key; align-self: start; list-style: none; margin: 28px 0 0; padding: 14px 0 0; border-top: 1.5px solid var(--ink); display: flex; flex-wrap: wrap; gap: 10px 22px; font: 500 14px/1.3 var(--cond); letter-spacing: .02em; }
-.key li { display: flex; align-items: center; gap: 8px; }
-.hero-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
-.hero-fig figcaption { text-align: center; }
-.leaders path { fill: none; stroke: var(--ink); stroke-width: 2; }
-.leaders circle { fill: var(--ink); }
-.balloons circle { fill: var(--card); stroke: var(--ink); stroke-width: 2.5; }
-.balloons text { font: 600 30px var(--cond); text-anchor: middle; fill: var(--ink); }
-.dim path { fill: none; stroke: var(--ink-2); stroke-width: 1.5; }
-.dim .arrow { fill: var(--ink-2); stroke: none; }
-.dim .dim-bg { fill: var(--paper); }
-.dim text { font: 500 22px var(--cond); letter-spacing: .1em; text-anchor: middle; fill: var(--ink-2); }
-@media (max-width: 900px) {
-  .hero { grid-template-columns: 1fr; grid-template-areas: 'text' 'fig' 'key'; grid-template-rows: auto; }
-  .hero-fig { max-width: 460px; margin: 8px auto 0; width: 100%; }
-}
+@media (max-width: 900px) { .hero { grid-template-columns: 1fr; } }
 
-.balloon {
-  display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--ink); border-radius: 50%;
-  font: normal 600 13px/1 var(--cond); background: var(--card);
-}
+/* the lathe put right a part at a time */
+.fix-top { display: flex; align-items: baseline; gap: 14px; margin: 12px 0 4px; }
+.fix-top b { font: 500 clamp(30px, 4vw, 40px)/1 var(--mono); letter-spacing: -.03em; }
+.fix-top span { font: 500 15px/1.2 var(--cond); color: var(--ink-2); }
+.plan { display: block; width: 100%; stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; fill: var(--card); }
+.plan .soft { fill: #efe9dc; } .plan .thin { stroke-width: .7; } .plan .tool { stroke-width: 2.4; }
+.plan [data-part] { stroke-width: 1; transition: fill .3s, stroke .3s; }
+.plan [data-part="bar"] { display: none; }
+.plan .made { fill: #a9c4de; stroke: var(--blue); stroke-width: 1.9; }
+.plan [data-part="bar"].made { display: inline; }
+.pin { display: block; width: 100%; margin-top: 6px; }
+.pin .metal { fill: #c3c6c6; } .pin .axis { stroke: var(--ink); stroke-width: .8; stroke-dasharray: 16 4 3 4; }
+.pin .tol { fill: var(--red); fill-opacity: .34; stroke: var(--red); stroke-width: .8; transition: y .5s, height .5s; }
+@media (prefers-reduced-motion: reduce) { .pin .tol, .plan [data-part] { transition: none; } }
+.fix-key { font: 400 14px/1.4 var(--serif); color: var(--ink-2); margin: 2px 0 10px; }
+.fix-way { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--hair); min-height: 3.4em; }
+.fix-way span { font: 500 12px/1.3 var(--cond); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); } .fix-way b { font-weight: 600; }
+.demo .fix-buttons { grid-template-columns: 1fr; max-width: none; margin: 6px 0 0; }
+.demo .fix-buttons .btn { min-height: 52px; font-size: 16px; }
+#fix-demo .demo-note { min-height: 4.5em; font-size: 16px; }
 
 /* ---- bands ---- */
 .band { border-top: 1.5px solid var(--ink); padding: clamp(32px, 4.5vw, 56px) 0; }
 .band .cols { align-items: center; }
 .prose h2 { margin-bottom: 14px; }
-.inline-fig { margin-top: 22px; }
 .sec-head { margin-bottom: clamp(20px, 3vw, 32px); }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
 @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
 figure { margin: 0; }
 figure img { border: 1.5px solid var(--ink); background: var(--card); }
-.pair { display: grid; gap: 24px; }
-
-
-
-
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 390px)); gap: 28px; }
+/* a phone's own screen is the best picture of the game on a phone: show less of it, and let them play */
+@media (max-width: 700px) { .pair { grid-template-columns: 1fr; } .pair figure + figure { display: none; } .phone img { aspect-ratio: 390 / 474; object-fit: cover; object-position: top; } }
+.stack { display: grid; gap: 26px; }
+.phone { justify-self: center; width: 100%; max-width: 390px; } .phone figcaption { text-align: center; }
 
 
 /* ---- demos ---- */
@@ -197,3 +195,6 @@ figure img { border: 1.5px solid var(--ink); background: var(--card); }
 .steps li { display: grid; grid-template-columns: 6.5em 1fr; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--hair); }
 .steps b { font: 600 14px/1.5 var(--cond); letter-spacing: .08em; }
 .wheel { width: min(220px, 62%); }
+
+/* the narrowest phones: room for the longest words, so the button doesn't move under your thumb */
+@media (max-width: 380px) { #fix-demo .demo-note { min-height: 7.5em; } #fix-demo .fix-key { min-height: 4.5em; } #fix-demo .fix-way { min-height: 5.2em; } #fix-demo .fix-top { min-height: 3.2em; } }
