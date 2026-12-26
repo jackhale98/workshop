@@ -49,7 +49,7 @@ export const PIN_STEPS: CoachStep[] = [
   },
   {
     id: 'free', screen: 'lathe', tab: 'restore', target: 'btn:free', title: 'Free the lathe',
-    text: () => 'The Southfield is seized with old oil and rust. Restore → Free it: clean the ways and screws, oil everything, work it loose.',
+    text: () => 'The Southfield is seized with old oil and rust; nothing’s broken. Put oil in each cup, rock the chuck back and forth till it comes round, then work the carriage along the bed the same way. Don’t force it.',
     done: ({ g }) => !g.lathe.seized,
   },
   {

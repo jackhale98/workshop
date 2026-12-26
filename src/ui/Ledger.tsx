@@ -6,6 +6,7 @@ import { CUSTOMERS } from '../game/jobs';
 import { TOOLING, type ToolingId, type ToolingState } from '../game/tooling';
 import { madeWords, sizeWords } from '../game/design';
 import { LATHE_COMPONENTS } from '../game/machine';
+import { Ladder } from './Accuracy';
 
 export function Ledger() {
   const g = useGame();
@@ -15,22 +16,23 @@ export function Ledger() {
   const saved = made.reduce((a, [, t]) => a + t.minutesSaved, 0);
   const unread = g.notes.filter((n) => !n.read).length;
   const own = (g.designs ?? []).filter((d) => d.status === 'made' || d.status === 'away');
-  const [sec, setSec] = useSection<'post' | 'jobs' | 'tooling' | 'machines' | 'log'>('ledger', unread ? 'post' : 'jobs');
+  const [sec, setSec] = useSection<'accuracy' | 'post' | 'jobs' | 'tooling' | 'machines' | 'log'>('ledger', unread ? 'post' : 'jobs');
   return (
     <div className="stack">
       <h1>Paperwork</h1>
       <Segments label="Paperwork" value={sec} onChange={setSec} items={[
-        { id: 'post', label: 'Post', count: g.notes.length, dot: unread > 0 },
+        ...(g.steps?.length ? [{ id: 'accuracy' as const, label: 'The shop so far' }] : []), { id: 'post', label: 'Post', count: g.notes.length, dot: unread > 0 },
         { id: 'jobs', label: 'Job cards', count: delivered.length }, { id: 'tooling', label: 'Tooling', count: made.length + own.length }, { id: 'machines', label: 'Machines' }, { id: 'log', label: 'Log' },
       ]} />
+      {sec === 'accuracy' && <Ladder />}
       {sec === 'post' && <div className="panel">
         <header><h2>Notes and letters</h2><span className="grow" />{unread > 0 && <button className="btn sm" onClick={() => act((d) => { for (const n of d.notes) n.read = true; })}>Mark all read</button>}</header>
         <div className="body">
           {g.notes.length === 0 && <p className="muted small">Nothing yet.</p>}
           {g.notes.map((n) => (
             <div key={n.id} className="list-item">
-              <div className="grow"><div className={n.read ? '' : 'unread'}>{n.from}</div><div className="small muted one-line">{n.text}</div></div>
-              <button className="btn sm" onClick={() => { act((d) => { const x = d.notes.find((y) => y.id === n.id); if (x) x.read = true; }); setUI({ modal: { kind: 'note', id: n.id } }); }}>Read</button>
+              <div className="grow"><div className={n.read ? '' : 'unread'}>{n.from}</div><div className="small muted">{n.text}</div></div>
+              <button className="btn sm" onClick={() => { act((d) => { const x = d.notes.find((y) => y.id === n.id); if (x) x.read = true; }); setUI({ modal: { kind: 'note', id: n.id } }); }}>{n.read ? 'Open' : 'Read'}</button>
             </div>
           ))}
         </div>

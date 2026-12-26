@@ -10,7 +10,7 @@ test('guided first job: from the shop to the first pass, by hand on the wheels',
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect.poll(() => coachTitle(page)).toBe('Free the lathe');
   await takeMeThere(page);
-  await page.getByRole('button', { name: 'Free it' }).click();
+  await page.getByRole('button', { name: 'Free it without me' }).click();
   await expect.poll(() => coachTitle(page)).toBe('Chuck the bar');
   await takeMeThere(page);
   await page.locator('select').first().selectOption({ label: 'Mild steel bar Ø25.4 × 150 mm' });

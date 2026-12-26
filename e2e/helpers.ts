@@ -77,7 +77,7 @@ export async function latheReady(page: Page, stickout = 62) {
   await page.getByRole('button', { name: 'Skip guide' }).first().click();
   await page.locator('nav button', { hasText: 'Lathe' }).click();
   await page.getByRole('tab', { name: 'restore' }).click();
-  await page.getByRole('button', { name: 'Free it' }).click();
+  await page.getByRole('button', { name: 'Free it without me' }).click();
   await page.getByRole('tab', { name: 'setup' }).click();
   await page.locator('select').first().selectOption({ label: 'Mild steel bar Ø25.4 × 150 mm' });
   await page.locator('input[type=range]').first().fill(String(stickout));

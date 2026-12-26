@@ -89,14 +89,15 @@ class CuttingAudio {
     this.motor = null;
   }
 
-  tick() {
+  /** a short knock: the tool kissing the work, or (lower, longer) something stiff letting go */
+  tick(hz = 2400, s = 0.08) {
     const ctx = this.ensure(); if (!ctx) return;
     const o = ctx.createOscillator(), g = ctx.createGain();
-    o.frequency.value = 2400; o.type = 'triangle';
+    o.frequency.value = hz; o.type = 'triangle';
     g.gain.setValueAtTime(0.08, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + s);
     o.connect(g).connect(ctx.destination);
-    o.start(); o.stop(ctx.currentTime + 0.1);
+    o.start(); o.stop(ctx.currentTime + s + 0.02);
   }
 
   cut(s: CutSummary, durMs: number) {

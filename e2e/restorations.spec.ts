@@ -9,7 +9,7 @@ test('R5 lift test reads the bearings; the catch plate goes on for work between 
   await page.locator('.list-item', { hasText: 'Dial indicator 0–10' }).getByRole('button', { name: 'Buy' }).click();
   await page.locator('nav button', { hasText: 'Lathe' }).click();
   await page.getByRole('tab', { name: 'restore' }).click();
-  await page.getByRole('button', { name: 'Free it' }).click();
+  await page.getByRole('button', { name: 'Free it without me' }).click();
   const r4 = await openCard(page, 'R4 · Line up the tailstock');
   await expect(r4).toContainText('First the clamp stud (R3)');
   const r5 = await openCard(page, 'R5 · Spindle bearings');

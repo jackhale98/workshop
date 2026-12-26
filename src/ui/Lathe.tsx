@@ -6,6 +6,7 @@ import { cuttingSpeed, spindleRpm, LUBE, type LubeMode } from '../sim/physics';
 import { DRILLS, INSTRUMENTS, SOUTHFIELD_9 } from '../content/equipment';
 import { material } from '../content/materials';
 import { ProfileView } from './ProfileView';
+import { SeizedLathe } from './FreeLathe';
 import { Wheel } from './Wheel';
 import { useNarrow } from './Segments';
 import { Coach } from './Coach';
@@ -80,12 +81,13 @@ export function LatheStation() {
       <div className="stack">
         <div className="viewport">
           <div className="row tight" style={{ padding: 4, borderBottom: '1px solid var(--line)' }}>
-            <div className="seg"><button className={ui.view === '2d' ? 'on' : ''} onClick={() => setUI({ view: '2d' })}>2D</button><button className={ui.view === '3d' ? 'on' : ''} onClick={() => setUI({ view: '3d' })}>3D</button></div>
-            {ui.view === '2d' && <div className="seg"><button className={zoom === 'fit' ? 'on' : ''} onClick={() => setZoom('fit')}>Fit</button><button className={zoom === 'tool' ? 'on' : ''} onClick={() => setZoom('tool')}>Tool</button></div>}
+            {g.lathe.seized ? <span className="label" style={{ padding: '0 6px' }}>Southfield 9-inch</span> : <><div className="seg"><button className={ui.view === '2d' ? 'on' : ''} onClick={() => setUI({ view: '2d' })}>2D</button><button className={ui.view === '3d' ? 'on' : ''} onClick={() => setUI({ view: '3d' })}>3D</button></div>
+            {ui.view === '2d' && <div className="seg"><button className={zoom === 'fit' ? 'on' : ''} onClick={() => setZoom('fit')}>Fit</button><button className={zoom === 'tool' ? 'on' : ''} onClick={() => setZoom('tool')}>Tool</button></div>}</>}
             <span style={{ flex: 1 }} />
             {!wide && <button className="btn sm" onClick={() => setUI({ modal: { kind: 'inhand' } })}>Drawing</button>}
             <button className="btn sm" onClick={() => setMuted(!ui.muted)} aria-label={ui.muted ? 'Sound is off: turn it on' : 'Sound is on: turn it off'} title={ui.muted ? 'Turn the sound on' : 'Turn the sound off'}>{tiny ? '♪' : 'Sound:'} {ui.muted ? 'off' : 'on'}</button>
           </div>
+          {g.lathe.seized ? <SeizedLathe /> : <>
           {ui.view === '2d' ? <ProfileView zoom={zoom} /> : <Scene3D />}
           <div className="compact-readout mono">
             <span>X <b>{xDialGrads(sim).toFixed(1)}</b> div{dd != null ? <> · Ø<b>{dd.toFixed(3)}</b></> : null}</span>
@@ -105,8 +107,8 @@ export function LatheStation() {
           <LiveStrip />
           <div className="captions" aria-live="polite">
             {ui.captions.length === 0 && <div className="muted">Sound captions appear here.</div>}
-            {ui.captions.slice(0, 2).map((c) => <div key={c.id} className={c.kind} title={c.text}>{c.text}</div>)}
-          </div>
+            {ui.captions.slice(0, 2).map((c) => <div key={c.id} className={c.kind}>{c.text}</div>)}
+          </div></>}
         </div>
         {wide && <div className="panel"><header><h2>In hand</h2></header><div className="body"><JobInHand /></div></div>}
       </div>
@@ -577,7 +579,7 @@ function LiveStrip() {
     <div className="livestrip" aria-live="off">
       <div className="num"><span className="label">Feed</span><b className="mono">{r && r.engaged ? r.f.toFixed(3) : '—'}</b></div>
       <div className="num"><span className="label">Depth</span><b className="mono">{r && r.engaged ? r.ap.toFixed(2) : '—'}</b></div>
-      <div className="grow"><span className="label">Spindle load {sim.spindleOn ? `· ${Math.round(r?.rpmActual ?? sim.rpm)} rpm` : '· stopped'}</span>
+      <div className="grow"><span className="label" title="Load on the motor">Load</span>
         <div className="meter"><div style={{ width: `${(load / 1.6) * 100}%`, background: load > 1 ? 'var(--red)' : load > 0.7 ? 'var(--amber)' : 'var(--blue)' }} /><i style={{ left: `${100 / 1.6}%` }} /></div></div>
       <div title="chip colour" className="chips"><span className="label">Chips</span><span className="chip" style={{ background: r && r.engaged ? r.chipHex : 'transparent' }} /></div>
       <div className="state"><span className={`tag ${r?.chatter ? 'bad' : r?.rub ? 'warn' : 'idle'}`}>{r?.chatter ? 'chatter' : r?.rub ? 'rubbing' : r?.engaged ? 'cutting' : 'idle'}</span></div>

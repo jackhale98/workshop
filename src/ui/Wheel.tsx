@@ -63,11 +63,11 @@ export function Wheel({ label, angle, onTurn, size = 150, grads = 0, reading, hi
             <line key={i} x1="0" y1={-R - 2} x2="0" y2={i % 10 === 0 ? -R + 8 : i % 5 === 0 ? -R + 5 : -R + 2} stroke="#1b1d21" strokeWidth={i % 10 === 0 ? 1.3 : 0.6} transform={`rotate(${(i * 360) / grads})`} />
           ))}
           {grads > 0 && Array.from({ length: 10 }, (_, i) => (
-            <text key={i} x="0" y={-R + 18} fontSize="8" textAnchor="middle" transform={`rotate(${i * 36})`} fontFamily="var(--mono)">{i * 10}</text>
+            <text key={i} x="0" y={-R + 21} fontSize="12" textAnchor="middle" transform={`rotate(${i * 36})`} fontFamily="var(--mono)">{i * 10}</text>
           ))}
           {grads === 0 && [0, 120, 240].map((a) => <line key={a} x1="0" y1="0" x2="0" y2={-R + 4} stroke="#1b1d21" strokeWidth="5" transform={`rotate(${a})`} />)}
           <circle r="16" fill="#d6d1c4" stroke="#1b1d21" />
-          <circle cx="0" cy={-R + 26} r="7" fill="#1b1d21" />
+          <circle cx="0" cy={grads > 0 ? -R + 31 : -R + 26} r={grads > 0 ? 6 : 7} fill="#1b1d21" />
         </g>
         <path d="M-4,-62 L4,-62 L0,-55 Z" fill="#b3261e" />
       </svg>

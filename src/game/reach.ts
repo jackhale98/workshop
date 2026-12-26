@@ -155,13 +155,13 @@ export const UPGRADES: Upgrade[] = [
 
 /* ---------------- the estimate ---------------- */
 
-interface Term { label: string; mm: number }
-export interface Hold { mm: number; /** the biggest single thing in it */ top: string; terms: Term[] }
+interface Term { label: string; mm: number; /** not the machine: how finely you can tell what you've got */ eye?: boolean }
+export interface Hold { mm: number; /** what's most in the way: the biggest of the machine's errors, or the measuring if that's the limit */ top: string; terms: Term[] }
 const NONE: Hold = { mm: Infinity, top: '', terms: [] };
 const hold = (terms: Term[], measure?: Term): Hold => {
   const process = terms.reduce((a, t) => a + t.mm, 0);
-  const all = measure ? [...terms, measure] : terms;
-  const top = all.reduce((a, t) => (t.mm > a.mm ? t : a), { label: '', mm: -1 });
+  const all = measure ? [...terms, { ...measure, eye: true }] : terms;
+  const top = terms.reduce((a, t) => (t.mm > a.mm ? t : a), { label: '', mm: -1 });
   return { mm: Math.max(process, measure?.mm ?? 0), top: measure && measure.mm >= process ? measure.label : top.label, terms: all };
 };
 
@@ -464,6 +464,12 @@ export function jobReach(g: GameState, job: Pick<Job, 'features' | 'qty'>): JobR
   }
   const all = cloneView(v); for (const u of open) u.apply(all);
   return { status: statusOf(now.ratio), ratio: now.ratio, features: now.features, ways, ever: statusOf(ratioFor(all, job).ratio) };
+}
+
+/** What the shop could hold on one feature with these done, mm. */
+export function holdAfter(v: ShopView, job: Pick<Job, 'features' | 'qty'>, f: Feature, steps: Upgrade[]): number {
+  const w = cloneView(v); for (const u of steps) u.apply(w);
+  return featureHold(w, job, f).mm;
 }
 
 /** How the whole job would stand with these done, not just the feature they help. */

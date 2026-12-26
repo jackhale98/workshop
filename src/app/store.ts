@@ -8,6 +8,7 @@ import { ensureGeom, needsGeom } from './geom';
 import type { GameState } from '../game/state';
 import { toolZ, type MachineCommand, type SimEvent } from '../sim/lathe';
 import type { Workpiece } from '../sim/workpiece';
+import { holdText, noticeSteps, stepBefore, whatChanged, type ShopStep } from '../game/accuracy';
 import { millDemo } from '../game/demo';
 import { freeShop } from '../game/freeplay';
 import { KINDS, type DesignKind } from '../game/design';
@@ -19,20 +20,22 @@ import { audio } from '../audio/cutting';
 
 export type Screen = 'shop' | 'lathe' | 'mill' | 'bench' | 'jobs' | 'market' | 'binder' | 'ledger' | 'log' | 'settings';
 
-export interface CutAnim { before: Workpiece; after: Workpiece; zFrom: number; zTo: number; t0: number; dur: number; op: string }
+export interface CutAnim { before: Workpiece; after: Workpiece; zFrom: number; zTo: number; t0: number; dur: number; op: string; /** the chips' colour, and the depth of cut */ chip?: string; depth?: number }
 
 export interface UIState {
   screen: Screen;
   binderPage: string | null;
   toast: { text: string; kind: 'info' | 'warn' | 'bad' | 'good'; id: number; action?: { label: string; run: () => void } } | null;
   captions: { text: string; id: number; kind: string }[];
-  modal: { kind: 'report'; jobId: string } | { kind: 'note'; id: string } | { kind: 'deliver'; jobId: string } | { kind: 'job'; jobId: string } | { kind: 'text'; title: string; body: string } | { kind: 'inhand' }
+  modal: { kind: 'landed'; key: string; back?: boolean } | { kind: 'runs' } | { kind: 'report'; jobId: string } | { kind: 'note'; id: string } | { kind: 'deliver'; jobId: string } | { kind: 'job'; jobId: string } | { kind: 'text'; title: string; body: string } | { kind: 'inhand' }
     | { kind: 'confirm'; title: string; body: string; yes: string; no: string; danger?: boolean; run: () => void; /** the job card to go back to on 'no' */ jobId?: string } | null;
   /** the day's summary is waiting (it opens once nothing else is) */
   morning: boolean;
   latheTab: 'setup' | 'machine' | 'measure' | 'restore' | 'gear';
   view: '2d' | '3d';
   measureS: number;
+  /** the seized lathe: how far round the chuck (degrees) or along the bed the carriage (mm) is rocked just now */
+  rocked: number;
   /** Measure: the part from the tray being measured (blank: the work in the chuck) */
   measurePart: string;
   /** the job in hand at the lathe, when there are several (blank: whichever suits the bar) */
@@ -66,7 +69,7 @@ let root: Root = {
   ui: {
     screen: 'shop', binderPage: null, toast: null, captions: [], modal: null, morning: false, latheTab: 'setup', view: '2d', measureS: 8, measurePart: '', jobInHand: '',
     bench: { sec: 'ready', open: '', draft: { kind: 'bar', p: { ...KINDS.bar.start }, mat: 'steel-1018', job: '' } },
-    anim: null, live: null, showAssists: false, sheet: 'half', muted: (() => { try { return localStorage.getItem('workshop:muted') === '1'; } catch { return false; } })(), units: 'metric', lastSaved: null, persisted: null, demo: null, broken: null, saving: 'ok',
+    rocked: 0, anim: null, live: null, showAssists: false, sheet: 'half', muted: (() => { try { return localStorage.getItem('workshop:muted') === '1'; } catch { return false; } })(), units: 'metric', lastSaved: null, persisted: null, demo: null, broken: null, saving: 'ok',
   },
 };
 const listeners = new Set<() => void>();
@@ -99,12 +102,27 @@ export function caption(text: string, kind = 'info') {
 export function act<T>(fn: (g: GameState) => T): T {
   const draft = structuredClone(root.game);
   const out = fn(draft);
+  const step = look(draft);
   root = { ...root, game: draft };
   emit();
   scheduleSave();
   clockMoved();
   if (typeof out === 'string' && out) toast(out, 'warn');
+  if (step) landed(step);
   return out;
+}
+
+/** Anything new in the shop goes in its record (game/accuracy). The record is a nicety: it never stops the game. */
+function look(g: GameState) { try { return noticeSteps(g); } catch { return null; } }
+/** A game just opened, with its record brought up to date. */
+const adopt = (g: GameState) => { look(g); return g; };
+
+/** Something new is in, and it's changed what the shop can do: the same test piece, before and after. Something bought gets a line instead. */
+function landed(step: ShopStep) {
+  const before = stepBefore(root.game, step.key); if (!before) return;
+  const { proof, work } = whatChanged(before, step);
+  if (step.kind !== 'bought') { if ((proof.length || work.length) && !root.ui.modal) setUI({ modal: { kind: 'landed', key: step.key } }); return; }
+  const w = work[0]; if (w) toast(`${step.label}. ${w.h.name}: ${holdText(w.h, w.to)}${w.from == null ? '' : `, was ${holdText(w.h, w.from)}`}.`, 'good');
 }
 
 /** The clock as last seen, whatever moved it: closing time and the morning after are noticed here. */
@@ -151,7 +169,7 @@ function handleEvents(events: SimEvent[], before: Workpiece | null, zBefore: num
         const after = root.game.lathe.sim?.wp;
         const dur = Math.min(2200, Math.max(500, s.timeS * 12));
         if (before && after && (s.op === 'turn' || s.op === 'bore')) {
-          setUI({ anim: { before, after: structuredClone(after), zFrom: zBefore, zTo: toolZOf(root.game), t0: performance.now(), dur, op: s.op } });
+          setUI({ anim: { before, after: structuredClone(after), zFrom: zBefore, zTo: toolZOf(root.game), t0: performance.now(), dur, op: s.op, chip: s.chipHex, depth: s.apMax } });
         }
         if (!root.ui.muted) audio.cut(s, dur);
         const sound = s.chatter ? (s.chatterHz > 0 ? `♪ chatter (~${Math.round(s.chatterHz)} Hz)` : '♪ chatter') : s.rub ? '♪ rubbing squeal' : s.stall ? '♪ motor labouring' : '♪ clean cut';
@@ -309,20 +327,20 @@ export async function boot() {
     }
     const d = demoParam();
     if (d && DEMOS[d]) {
-      root = { ...root, game: DEMOS[d](), ui: { ...root.ui, demo: d, screen: d === 'mill' ? 'mill' : 'shop' } };
+      root = { ...root, game: adopt(DEMOS[d]()), ui: { ...root.ui, demo: d, screen: d === 'mill' ? 'mill' : 'shop' } };
       sawClock();
       emit(); careersChanged();
       return;
     }
     if (current) {
       const r = await openCareer(current);
-      if ('env' in r) { root = { ...root, game: r.env.game }; rev = r.env.rev; } else broken = r.broken;
+      if ('env' in r) { root = { ...root, game: adopt(r.env.game) }; rev = r.env.rev; } else broken = r.broken;
     } else {
       // no careers yet: the old single save, from before there were several (if there is one), becomes Career 1
       const old = ix ? null : await idbGet('auto');
       current = metaOf(newCareerId(), 'Career 1', root.game);
       if (old) {
-        try { root = { ...root, game: migrate(old).game }; } catch (e) {
+        try { root = { ...root, game: adopt(migrate(old).game) }; } catch (e) {
           await idbPut(careerKey(current.id), old);
           broken = { id: current.id, name: 'Career 1', kind: e instanceof SaveError ? e.kind : 'damaged', message: (e as Error).message };
         }
@@ -347,7 +365,7 @@ export async function takeLatest(): Promise<string | null> {
     const r = await openCareer(current);
     if ('broken' in r) return r.broken.message;
     rev = r.env.rev; dirtySince = null;
-    root = { ...root, game: r.env.game, ui: { ...root.ui, saving: 'ok', anim: null, modal: null, morning: false, live: null } };
+    root = { ...root, game: adopt(r.env.game), ui: { ...root.ui, saving: 'ok', anim: null, modal: null, morning: false, live: null } };
     sawClock();
     emit();
     return null;
@@ -376,7 +394,7 @@ function play(g: GameState, meta: CareerMeta, from?: string) {
   if (root.ui.demo) { try { const u = new URL(location.href); u.searchParams.delete('demo'); history.replaceState(null, '', u.toString()); } catch { /* no history */ } }
   current = meta; rev = from;
   careers = [meta, ...careers.filter((c) => c.id !== meta.id)];
-  root = { ...root, game: g, ui: { ...root.ui, screen: 'shop', anim: null, live: null, modal: null, morning: false, measurePart: '', demo: null, broken: null, saving: root.ui.saving === 'off' ? 'off' : 'ok' } };
+  root = { ...root, game: adopt(g), ui: { ...root.ui, screen: 'shop', anim: null, live: null, modal: null, morning: false, measurePart: '', demo: null, broken: null, saving: root.ui.saving === 'off' ? 'off' : 'ok' } };
   dirtySince = performance.now();
   sawClock();
   emit(); careersChanged();

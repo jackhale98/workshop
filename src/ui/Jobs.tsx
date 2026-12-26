@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { act, getRoot, openBench, setUI, toast, useGame } from '../app/store';
+import { act, getRoot, setUI, toast, useGame } from '../app/store';
 import * as G from '../game/state';
 import { CUSTOMERS, type DeliveryResult, type Job } from '../game/jobs';
 import { askForMore, askOdds, dropJob, oddsWords, relWords } from '../game/money';
@@ -8,10 +8,9 @@ import { Drawing } from './Drawing';
 import { PartReadings, PartsTray } from './PartsTray';
 import { dueText, listed } from './words';
 import { presetSection, Segments, useSection } from './Segments';
-import { cardFor } from './Bench';
-import { KINDS, suggest } from '../game/design';
+import { GO } from './ways';
 import { clientTraits, customerOf, knownCustomers } from '../game/variant';
-import { jobReach, REACH_WORDS, type FeatureReach, type JobReach, type Reach, type Upgrade, type Where } from '../game/reach';
+import { jobReach, REACH_WORDS, type FeatureReach, type JobReach, type Reach } from '../game/reach';
 
 const REACH_CLASS: Record<Reach, string> = { ok: 'good', stretch: 'warn', no: 'bad' };
 
@@ -146,16 +145,6 @@ export function JobModal({ jobId }: { jobId: string }) {
   );
 }
 
-const GO: Record<Where, { label: string; to: (u: Upgrade, job: Job) => void }> = {
-  restore: { label: 'Restore', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'restore' }) },
-  tooling: { label: 'Make it', to: (u) => openBench({ sec: 'ready', open: cardFor(u.id) }) },
-  market: { label: 'Market', to: (u) => { presetSection('market', u.id.startsWith('mic') || ['tele-gauge', 'dti', 'dial-ind', 'thread-wires', 'carbide-rh'].includes(u.id) ? 'tools' : 'kit'); setUI({ modal: null, screen: 'market' }); } },
-  project: { label: 'Gear', to: () => setUI({ modal: null, screen: 'lathe', latheTab: 'gear' }) },
-  mill: { label: 'Mill', to: () => setUI({ modal: null, screen: 'mill' }) },
-  // onto the drawing board, already sized for this job
-  design: { label: 'Design it', to: (u, job) => openBench({ sec: 'own', draft: { kind: u.design!, p: suggest(u.design!, job.features), mat: KINDS[u.design!].mats[0], job: job.id } }) },
-};
-
 const mm = (v: number) => (v >= 0.1 ? v.toFixed(2) : v.toFixed(3));
 function asks(f: FeatureReach) {
   if (f.kind === 'thread') return f.need === 1 ? 'a thread its nut runs on' : `lead within ${mm(f.need)}`;
@@ -204,7 +193,7 @@ function ReachPanel({ job }: { job: Job }) {
                   {w.steps.map((u) => u.label).join(' + ')}{after ? ' (after R3)' : ''}{price ? <span className="muted"> · {price} ¤</span> : null}
                   <div className={`small ${REACH_CLASS[w.status]}`}>then that’s {REACH_WORDS[w.status]}</div>
                 </div>
-                <div className="part-do">{w.steps.map((u) => <button key={u.id} className="btn sm" onClick={() => GO[u.where].to(u, job)}>{GO[u.where].label}{w.steps.length > 1 && <span className="muted"> · {u.label.replace(/^(Buy the|Buy|Make an|Make a|Make the|Make|Design and make an|Design and make a) /, '').replace(/\s*\(.*/, '')}</span>}</button>)}</div>
+                <div className="part-do">{w.steps.map((u) => <button key={u.id} className="btn sm" onClick={() => GO[u.where].to(u, job.features, job.id)}>{GO[u.where].label}{w.steps.length > 1 && <span className="muted"> · {u.label.replace(/^(Buy the|Buy|Make an|Make a|Make the|Make|Design and make an|Design and make a) /, '').replace(/\s*\(.*/, '')}</span>}</button>)}</div>
               </div>
             );
           })}

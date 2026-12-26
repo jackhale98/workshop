@@ -18,6 +18,8 @@ import { Bench } from './Bench';
 import { JobInHand } from './JobInHand';
 import { Morning } from './Morning';
 import { ConfirmBody } from './Confirm';
+import { Landed } from './Accuracy';
+import { ItRuns } from './FreeLathe';
 
 const NAV: { id: Screen; label: string; short?: string }[] = [
   { id: 'shop', label: 'Shop' },
@@ -165,6 +167,8 @@ function ModalHost() {
   } else if (m.kind === 'job') { title = 'Job'; body = <JobModal jobId={m.jobId} />; }
   else if (m.kind === 'deliver') { title = 'Deliver'; body = <DeliverModal jobId={m.jobId} />; }
   else if (m.kind === 'report') { title = 'Inspection report'; body = <ReportModal jobId={m.jobId} />; }
+  else if (m.kind === 'landed') { title = m.back ? g.steps.find((x) => x.key === m.key)?.label ?? '' : 'The same test piece'; body = <Landed stepKey={m.key} back={m.back} onClose={close} />; }
+  else if (m.kind === 'runs') { title = 'It runs'; body = <ItRuns onClose={close} />; }
   else if (m.kind === 'inhand') { title = 'The drawing'; body = <JobInHand />; }
   else if (m.kind === 'confirm') { title = m.title; body = <ConfirmBody m={m} />; }
   else { title = m.title; body = <p style={{ whiteSpace: 'pre-wrap' }}>{m.body}</p>; }

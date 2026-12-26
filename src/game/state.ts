@@ -28,9 +28,11 @@ import type { MetricTrain } from '../sim/lathe';
 import { barAlign, barTail, gaugeBias, newTooling, softTir, TOOLING, type ToolingId, type ToolingState, dividingSigma } from './tooling';
 import { mandrelFor, mandrelOf, type Design } from './design';
 import { runStory } from './story';
+import type { ShopStep } from './accuracy';
+import type { Freeing } from './free';
 import { bill, canSlate, changeRel, earn, emptyScrapBin, newTally, pay, putOnSlate, type DayTally } from './money';
 
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 export const DAY_MINUTES = 480;
 export const MAX_MINUTES = 720; // working late allowed, no penalty in the MVP (ECONOMY §7)
 export const PACING = 1.0;
@@ -87,6 +89,8 @@ export interface GameState {
   lathe: {
     owned: boolean; seized: boolean; sim: LatheState | null; nutInstalled: boolean; gibAdjusted: boolean;
     spindleSeconds: number; nutFit: NutFit | null;
+    /** R0 under way: which cups are oiled, and how far the chuck and the carriage go before they bind (game/free) */
+    freeing?: Freeing;
     /** R3: a new tailstock clamp stud holds the tailstock where you lock it — and how well it fits its nut (0–1) */
     tailLocked?: boolean;
     tailLockQ?: number;
@@ -117,6 +121,8 @@ export interface GameState {
   readings: (Reading & { on?: string })[];
   log: { day: number; minute: number; text: string }[];
   capability: { bestTol: number; delivered: number; latheParts: number };
+  /** how the shop got to where it is: everything made, set and bought, with what it could hold after (game/accuracy) */
+  steps: ShopStep[];
   /** this run's market (game/variant): item prices and the cost of bar; absent on older saves → catalogue */
   prices?: Record<string, number>;
   metal?: number;
@@ -161,7 +167,7 @@ export function newGame(seed?: string, opts: { varied?: boolean } = {}): GameSta
     lathe: { owned: true, seized: true, sim: initLathe(seed, v?.cond), nutInstalled: false, gibAdjusted: false, spindleSeconds: 0, nutFit: null },
     jobs: [], rel: { neighbour: 10, bikeshop: 0, restorer: 0, makerspace: 0, boatyard: 0, clockmaker: 0, modelclub: 0 },
     tooling: newTooling(), designs: [], blanks: 2,
-    flags: { tutStep: 0 }, binderSeen: [], notes: [], listings: [], readings: [], log: [],
+    flags: { tutStep: 0 }, binderSeen: [], notes: [], listings: [], readings: [], log: [], steps: [],
     capability: { bestTol: 0.2, delivered: 0, latheParts: 0 },
     rng: makeRng(seed),
     stats: { scrap: 0, jobsDone: 0, earned: 0 },
@@ -486,6 +492,7 @@ export function buyListing(g: GameState, id: string): string | null {
 export function freeLathe(g: GameState) {
   if (!g.lathe.owned || !g.lathe.seized) return;
   g.lathe.seized = false;
+  delete g.lathe.freeing;
   g.flags.lathefreed = true;
   spend(g, 90);
   log(g, 'Cleaned and oiled the ways, screws and oil cups; worked the carriage free. It runs!');

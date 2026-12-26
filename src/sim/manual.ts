@@ -79,6 +79,9 @@ export interface FrameReport {
   interrupted: boolean;
   /** fraction of a turn the tool is in material (1 = a continuous cut) */
   coverage: number;
+  /** how far the work and the tool are springing apart under this cut, mm */
+  giveWork: number;
+  giveTool: number;
   blocked: boolean;
   events: SimEvent[];
 }
@@ -89,7 +92,7 @@ function emptyReport(st: LatheState): FrameReport {
   return {
     engaged: false, touch: false, ap: 0, f: 0, vc: 0, powerW: 0, powerAvail: AVAIL(), rpmActual: st.spindleOn ? st.rpm : 0,
     chatter: false, chatterHz: 0, rub: false, stall: false, soften: false, bue: false, tCut: 20, chip: 'silver',
-    chipHex: '#c8c8c8', removed: 0, interrupted: false, coverage: 1, knockedOff: false, atStop: false, blocked: false, events: [],
+    chipHex: '#c8c8c8', removed: 0, interrupted: false, coverage: 1, giveWork: 0, giveTool: 0, knockedOff: false, atStop: false, blocked: false, events: [],
   };
 }
 
@@ -506,6 +509,7 @@ export function step(st: LatheState, inp: ManualInput, dt: number): FrameReport 
   rep.f = rep.f || f;
   rep.vc = vc;
   rep.removed = removed;
+  if (toolEngaged) { rep.giveWork = dW; rep.giveTool = dTl; }
 
   if (drilling && !toolEngaged && st.spindleOn) {
     // drill only: power and heat from the drill; the lathe tool isn't cutting

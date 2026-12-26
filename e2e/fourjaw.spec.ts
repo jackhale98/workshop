@@ -11,7 +11,7 @@ test('four-jaw: buy it, put it on, and the indicator shows the work running out 
   await page.locator('.list-item', { hasText: 'Dial indicator 0–10' }).getByRole('button', { name: 'Buy' }).click();
   await page.locator('nav button', { hasText: 'Lathe' }).click();
   await page.getByRole('tab', { name: 'restore' }).click();
-  await page.getByRole('button', { name: 'Free it' }).click();
+  await page.getByRole('button', { name: 'Free it without me' }).click();
   await page.getByRole('tab', { name: 'setup' }).click();
   await page.getByRole('button', { name: 'Four-jaw (15 min)' }).click();
   await page.locator('select').first().selectOption({ label: 'Mild steel bar Ø25.4 × 150 mm' });

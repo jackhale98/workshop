@@ -8,6 +8,7 @@ import { evaluateNut, CLAMP_STUD, tryNut } from '../sim/fit';
 import { Fold } from './Tooling';
 import { scrap } from './PartsTray';
 import { Wheel } from './Wheel';
+import { FreeCard } from './FreeLathe';
 
 /** The repair to do next: the first in the registry's order that isn't done, or the one a guide is walking through. */
 function nextRepair(g: G.GameState): string {
@@ -44,17 +45,6 @@ export function RestoreTab() {
 const TITLE: Record<string, string> = {
   ways: 'Free the seized carriage', 'cross-nut': 'New cross-slide nut', gib: 'Adjust the cross-slide gib', 'tail-stud': 'Tailstock clamp stud', tailstock: 'Line up the tailstock', bearings: 'Spindle bearings',
 };
-
-/** R0: the seized carriage. */
-function FreeCard() {
-  const g = useGame();
-  return (
-    <>
-      <p className="small">Clean and oil the ways, leadscrews and oil cups; work everything free a little at a time. (~2½ h)</p>
-      <button className="btn primary" data-coach="btn:free" disabled={!g.lathe.seized} onClick={() => act((d) => G.freeLathe(d))}>{g.lathe.seized ? 'Free it' : 'Done ✓'}</button>
-    </>
-  );
-}
 
 /** R1: lost motion on the cross-slide, and the nut that fixes it. */
 function NutCard() {

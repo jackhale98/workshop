@@ -2,6 +2,7 @@ import { act, setUI, useGame } from '../app/store';
 import { CUSTOMERS } from '../game/jobs';
 import { objective } from '../game/story';
 import { ShopFloor } from './ShopFloor';
+import { HowClose } from './Accuracy';
 import { presetSection } from './Segments';
 import { dueText } from './words';
 
@@ -23,10 +24,11 @@ export function Shop() {
         {newest && (
           <div className="list-item note-line">
             <div className="grow"><span className="label">New note{unread.length > 1 ? ` · ${unread.length} unread` : ''}</span><div><b>{newest.from}</b></div>
-              <div className="small muted one-line">{newest.text}</div></div>
+              <div className="small muted">{newest.text}</div></div>
             <button className="btn sm primary" onClick={() => { act((d) => { const x = d.notes.find((y) => y.id === newest.id); if (x) x.read = true; }); setUI({ modal: { kind: 'note', id: newest.id } }); }}>Read</button>
           </div>
         )}
+        <HowClose />
         {active.length > 0 && <div className="panel">
           <header><h2>In hand</h2><span className="grow" /><button className="btn sm" onClick={() => { presetSection('jobs', 'bench'); setUI({ screen: 'jobs' }); }}>All jobs</button></header>
           <div className="body">
