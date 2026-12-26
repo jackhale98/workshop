@@ -103,7 +103,7 @@ function LathePlan({ g, spinning }: { g: GameState; spinning: boolean }) {
       <rect x={222} y={152} width={34} height={40} fill={SOFT} /><path d="M222 167 H208 L202 170 L208 173 H222 Z" fill="#fffdf8" />
       <g {...ink(!!L.tailLocked)}><path d="M239 176 l6 3.5 v7 l-6 3.5 l-6 -3.5 v-7 Z" /></g>
       {spinning && <path d="M88 140 a20 20 0 0 1 28 0" fill="none" stroke={GOOD} strokeWidth="2" strokeDasharray="4 3" />}
-      {mine.length > 0 && <text x={30} y={134} className="st-tiny" fill={MADE} stroke="none">in blue: made here</text>}
+      {mine.length > 0 && <text x={30} y={134} className="st-tiny" style={{ fill: MADE }} stroke="none">blue: made here</text>}
     </g>
   );
 }

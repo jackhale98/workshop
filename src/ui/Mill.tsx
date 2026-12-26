@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { act, nudge, setUI, toast, useGame, useUI } from '../app/store';
 import * as M from '../game/mill';
 import { MILL_DEFS, depthGrid, radiusAt, sectionAt, topHeight, toolPos, type Axis, type MillEvent, type MillKind, type MillMeasure, type MillState } from '../sim/mill';
@@ -6,7 +6,7 @@ import { INSTRUMENTS } from '../content/equipment';
 import { TOOLING, dividingSigma, type ToolingId } from '../game/tooling';
 import { SheetHandle } from './Lathe';
 import { ToolingCard } from './Tooling';
-import { useNarrow, useSection } from './Segments';
+import { useNarrow, useSection, useSheetFit } from './Segments';
 import { Coach } from './Coach';
 import { activeGuide } from '../game/tutorial';
 import { Wheel } from './Wheel';
@@ -131,19 +131,7 @@ function Station({ kind, tab, setTab }: { kind: MillKind; tab: 'machine' | 'rest
   // the mill's setup is made the first time you walk up to it
   useEffect(() => { if (!s && kind === 'mill') act((d) => { M.ensureMill(d); }); }, [s, kind]);
   const stationRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = stationRef.current; const vp = el?.querySelector('.viewport') as HTMLElement | null;
-    if (!el || !vp) return;
-    const fit = () => {
-      const room = window.innerHeight - (vp.getBoundingClientRect().bottom + window.scrollY) - 6;
-      const h = Math.max(window.innerHeight * 0.42, Math.min(window.innerHeight * 0.66, room));
-      el.style.setProperty('--sheet-half', `${Math.round(h)}px`);
-    };
-    fit();
-    const ro = new ResizeObserver(fit); ro.observe(vp);
-    window.addEventListener('resize', fit);
-    return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
-  });
+  useSheetFit(stationRef, 0.42);
   if (!s) return null;
   const work = !!(s.item && s.st.work);
   const shown: Deck | 'restore' | 'tooling' = tab !== 'machine' ? tab : !work ? 'setup' : deck;
@@ -348,7 +336,7 @@ function Views({ st, job, flip }: { st: MillState; job?: Paper; flip: boolean })
         <circle cx={ox + p.u * sc} cy={oy + p.v * sc} r={Math.max(1.5, r * sc)} fill="none" stroke={below ? '#b23a2a' : '#1b1d21'} strokeDasharray={below ? '' : '3 2'} strokeWidth="1.4" />
         {job && !flip && <Wanted job={job} len={wk.len} x={(u) => ox + u * sc} y={oy} sc={sc} />}
         {/* a rule along it, from the end */}
-        {Array.from({ length: Math.floor(wk.len / 10) + 1 }, (_, k) => <g key={k}><line x1={ox + k * 10 * sc} x2={ox + k * 10 * sc} y1={134} y2={k % 5 ? 136 : 138} stroke="#1b1d21" strokeWidth=".7" />{(k % (wk.len > 60 ? 2 : 1) === 0) && <text x={ox + k * 10 * sc} y={144} fontSize="7.5" textAnchor="middle" fontFamily="var(--mono)">{k * 10}</text>}</g>)}
+        {Array.from({ length: Math.floor(wk.len / 10) + 1 }, (_, k) => <g key={k}><line x1={ox + k * 10 * sc} x2={ox + k * 10 * sc} y1={134} y2={k % 5 ? 136 : 138} stroke="#1b1d21" strokeWidth=".7" />{(k % (wk.len > 60 ? 2 : 1) === 0) && <text x={ox + k * 10 * sc} y={144} fontSize="9.5" textAnchor="middle" fontFamily="var(--mono)">{k * 10}</text>}</g>)}
         {/* where the cutter is, and how far down */}
         <text x={2} y={9} fontSize="8.5" fontFamily="var(--mono)" fill="#4a4d52">from above · mm from the end</text>
         {st.tool && <text x={W - 2} y={9} fontSize="8.5" textAnchor="end" fontFamily="var(--mono)" fill={below ? '#b23a2a' : '#4a4d52'}>{below ? `${(topHeight(wk, 0) - p.w).toFixed(2)} below the top` : 'clear of the work'}</text>}

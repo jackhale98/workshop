@@ -42,7 +42,8 @@ export function Coach({ where }: { where: 'screen' | 'lathe' | 'machine' }) {
     const key = `${step.id}:${id}`;
     if (shownFor.current !== key && els[0]) {
       shownFor.current = key;
-      (els[0] as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      // of a wheel, the dial itself: on a short phone there isn't room for its caption too
+      (els[0].querySelector('.wheel') ?? els[0]).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
   });
 
@@ -79,6 +80,7 @@ export function Coach({ where }: { where: 'screen' | 'lathe' | 'machine' }) {
         <b>{step.title}</b>
         <span style={{ flex: 1 }} />
         {open && step.screen !== ui.screen && <button className="btn sm" onClick={() => setOpen(false)}>Fold</button>}
+        {where !== 'screen' && step.text({ g, live: ui.live }).length > 130 && <button className="btn sm coach-more" aria-expanded={long === step.id} onClick={() => setLong(long === step.id ? null : step.id)}>{long === step.id ? 'Less' : 'More'}</button>}
         {where === 'screen'
           ? <button className="btn sm" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })} title="Turn the guide off (you can turn it back on in Settings)">Skip guide</button>
           : <button className="btn sm coach-x" aria-label="Skip guide" title="Turn the guide off (you can turn it back on in Settings)" onClick={() => act((d) => { d.flags[a!.guide.flag] = 'off'; })}>✕</button>}

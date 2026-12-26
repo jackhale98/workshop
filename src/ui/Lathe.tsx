@@ -8,7 +8,7 @@ import { material } from '../content/materials';
 import { ProfileView } from './ProfileView';
 import { SeizedLathe } from './FreeLathe';
 import { Wheel } from './Wheel';
-import { useNarrow } from './Segments';
+import { useNarrow, useSheetFit } from './Segments';
 import { Coach } from './Coach';
 import { hands, startLive, stopLive } from '../app/live';
 import { liveCommit } from '../app/store';
@@ -32,7 +32,7 @@ export function LatheStation() {
   const g = useGame();
   const ui = useUI();
   const [zoom, setZoom] = useState<'fit' | 'tool'>('fit');
-  const wide = !useNarrow(979), tiny = useNarrow(350);
+  const wide = !useNarrow(979), slim = useNarrow(380), tiny = useNarrow(350);
   useEffect(() => {
     startLive();
     // typing in a field, or turning a control that takes its own arrow keys (the measuring dial)
@@ -62,6 +62,8 @@ export function LatheStation() {
     window.addEventListener('blur', blur);
     return () => { stopLive(); window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); hands.keys.clear(); };
   }, []);
+  const stationRef = useRef<HTMLDivElement>(null);
+  useSheetFit(stationRef, 0.4);
   if (!g.lathe.owned || !g.lathe.sim) {
     return (
       <div className="panel"><header><h2>Lathe</h2></header><div className="body">
@@ -77,7 +79,7 @@ export function LatheStation() {
   const dd = diaByDial(sim);
   const shown = g.lathe.seized ? 'restore' : ui.latheTab === 'gear' && !g.gear ? 'setup' : ui.latheTab;
   return (
-    <div className="station" data-sheet={ui.sheet}>
+    <div className="station" data-sheet={ui.sheet} ref={stationRef}>
       <div className="stack">
         <div className="viewport">
           <div className="row tight" style={{ padding: 4, borderBottom: '1px solid var(--line)' }}>
@@ -470,7 +472,7 @@ function MeasureDial({ s, max }: { s: number; max: number }) {
 export function SheetHandle() {
   const ui = useUI();
   const drag = useRef<{ y: number; h: number; moved: boolean; el: HTMLElement } | null>(null);
-  const snaps = () => ({ min: 128, half: window.innerHeight * 0.52, full: window.innerHeight * 0.88 });
+  const snaps = () => ({ min: 128, half: parseFloat(getComputedStyle(document.querySelector('.station') ?? document.body).getPropertyValue('--sheet-half')) || window.innerHeight * 0.52, full: window.innerHeight * 0.88 });
   const end = (e: React.PointerEvent) => {
     const d = drag.current; drag.current = null;
     if (!d) return;
@@ -597,8 +599,9 @@ function MachineDeck() {
   const od = sim.wp ? maxOD(sim.wp) : 25;
   const setFeed = (pf: typeof hands.powerFeed) => { hands.powerFeed = pf; liveCommit(); };
   const dd = diaByDial(sim);
-  const narrow = useNarrow(), tiny = useNarrow(350);
-  const big = tiny ? 92 : narrow ? 112 : 164, small = tiny ? 86 : narrow ? 104 : 112;
+  const narrow = useNarrow(), slim = useNarrow(380), tiny = useNarrow(350);
+  const big = tiny ? 88 : slim ? 104 : narrow ? 112 : 164, small = tiny ? 82 : slim ? 98 : narrow ? 104 : 112;
+  const speedUp = <div className="seg" title="Speed up time while the power feed runs">{[1, 3, 10].map((w) => <button key={w} className={hands.warp === w ? 'on' : ''} onClick={() => { hands.warp = w; liveCommit(); }}>×{w}</button>)}</div>;
   return (
     <div className="stack">
       {!sim.wp && <p className="warn small">Chuck some stock first (Setup).</p>}
@@ -610,10 +613,12 @@ function MachineDeck() {
         <select aria-label="Spindle speed" value={sim.rpm} onChange={(e) => lathe({ kind: 'spindle', rpm: +e.target.value, on: sim.spindleOn })}>
           {SPEEDS.map((r) => <option key={r} value={r}>{r} rpm</option>)}
         </select>
+        {narrow && speedUp}
       </div>
-      <div className="row">
+      </div>
+      <div className={`row feed-row ${hands.powerFeed !== 'off' ? 'running' : ''}`}>
         <span className="label">{narrow ? 'Feed' : 'Power feed'}</span>
-        <div className="seg">
+        <div className="seg" role="group" aria-label="Power feed">
           <button className={hands.powerFeed === 'off' ? 'on' : ''} onClick={() => setFeed('off')}>Off</button>
           <button className={hands.powerFeed === 'long' ? 'on' : ''} disabled={!sim.spindleOn} onClick={() => setFeed('long')}>◀ Carriage</button>
           <button className={hands.powerFeed === 'cross' ? 'on' : ''} disabled={!sim.spindleOn} onClick={() => setFeed('cross')}>▼ Cross</button>
@@ -621,8 +626,7 @@ function MachineDeck() {
         <select aria-label="Feed rate" value={sim.feedIdx} onChange={(e) => lathe({ kind: 'feed', idx: +e.target.value })}>
           {SOUTHFIELD_9.feedsIn.map((f, i) => <option key={f} value={i}>{(f * 25.4).toFixed(2)} mm/rev</option>)}
         </select>
-        <div className="seg" title="Speed up time while the power feed runs">{[1, 3, 10].map((w) => <button key={w} className={hands.warp === w ? 'on' : ''} onClick={() => { hands.warp = w; liveCommit(); }}>×{w}</button>)}</div>
-      </div>
+        {!narrow && speedUp}
       </div>
       {!narrow && <p className="small muted" style={{ margin: 0 }}>Knock the feed off yourself before the shoulder{sim.stopZ != null ? ' — or let the carriage stop do it' : ''}. Space toggles it.</p>}
       <div className="wheels">

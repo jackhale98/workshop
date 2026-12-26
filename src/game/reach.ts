@@ -208,7 +208,7 @@ function turnTerms(v: ShopView, Lf: number, slender: number, out: number, suppor
     t.push({ label: 'the work springing away (no tailstock)', mm: 0.0002 * slender ** 3 });
   } else {
     // once R4's test cut is done, the tailstock is set to whatever the headstock does too: what's left is the residual
-    t.push(v.tailAligned ? { label: 'tailstock set-over (what R4 left)', mm: v.testBar ? 0.0015 : 0.004 } : { label: 'the tailstock off centre', mm: 2 * v.misalign * Lf + (2 * v.tailOff * Lf) / out });
+    t.push(v.tailAligned ? { label: 'the tailstock, still a little off', mm: v.testBar ? 0.0015 : 0.004 } : { label: 'the tailstock off centre', mm: 2 * v.misalign * Lf + (2 * v.tailOff * Lf) / out });
     t.push({ label: 'the work springing between centres', mm: 0.000006 * slender ** 3 * steadyFactor(v, out / slender, out) });
   }
   return t;

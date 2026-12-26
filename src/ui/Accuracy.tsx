@@ -13,7 +13,7 @@ import { listed } from './words';
 const low = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const seeing = (h: Hold) => h.terms.find((t) => t.eye);
 /** the machine's own errors, biggest first, without the ones that are nothing */
-const making = (h: Hold) => h.terms.filter((t) => !t.eye && t.mm > 1e-4).sort((a, b) => b.mm - a.mm);
+const making = (h: Hold) => h.terms.filter((t) => !t.eye && t.mm > 3e-4).sort((a, b) => b.mm - a.mm);
 const story = () => { presetSection('ledger', 'accuracy'); setUI({ modal: null, screen: 'ledger' }); };
 
 /* ---------------- the shop screen: how close it can work, and what's in the way ---------------- */

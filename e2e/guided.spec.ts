@@ -29,6 +29,23 @@ test('guided first job: from the shop to the first pass, by hand on the wheels',
   await page.locator('input[placeholder="Ø here"]').fill('25.4');
   await page.getByRole('button', { name: 'Zero X dial' }).click();
   await expect.poll(() => coachTitle(page)).toBe('Back off to the right');
+  // on a phone the drawing and the wheel you're told to turn are both whole, whatever size it is
+  const own = page.viewportSize()!;
+  if (own.width < 600) for (const [width, height] of [[390, 844], [390, 664], [360, 740], [360, 640], [own.width, own.height]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    await page.locator('.coach-target .wheel').evaluate((e) => e.scrollIntoView({ block: 'nearest' }));
+    const see = await page.evaluate(() => {
+      const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+      const w = box('.coach-target .wheel'), sheet = box('.controls').top;
+      const cut = [...document.querySelectorAll('.viewport > *')].map((e) => e.getBoundingClientRect()).filter((b) => b.height && b.top < sheet - 2 && b.bottom > sheet + 5);
+      return { wheelTop: w.top - box('.machine-strip').bottom, wheelBottom: innerHeight - w.bottom, drawing: sheet - box('.viewport svg').bottom, halfRows: cut.length };
+    });
+    expect(see.wheelTop, `${width}×${height}: top of the wheel`).toBeGreaterThan(-6);
+    expect(see.wheelBottom, `${width}×${height}: bottom of the wheel`).toBeGreaterThan(-3);
+    expect(see.drawing, `${width}×${height}: the drawing`).toBeGreaterThan(-3);
+    expect(see.halfRows, `${width}×${height}: rows cut in half`).toBe(0);
+  }
   for (let i = 0; i < 10 && (await coachTitle(page)) === 'Back off to the right'; i++) await crank(page, 'Carriage', 240, 600);
   await expect.poll(() => coachTitle(page)).toBe('Set a roughing cut');
   for (let i = 0; i < 6 && (await coachTitle(page)) === 'Set a roughing cut'; i++) await crank(page, 'Cross-slide', 60, 400);

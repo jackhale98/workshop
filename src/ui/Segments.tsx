@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** Which section each screen last showed, for this session (so coming back lands where you were). */
 const last = new Map<string, string>();
@@ -55,4 +55,46 @@ export function useNarrow(px = 640) {
     m.addEventListener('change', f); return () => m.removeEventListener('change', f);
   }, [q]);
   return n;
+}
+
+/** the blank space at the foot of a row of readings, px: covering that much hides nothing */
+const PAD = 5;
+
+/**
+ * Phone: how high the controls sheet stands when it's half up. It comes to just under the drawing and its captions, so
+ * nothing's covered; if the wheels wouldn't fit in that (a small screen, or a guide showing), it takes what they need,
+ * over the captions if it must but never over the drawing.
+ */
+export function useSheetFit(station: React.RefObject<HTMLDivElement | null>, least: number) {
+  const wheels = useRef(0), set = useRef('');
+  const fit = useRef(() => {});
+  fit.current = () => {
+    const el = station.current, vp = el?.querySelector<HTMLElement>('.viewport'), sheet = el?.querySelector<HTMLElement>('.controls');
+    const body = sheet?.querySelector<HTMLElement>(':scope > .body');
+    if (!el || !vp || !sheet || !body) return;
+    const H = window.innerHeight, v = vp.getBoundingClientRect(), hdr = parseFloat(document.documentElement.style.getPropertyValue('--hdr')) || 0;
+    const top = Math.max(v.top, hdr + 8);
+    const drawn = vp.querySelector<SVGElement | HTMLCanvasElement>('svg, canvas')?.getBoundingClientRect();
+    const room = H - (top + v.height) - 6;                                                  // under everything
+    const most = Math.min(H * 0.62, H - (top + (drawn ? drawn.bottom - v.top : v.height)));   // under the drawing
+    const wheel = (body.querySelector('.mill-wheels') ?? body.querySelector('.wheels .wheel'))?.getBoundingClientRect();   // the mill's want their Touch and Zero too
+    if (wheel) wheels.current = wheel.bottom - body.getBoundingClientRect().top + body.scrollTop + 4;
+    let above = 0;
+    for (const c of Array.from(sheet.children) as HTMLElement[]) if (c !== body) above += c.offsetHeight;
+    let up = Math.max(H * least, Math.min(H * 0.66, room), Math.min(most, above + wheels.current));
+    // never half a line of readings: up to the top of whichever row it would cut across
+    for (const r of Array.from(vp.children)) {
+      const b = r.getBoundingClientRect(), t = top + b.top - v.top, edge = H - up;
+      if (b.height && edge > t && edge < t + b.height - PAD && H - t <= most + 1) up = H - t;
+    }
+    const h = `${Math.round(up)}px`;
+    if (h !== set.current) { set.current = h; el.style.setProperty('--sheet-half', h); }
+  };
+  useLayoutEffect(() => { fit.current(); });
+  useEffect(() => {
+    const go = () => fit.current(), vp = station.current?.querySelector('.viewport'), ro = new ResizeObserver(go);
+    if (vp) ro.observe(vp);
+    window.addEventListener('resize', go);
+    return () => { ro.disconnect(); window.removeEventListener('resize', go); };
+  }, []);
 }
